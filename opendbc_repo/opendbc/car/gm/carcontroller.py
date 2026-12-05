@@ -5,7 +5,7 @@ from opendbc.car.lateral import apply_driver_steer_torque_limits
 from opendbc.car.gm import gmcan
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.common.filter_simple import FirstOrderFilter
-from opendbc.car.gm.values import CAMERA_ACC_CAR, CC_ONLY_CAR, DBC, CanBus, CarControllerParams, CruiseButtons, GMFlags
+from opendbc.car.gm.values import CAMERA_ACC_CAR, CAR, CC_ONLY_CAR, DBC, CanBus, CarControllerParams, CruiseButtons, GMFlags
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
@@ -24,6 +24,12 @@ BRAKE_PITCH_FACTOR_V = [0., 1.]
 LONGITUDINAL_STEP = 4
 PITCH_DEADZONE = 0.01
 PITCH_FILTER_TIME_CONSTANT = 0.09 * LONGITUDINAL_STEP
+
+# Equinox custom: comma pedal limits carried over from the 0.8.14 fork
+# - the command never goes above 0.85 (0.8.14 clipped here for economy)
+# - no automatic pedal below 1 km/h: the driver starts the car from a stop
+EQUINOX_PEDAL_MAX = 0.85
+EQUINOX_PEDAL_MIN_SPEED = 1. * CV.KPH_TO_MS
 
 
 def apply_deadzone(error, deadzone):
@@ -154,6 +160,12 @@ class CarController(CarControllerBase):
           interceptor_gas_cmd = self.params.SNG_INTERCEPTOR_GAS
           self.apply_brake = 0
           self.apply_gas = self.params.INACTIVE_REGEN
+
+        # Equinox custom: applied last so it also covers the standstill command above
+        if self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC:
+          if CS.out.vEgo < EQUINOX_PEDAL_MIN_SPEED:
+            interceptor_gas_cmd = 0
+          interceptor_gas_cmd = min(interceptor_gas_cmd, EQUINOX_PEDAL_MAX)
 
         idx = (self.frame // 4) % 4
 
