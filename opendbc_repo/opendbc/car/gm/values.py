@@ -76,6 +76,9 @@ class GMSafetyFlags(IntFlag):
   # FrogPilot variables
   HW_ASCM_LONG = 128
 
+  # Equinox custom: MAIN only pauses the pedal, so safety treats it as always on
+  FLAG_GM_IGNORE_MAIN = 256
+
 
 class Footnote(Enum):
   SETUP = CarFootnote(

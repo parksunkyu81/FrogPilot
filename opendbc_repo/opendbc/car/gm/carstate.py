@@ -3,7 +3,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
-from opendbc.car.gm.values import CAMERA_ACC_CAR, CC_ONLY_CAR, GMFlags, DBC, AccState, CruiseButtons, STEER_THRESHOLD, SDGM_CAR, ALT_ACCS
+from opendbc.car.gm.values import CAMERA_ACC_CAR, CAR, CC_ONLY_CAR, GMFlags, DBC, AccState, CruiseButtons, STEER_THRESHOLD, SDGM_CAR, ALT_ACCS
 
 ButtonType = structs.CarState.ButtonEvent.Type
 TransmissionType = structs.CarParams.TransmissionType
@@ -39,6 +39,12 @@ class CarState(CarStateBase):
 
     # FrogPilot variables
     self.cruise_main_off_seen = False
+
+    # Equinox custom: on the pedal Equinox the MAIN button only switches the pedal (ACC).
+    # MAIN off = ACC works, MAIN on = pedal paused (0.8.14 polarity). Engaging with SET/RES
+    # and steering do not depend on MAIN, so cruiseState.available is always on.
+    self.equinox_main_pauses_long = CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC and bool(CP.flags & GMFlags.PEDAL_LONG.value)
+    self.equinox_main_paused = False
 
   def update_button_enable(self, buttonEvents: list[structs.CarState.ButtonEvent]):
     if not self.CP.pcmCruise:
@@ -137,6 +143,11 @@ class CarState(CarStateBase):
 
     ret.parkingBrake = pt_cp.vl["BCMGeneralPlatformStatus"]["ParkBrakeSwActive"] == 1
     ret.cruiseState.available = pt_cp.vl["ECMEngineStatus"]["CruiseMainOn"] != 0
+    if self.equinox_main_pauses_long:
+      # panda does the same with FLAG_GM_IGNORE_MAIN, so both see MAIN as always on
+      self.equinox_main_paused = ret.cruiseState.available
+      ret.cruiseState.available = True
+      self.fp_ret.pauseLongitudinal = self.equinox_main_paused
     ret.espDisabled = pt_cp.vl["ESPStatus"]["TractionControlOn"] != 1
     ret.accFaulted = (pt_cp.vl["AcceleratorPedal2"]["CruiseState"] == AccState.FAULTED or
                       pt_cp.vl["EBCMFrictionBrakeStatus"]["FrictionBrakeUnavailable"] == 1)

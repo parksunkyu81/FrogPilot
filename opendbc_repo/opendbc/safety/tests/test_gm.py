@@ -480,5 +480,38 @@ class TestGmInterceptorBrakePausesLong(unittest.TestCase):
     self.assertFalse(self._gas_ok())
 
 
+# Equinox custom: with FLAG_GM_IGNORE_MAIN the MAIN button only pauses the pedal on the
+# openpilot side, so safety sees MAIN as always on (Always On Lateral steers either way)
+class TestGmInterceptorIgnoreMain(unittest.TestCase):
+  PARAM = GMSafetyFlags.HW_CAM | GMSafetyFlags.FLAG_GM_NO_ACC | GMSafetyFlags.FLAG_GM_PEDAL_LONG | GMSafetyFlags.FLAG_GM_GAS_INTERCEPTOR
+
+  def setUp(self):
+    self.packer = CANPackerSafety("gm_global_a_powertrain_generated")
+    self.safety = libsafety_py.libsafety
+
+  def _init(self, ignore_main):
+    param = self.PARAM | (GMSafetyFlags.FLAG_GM_IGNORE_MAIN if ignore_main else 0)
+    self.safety.set_safety_hooks(CarParams.SafetyModel.gm, param)
+    self.safety.init_tests()
+    self.safety.set_alternative_experience(ALTERNATIVE_EXPERIENCE.ALWAYS_ON_LATERAL)
+
+  def _main(self, on):
+    self.safety.safety_rx_hook(self.packer.make_can_msg_safety("ECMEngineStatus", 0, {"CruiseMainOn": on}))
+
+  def test_main_ignored(self):
+    self._init(ignore_main=True)
+    for on in (False, True, False):
+      self._main(on)
+      self.assertTrue(self.safety.get_acc_main_on(), on)
+      self.assertTrue(self.safety.get_lateral_allowed(), on)
+
+  def test_main_used_without_flag(self):
+    self._init(ignore_main=False)
+    for on in (False, True, False):
+      self._main(on)
+      self.assertEqual(on, self.safety.get_acc_main_on())
+      self.assertEqual(on, self.safety.get_lateral_allowed())
+
+
 if __name__ == "__main__":
   unittest.main()

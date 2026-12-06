@@ -12,7 +12,7 @@ from cereal import car, custom, log
 from opendbc.car import gen_empty_fingerprint
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.ford.values import CAR as FORD
-from opendbc.car.gm.values import CC_ONLY_CAR
+from opendbc.car.gm.values import CAR as GM, CC_ONLY_CAR
 from opendbc.car.honda.values import HONDA_BOSCH
 from opendbc.car.hyundai.values import CANFD_CAR, HyundaiFlags
 from opendbc.car.interfaces import GearShifter
@@ -64,7 +64,9 @@ IS_COMMA_FOUR = HARDWARE.get_device_type() == "mici"
 
 ALWAYS_ON_LATERAL_LKAS_BUTTON_BRANDS = {"chrysler", "ford", "toyota"}
 CRUISE_MAIN_OFF_AT_START_BRANDS = {"chrysler"}
-CRUISE_MAIN_OFF_AT_START_CAR = set(CANFD_CAR) | (set(TOYOTA) - UNSUPPORTED_DSU_CAR)
+# Equinox custom: CruiseMainOn is off at start on the CC-only Equinox; on the pedal Equinox
+# cruiseState.available is always on, so Always On Lateral must arm on the first frame
+CRUISE_MAIN_OFF_AT_START_CAR = set(CANFD_CAR) | (set(TOYOTA) - UNSUPPORTED_DSU_CAR) | {GM.CHEVROLET_EQUINOX_CC}
 DISABLE_OPENPILOT_LONG_BRANDS = {"ford", "toyota"}
 DISTANCE_BUTTON_BRANDS = {"chrysler", "ford", "gm", "honda", "hyundai", "mazda", "nissan", "volkswagen"}
 LKAS_BUTTON_BRANDS = {"chrysler", "ford", "honda", "mazda", "nissan"}

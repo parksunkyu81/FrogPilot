@@ -42,6 +42,9 @@ static bool gm_has_acc = true;
 // FrogPilot variables
 static bool gm_main_press_allowed = false;
 
+// Equinox custom: MAIN only pauses the pedal (openpilot side), so it never gates steering or exits controls
+static bool gm_ignore_main = false;
+
 static void gm_rx_hook(const CANPacket_t *msg) {
   const int GM_STANDSTILL_THRSLD = 10;  // 0.311kph
 
@@ -130,7 +133,7 @@ static void gm_rx_hook(const CANPacket_t *msg) {
 
     // FrogPilot variables
     if (msg->addr == 0xC9U) {
-      acc_main_on = GET_BIT(msg, 29U);
+      acc_main_on = gm_ignore_main || GET_BIT(msg, 29U);
 
       if (!acc_main_on) {
         gm_main_press_allowed = false;
@@ -341,6 +344,10 @@ static safety_config gm_init(uint16_t param) {
   const uint16_t GM_PARAM_PEDAL_LONG = 64;
   const bool gm_pedal_long = GET_FLAG(param, GM_PARAM_PEDAL_LONG);
   gm_pcm_cruise = (gm_hw == GM_CAM) && !gm_cam_long && !gm_pedal_long;
+
+  // Equinox custom
+  const uint16_t GM_PARAM_IGNORE_MAIN = 256;
+  gm_ignore_main = GET_FLAG(param, GM_PARAM_IGNORE_MAIN);
 
   safety_config ret;
   if (gm_hw == GM_CAM) {

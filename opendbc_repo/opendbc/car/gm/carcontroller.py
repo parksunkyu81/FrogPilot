@@ -31,7 +31,7 @@ PITCH_FILTER_TIME_CONSTANT = 0.09 * LONGITUDINAL_STEP
 EQUINOX_PEDAL_MAX = 0.85
 EQUINOX_PEDAL_MIN_SPEED = 1. * CV.KPH_TO_MS
 
-# Equinox custom: after a brake release (the brake only pauses longitudinal on this car)
+# Equinox custom: after a brake release or MAIN switched off (both only pause longitudinal on this car)
 # the pedal stays off briefly, then rises at half of 0.8.14's free-road rate until it
 # has caught up with the request. 0.8.14 logs: a pedal back within 0.3 s of the release
 # made the driver brake again.
@@ -203,7 +203,8 @@ class CarController(CarControllerBase):
           if CS.out.vEgo < EQUINOX_PEDAL_MIN_SPEED:
             interceptor_gas_cmd = 0
           interceptor_gas_cmd = min(interceptor_gas_cmd, EQUINOX_PEDAL_MAX)
-          interceptor_gas_cmd = self.equinox_post_brake_limit(interceptor_gas_cmd, CS.out.brakePressed, CS.out.vEgo)
+          # MAIN on pauses the pedal like the brake does, with the same gentle return
+          interceptor_gas_cmd = self.equinox_post_brake_limit(interceptor_gas_cmd, CS.out.brakePressed or CS.equinox_main_paused, CS.out.vEgo)
 
         idx = (self.frame // 4) % 4
 

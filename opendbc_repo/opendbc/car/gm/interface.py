@@ -277,6 +277,10 @@ class CarInterface(CarInterfaceBase):
         ret.longitudinalTuning.kiV = [0.125, 0.175, 0.225, 0.33]
         ret.safetyConfigs[0].safetyParam |= GMSafetyFlags.FLAG_GM_PEDAL_LONG.value
         ret.stoppingDecelRate = 0.8
+
+        # Equinox custom: MAIN only pauses the pedal (carstate), steering and engaging ignore it
+        if candidate == CAR.CHEVROLET_EQUINOX_CC:
+          ret.safetyConfigs[0].safetyParam |= GMSafetyFlags.FLAG_GM_IGNORE_MAIN.value
       else:
         ret.safetyConfigs[0].safetyParam |= GMSafetyFlags.HW_CAM_LONG.value
         ret.startingState = True

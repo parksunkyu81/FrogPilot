@@ -327,6 +327,16 @@ def test_cruise_main_on_at_start():
   assert not switched_off.alwaysOnLateralWaiting
 
 
+# Equinox custom: the pedal Equinox reports MAIN as always on, so steering arms on the first frame
+def test_equinox_cc_arms_at_start():
+  drive = Drive(brand="gm", fingerprint=GM.CHEVROLET_EQUINOX_CC)
+
+  started = drive.step()
+
+  assert started.alwaysOnLateralEnabled
+  assert not started.alwaysOnLateralWaiting
+
+
 def test_driver_monitoring_while_paused():
   for allowed in (False, True):
     driver_monitoring = DriverMonitoring()

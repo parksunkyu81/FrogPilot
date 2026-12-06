@@ -113,7 +113,8 @@ class FrogPilotCard:
     frogpilotCarState.lkasButtonPressCount = self.lkas_button_press_count
     frogpilotCarState.parked = carState.gearShifter == frogpilot_variables.GearShifter.park or (self.manual_transmission and carState.standstill)
     frogpilotCarState.pauseLateral = self.pause_lateral
-    frogpilotCarState.pauseLongitudinal = self.pause_longitudinal
+    # Equinox custom: the car can also pause longitudinal (the pedal Equinox's MAIN button)
+    frogpilotCarState.pauseLongitudinal = self.pause_longitudinal or frogpilotCarState.pauseLongitudinal
     frogpilotCarState.trafficModeEnabled = self.traffic_mode_enabled
     frogpilotCarState.vEgo = carState.vEgo
 

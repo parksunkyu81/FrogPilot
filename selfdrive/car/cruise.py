@@ -4,7 +4,7 @@ import numpy as np
 from types import SimpleNamespace
 
 from cereal import car
-from opendbc.car.gm.values import CC_ONLY_CAR, GMFlags
+from opendbc.car.gm.values import CAR as GM_CAR, CC_ONLY_CAR, GMFlags
 from openpilot.common.constants import CV
 
 
@@ -15,6 +15,7 @@ V_CRUISE_MIN = 8
 V_CRUISE_MAX = 145
 V_CRUISE_UNSET = 255
 V_CRUISE_INITIAL = 40
+V_CRUISE_INITIAL_EQUINOX_PEDAL = 20  # Equinox custom: 0.8.14 set speed floor on engage
 V_CRUISE_INITIAL_EXPERIMENTAL_MODE = 105
 IMPERIAL_INCREMENT = round(CV.MPH_TO_KPH, 1)  # round here to avoid rounding errors incrementing set speed
 
@@ -42,6 +43,11 @@ class VCruiseHelper:
 
     # OPGM variables
     self.gm_cc_long = self.CP.carFingerprint in CC_ONLY_CAR and bool(self.CP.flags & GMFlags.CC_LONG.value)
+
+    # Equinox custom
+    self.v_cruise_initial = V_CRUISE_INITIAL
+    if self.CP.carFingerprint == GM_CAR.CHEVROLET_EQUINOX_CC and self.CP.flags & GMFlags.PEDAL_LONG.value:
+      self.v_cruise_initial = V_CRUISE_INITIAL_EQUINOX_PEDAL
 
     # FrogPilot variables
     self.confirming_speed_limit = False
@@ -154,7 +160,7 @@ class VCruiseHelper:
     if self.CP.pcmCruise and not self.gm_cc_long:
       return
 
-    initial = V_CRUISE_INITIAL_EXPERIMENTAL_MODE if experimental_mode and not frogpilot_toggles.conditional_experimental_mode else V_CRUISE_INITIAL
+    initial = V_CRUISE_INITIAL_EXPERIMENTAL_MODE if experimental_mode and not frogpilot_toggles.conditional_experimental_mode else self.v_cruise_initial
 
     if self.v_cruise_initialized and (any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents)
                                       or (resume_prev_button and self.gm_cc_long)):
