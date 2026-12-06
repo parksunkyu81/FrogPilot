@@ -171,5 +171,7 @@ const LogCameraInfo stream_driver_camera_info{
   .encoder_infos = {stream_driver_encoder_info}
 };
 
-const LogCameraInfo cameras_logged[] = {road_camera_info, wide_road_camera_info, driver_camera_info};
-const LogCameraInfo stream_cameras_logged[] = {stream_road_camera_info, stream_wide_road_camera_info, stream_driver_camera_info};
+// Equinox custom: the driver camera is disabled in camerad (hw.h), so it is not logged. Left in,
+// loggerd would wait for its encoder at every rotation and fall back to 72 s segments.
+const LogCameraInfo cameras_logged[] = {road_camera_info, wide_road_camera_info};
+const LogCameraInfo stream_cameras_logged[] = {stream_road_camera_info, stream_wide_road_camera_info};

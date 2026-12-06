@@ -1754,7 +1754,7 @@ class FrogPilotVariables:
 
     quality_of_life_visuals = self.get_value("QOLVisuals")
     toggle.camera_view = self.get_value("CameraView", cast=float, condition=quality_of_life_visuals and not toggle.debug_mode, default=self.default_values["CameraView"] if toggle.debug_mode else None)
-    toggle.driver_camera_in_reverse = self.get_value("DriverCamera", condition=quality_of_life_visuals)
+    toggle.driver_camera_in_reverse = False  # Equinox custom: the driver camera is disabled in camerad
     toggle.stopped_timer = self.get_value("StoppedTimer", condition=quality_of_life_visuals)
 
     toggle.rainbow_path = self.get_value("RainbowPath", condition=not toggle.debug_mode)
