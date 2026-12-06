@@ -18,6 +18,8 @@ from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from opendbc.car.tesla.values import TeslaFlags
+from opendbc.car.gm.values import CAR as GM_CAR, GMFlags
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.selfdrive.car.car_specific import MockCarState
@@ -176,6 +178,10 @@ class Car:
     self.frogpilot_toggles = frogpilot_variables.get_frogpilot_toggles()
 
     self.frogpilot_card = FrogPilotCard(self.CP, self.FPCP, self.frogpilot_toggles)
+
+    # Equinox custom: on the pedal Equinox a brake press pauses longitudinal instead of disengaging
+    if not self.CP.passive and self.CP.carFingerprint == GM_CAR.CHEVROLET_EQUINOX_CC and self.CP.flags & GMFlags.PEDAL_LONG:
+      self.CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG
 
     if frogpilot_utilities.block_user():
       sentry.capture_message(f"Blocked user from using the {frogpilot_variables.PR_BRANCH} branch", level="info")

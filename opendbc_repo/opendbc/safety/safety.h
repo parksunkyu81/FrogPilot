@@ -362,7 +362,9 @@ static void generic_rx_checks(void) {
   gas_pressed_prev = gas_pressed;
 
   // exit controls on rising edge of brake press
-  if (brake_pressed && (!brake_pressed_prev || vehicle_moving)) {
+  // Equinox custom: unless the brake only pauses longitudinal (refused in get_longitudinal_allowed)
+  bool brake_pauses_long = (alternative_experience & ALT_EXP_BRAKE_PAUSES_LONG) != 0;
+  if (brake_pressed && (!brake_pressed_prev || vehicle_moving) && !brake_pauses_long) {
     controls_allowed = false;
   }
   brake_pressed_prev = brake_pressed;

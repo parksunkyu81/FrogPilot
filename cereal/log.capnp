@@ -130,6 +130,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     userBookmark @95;
     excessiveActuation @96;
     audioFeedback @97;
+    brakePressedOverride @98;  # Equinox custom: brake pauses longitudinal instead of disengaging
 
     soundsUnavailableDEPRECATED @47;
   }

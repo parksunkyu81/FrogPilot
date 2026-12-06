@@ -31,6 +31,16 @@ PITCH_FILTER_TIME_CONSTANT = 0.09 * LONGITUDINAL_STEP
 EQUINOX_PEDAL_MAX = 0.85
 EQUINOX_PEDAL_MIN_SPEED = 1. * CV.KPH_TO_MS
 
+# Equinox custom: after a brake release (the brake only pauses longitudinal on this car)
+# the pedal stays off briefly, then rises at half of 0.8.14's free-road rate until it
+# has caught up with the request. 0.8.14 logs: a pedal back within 0.3 s of the release
+# made the driver brake again.
+EQUINOX_POST_BRAKE_HOLD_S = 0.3
+EQUINOX_POST_BRAKE_HOLD_LOW_SPEED_S = 0.2
+EQUINOX_POST_BRAKE_LOW_SPEED = 8. * CV.KPH_TO_MS
+EQUINOX_POST_BRAKE_RAMP_S = 2.0
+EQUINOX_POST_BRAKE_RISE_PER_S = 0.175
+
 
 def apply_deadzone(error, deadzone):
   if error > deadzone:
@@ -66,6 +76,33 @@ class CarController(CarControllerBase):
     self.send_main_off = self.CP.carFingerprint in CAMERA_ACC_CAR
 
     self.pitch = FirstOrderFilter(0., PITCH_FILTER_TIME_CONSTANT, DT_CTRL * LONGITUDINAL_STEP)
+
+    # Equinox custom
+    self.equinox_post_brake = False
+    self.equinox_post_brake_t = 0.
+    self.equinox_pedal_last = 0.
+
+  def equinox_post_brake_limit(self, pedal: float, brake_pressed: bool, v_ego: float) -> float:
+    """Pedal limit around a brake press, run at the 25 Hz longitudinal rate."""
+    dt = DT_CTRL * LONGITUDINAL_STEP
+    if brake_pressed:
+      self.equinox_post_brake = True
+      self.equinox_post_brake_t = 0.
+      pedal = 0.
+    elif self.equinox_post_brake:
+      self.equinox_post_brake_t += dt
+      hold_s = EQUINOX_POST_BRAKE_HOLD_LOW_SPEED_S if v_ego < EQUINOX_POST_BRAKE_LOW_SPEED else EQUINOX_POST_BRAKE_HOLD_S
+      if self.equinox_post_brake_t < hold_s:
+        pedal = 0.
+      else:
+        limit = self.equinox_pedal_last + EQUINOX_POST_BRAKE_RISE_PER_S * dt
+        if pedal <= limit:
+          # caught up with the request: leave the window once the ramp time is over
+          self.equinox_post_brake = self.equinox_post_brake_t < hold_s + EQUINOX_POST_BRAKE_RAMP_S
+        else:
+          pedal = limit
+    self.equinox_pedal_last = pedal
+    return pedal
 
   # OPGM variables
   @staticmethod
@@ -166,6 +203,7 @@ class CarController(CarControllerBase):
           if CS.out.vEgo < EQUINOX_PEDAL_MIN_SPEED:
             interceptor_gas_cmd = 0
           interceptor_gas_cmd = min(interceptor_gas_cmd, EQUINOX_PEDAL_MAX)
+          interceptor_gas_cmd = self.equinox_post_brake_limit(interceptor_gas_cmd, CS.out.brakePressed, CS.out.vEgo)
 
         idx = (self.frame // 4) % 4
 

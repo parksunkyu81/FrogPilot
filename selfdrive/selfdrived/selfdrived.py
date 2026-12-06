@@ -8,6 +8,7 @@ import cereal.messaging as messaging
 from cereal import car, custom, log
 from msgq.visionipc import VisionIpcClient, VisionStreamType
 from opendbc.car.gm.values import CC_ONLY_CAR
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 
 from openpilot.common.params import Params
@@ -242,11 +243,17 @@ class SelfdriveD:
           # body always wants to enable
           self.events.add(EventName.pcmEnable)
 
+      # Equinox custom: with brake pause the brake overrides longitudinal instead of disengaging
+      brake_pauses_long = bool(self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG)
+
       # Disable on rising edge of accelerator or brake. Also disable on brake when speed > 0
       if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator) or \
-        (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or \
+        (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill) and not brake_pauses_long) or \
         (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill)):
         self.events.add(EventName.pedalPressed)
+
+      if brake_pauses_long and CS.brakePressed:
+        self.events.add(EventName.brakePressedOverride)
 
     # Create events for temperature, disk space, and memory
     if self.sm['deviceState'].thermalStatus >= ThermalStatus.red:

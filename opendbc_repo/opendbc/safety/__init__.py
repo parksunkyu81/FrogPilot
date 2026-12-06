@@ -15,3 +15,6 @@ class ALTERNATIVE_EXPERIENCE:
   # FrogPilot variables
   ALWAYS_ON_LATERAL = 32
   ALWAYS_ON_LATERAL_LKAS_BUTTON = 64
+
+  # Equinox custom
+  BRAKE_PAUSES_LONG = 128

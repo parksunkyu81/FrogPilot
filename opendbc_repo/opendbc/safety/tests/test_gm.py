@@ -4,6 +4,7 @@ import unittest
 
 from opendbc.car.gm.values import GMSafetyFlags
 from opendbc.car.structs import CarParams
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from opendbc.safety.tests.libsafety import libsafety_py
 import opendbc.safety.tests.common as common
 from opendbc.safety.tests.common import CANPackerSafety
@@ -414,6 +415,69 @@ class TestGmCcLongitudinalEVSafety(TestGmCcLongitudinalSafety, TestGmEVSafetyBas
     self.safety = libsafety_py.libsafety
     self.safety.set_safety_hooks(CarParams.SafetyModel.gm, GMSafetyFlags.HW_CAM | GMSafetyFlags.FLAG_GM_NO_ACC | GMSafetyFlags.FLAG_GM_CC_LONG | self.EXTRA_SAFETY_PARAM)
     self.safety.init_tests()
+
+
+# Equinox custom: with BRAKE_PAUSES_LONG a brake press keeps controls allowed but refuses
+# longitudinal (the comma pedal) for as long as the brake is pressed
+class TestGmInterceptorBrakePausesLong(unittest.TestCase):
+  GAS = 1000  # an interceptor command well above zero
+
+  def setUp(self):
+    self.packer = CANPackerSafety("gm_global_a_powertrain_generated")
+    self.safety = libsafety_py.libsafety
+    self.safety.set_safety_hooks(
+      CarParams.SafetyModel.gm,
+      GMSafetyFlags.HW_CAM | GMSafetyFlags.FLAG_GM_NO_ACC | GMSafetyFlags.FLAG_GM_PEDAL_LONG | GMSafetyFlags.FLAG_GM_GAS_INTERCEPTOR)
+    self.safety.init_tests()
+
+  def _rx(self, msg):
+    return self.safety.safety_rx_hook(msg)
+
+  def _tx(self, msg):
+    return self.safety.safety_tx_hook(msg)
+
+  def _brake(self, pressed):
+    self._rx(self.packer.make_can_msg_safety("ECMEngineStatus", 0, {"BrakePressed": pressed}))
+
+  def _speed(self, speed):
+    self._rx(self.packer.make_can_msg_safety("EBCMWheelSpdRear", 0, {"RLWheelSpd": speed, "RRWheelSpd": speed}))
+
+  def _gas_ok(self):
+    return self._tx(interceptor_msg(self.GAS, 0x200))
+
+  def test_brake_pauses_instead_of_exiting(self):
+    for moving in (False, True):
+      self.setUp()
+      self.safety.set_alternative_experience(ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG)
+      self._speed(10. if moving else 0.)
+      self.safety.set_controls_allowed(True)
+      self._brake(False)
+      self.assertTrue(self._gas_ok())
+
+      self._brake(True)
+      self.assertTrue(self.safety.get_controls_allowed(), moving)
+      self.assertFalse(self.safety.get_longitudinal_allowed(), moving)
+      self.assertFalse(self._gas_ok(), moving)
+
+      # first frame after the release still sees the brake in brake_pressed_prev
+      self._brake(False)
+      self.assertFalse(self._gas_ok(), moving)
+      self._brake(False)
+      self.assertTrue(self.safety.get_controls_allowed(), moving)
+      self.assertTrue(self.safety.get_longitudinal_allowed(), moving)
+      self.assertTrue(self._gas_ok(), moving)
+
+  def test_without_flag_brake_still_exits(self):
+    self.safety.set_alternative_experience(ALTERNATIVE_EXPERIENCE.DEFAULT)
+    self._speed(10.)
+    self.safety.set_controls_allowed(True)
+    self._brake(False)
+    self._brake(True)
+    self.assertFalse(self.safety.get_controls_allowed())
+    self._brake(False)
+    self._brake(False)
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertFalse(self._gas_ok())
 
 
 if __name__ == "__main__":

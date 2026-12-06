@@ -1,7 +1,11 @@
 #include "opendbc/safety/declarations.h"
 
 bool get_longitudinal_allowed(void) {
-  return controls_allowed && !gas_pressed_prev;
+  // Equinox custom: with brake pause, controls stay allowed through a brake press,
+  // so longitudinal actuation has to be refused here for as long as the brake is pressed
+  bool brake_pauses_long = (alternative_experience & ALT_EXP_BRAKE_PAUSES_LONG) != 0;
+  bool brake_paused = brake_pauses_long && (brake_pressed || brake_pressed_prev);
+  return controls_allowed && !gas_pressed_prev && !brake_paused;
 }
 
 // Safety checks for longitudinal actuation

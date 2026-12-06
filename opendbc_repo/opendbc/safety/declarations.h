@@ -321,6 +321,10 @@ extern bool enable_gas_interceptor;
 #define ALT_EXP_ALWAYS_ON_LATERAL 32
 #define ALT_EXP_ALWAYS_ON_LATERAL_LKAS_BUTTON 64
 
+// Equinox custom: a brake press pauses longitudinal control instead of exiting controls.
+// Longitudinal actuation is still refused while the brake is pressed (see get_longitudinal_allowed).
+#define ALT_EXP_BRAKE_PAUSES_LONG 128
+
 extern int alternative_experience;
 
 // time since safety mode has been changed

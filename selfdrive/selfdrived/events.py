@@ -815,6 +815,17 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOWEST, VisualAlert.none, AudibleAlert.none, .1),
   },
 
+  # Equinox custom: the brake pauses longitudinal, so no disengage sound
+  EventName.brakePressedOverride: {
+    ET.OVERRIDE_LONGITUDINAL: Alert(
+      "Brake: Accel Paused",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOWEST, VisualAlert.none, AudibleAlert.none, .1),
+    ET.NO_ENTRY: NoEntryAlert("Pedal Pressed",
+                              visual_alert=VisualAlert.brakePressed),
+  },
+
   EventName.steerOverride: {
     ET.OVERRIDE_LATERAL: Alert(
       "",
