@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이퀴녹스 작업 현황</title>
+<meta name="claude:search" content="A task board for an openpilot tuning project, listing each task with its ID, request date, status, progress bar and result. The owner filters by status, searches, opens a task for details and ticks tasks as checked. Looks like a newspaper-style work log with summary counts on top. Also called a job tracker, work log or kanban list.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm work log, newspaper graphics desk precision
+   IDEA: a workshop job board, one row per job ticket
+   PICTURE: the board itself, with a stacked status bar on top
+   COLOUR and TYPE: white, ink, red accent, slate for in-progress; Noto Serif KR titles, Noto Sans KR body
+   LAYOUT: title + counts, status strip, filters, ticket table, details open inline */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e8eef1);--mute:light-dark(#5b6670,#9fb0ba);--rule:light-dark(#d5dde2,#26343c);--panel:light-dark(#e3ecf0,#17242b);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d3);--done:light-dark(#3d7a4d,#7cc38e);--wait:light-dark(#9aa5ad,#5e6d76)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:700;font-size:13px;padding:3px 10px;margin-bottom:14px}
+h1{font:600 clamp(28px,4.2vw,44px)/1.1 "Noto Serif KR",serif;margin:0 0 6px;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 22px}
+.counts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:2px solid var(--ink);border-bottom:1px solid var(--rule)}
+.counts div{padding:12px 10px;border-inline-start:1px solid var(--rule)}.counts div:first-child{border:0}
+.counts b{display:block;font-size:clamp(24px,3.4vw,34px);line-height:1.1}.counts span{font-size:13px;color:var(--mute)}
+.strip{display:flex;height:12px;margin:18px 0 6px;background:var(--panel)}.strip i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute)}.legend s{display:inline-block;width:10px;height:10px;margin-inline-end:5px;text-decoration:none}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:26px 0 12px}
+.chip{font:inherit;font-size:14px;min-height:44px;padding:0 14px;border:1px solid var(--rule);background:transparent;color:var(--ink);cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip:focus-visible,input:focus-visible,tr:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+input[type=search]{font:inherit;font-size:16px;min-height:44px;padding:0 12px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);margin-inline-start:auto;width:min(260px,100%)}
+table{width:100%;border-collapse:collapse}
+th{font-size:13px;font-weight:500;color:var(--mute);text-align:start;padding:8px 10px;border-bottom:2px solid var(--ink)}
+td{padding:12px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+tbody tr.row{cursor:pointer}tbody tr.row:hover{background:var(--panel)}
+.id{font-weight:700;white-space:nowrap}.date{white-space:nowrap;color:var(--mute);font-size:14px}
+.st{display:inline-block;font-size:13px;font-weight:500;padding:2px 9px;white-space:nowrap;color:#fff}
+.st.done{background:var(--done)}.st.prog{background:var(--slate)}.st.wait{background:var(--wait)}.st.hold{background:var(--red)}
+.bar{height:8px;background:var(--panel);width:110px;margin-top:6px}.bar i{display:block;height:100%;background:var(--slate)}.bar.full i{background:var(--done)}
+.pct{font-size:13px;color:var(--mute)}
+.res{font-size:15px}
+.chk{width:22px;height:22px;accent-color:var(--red);cursor:pointer}
+tr.det td{background:var(--panel);font-size:15px;padding:14px 16px}
+.det dl{display:grid;grid-template-columns:7em minmax(0,1fr);gap:6px 14px;margin:0}.det dt{color:var(--mute)}.det dd{margin:0;white-space:pre-wrap}
+.note{color:var(--mute);font-size:14px;margin-top:20px}
+.empty{padding:40px 0;color:var(--mute);text-align:center}
+@media(max-width:600px){.counts{grid-template-columns:repeat(3,minmax(0,1fr))}.counts div:nth-child(4){border:0}input[type=search]{margin:0;width:100%}
+table{font-size:14px}.stack thead{display:none}.stack tr.row{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute);font-size:13px}.stack td:empty{display:none}.stack tr.det td{padding:12px}.stack tr.det td::before{content:none}.det dl{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.bar i,.strip i{transition:width .4s ease}}
+</style>
+</head>
+<body>
+<main class="band">
+  <span class="tab">equinox-custom</span>
+  <h1>이퀴녹스 작업 현황</h1>
+  <p class="sub" id="sub">요청한 작업과 진행 상황, 결과를 한곳에서 확인합니다.</p>
+
+  <section class="counts" aria-label="요약">
+    <div><b id="cAll">–</b><span>전체</span></div>
+    <div><b id="cDone">–</b><span>완료</span></div>
+    <div><b id="cProg">–</b><span>진행 중</span></div>
+    <div><b id="cWait">–</b><span>대기</span></div>
+    <div><b id="cUnchk">–</b><span>확인 안 함</span></div>
+  </section>
+  <div class="strip" id="strip" aria-hidden="true"></div>
+  <div class="legend"><span><s style="background:var(--done)"></s>완료</span><span><s style="background:var(--slate)"></s>진행 중</span><span><s style="background:var(--wait)"></s>대기</span><span><s style="background:var(--red)"></s>보류</span></div>
+
+  <div class="tools" role="toolbar" aria-label="필터">
+    <button class="chip" data-f="all" aria-pressed="true">전체</button>
+    <button class="chip" data-f="진행">진행 중</button>
+    <button class="chip" data-f="대기">대기</button>
+    <button class="chip" data-f="완료">완료</button>
+    <button class="chip" data-f="unchecked">확인 안 함</button>
+    <input type="search" id="q" placeholder="TASK-ID나 내용 검색" aria-label="검색">
+  </div>
+
+  <table class="stack">
+    <thead><tr><th>TASK-ID</th><th>요청일</th><th>작업</th><th>상태</th><th>진행률</th><th>결과</th><th>확인</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="7" class="empty" id="msg">작업 목록을 불러오는 중입니다…</td></tr></tbody>
+  </table>
+  <p class="note">행을 누르면 세부 내용(다음 할 일, 커밋, 메모)이 열립니다. 확인 칸은 결과를 보셨다는 표시이고, 다음 보고 때 반영됩니다.</p>
+</main>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cls = {'완료':'done','진행':'prog','대기':'wait','보류':'hold'};
+const color = {'완료':'var(--done)','진행':'var(--slate)','대기':'var(--wait)','보류':'var(--red)'};
+let tasks = [], filter = 'all', open = new Set(), db = null;
+
+function counts() {
+  const n = s => tasks.filter(t => t.status === s).length;
+  $('#cAll').textContent = tasks.length;
+  $('#cDone').textContent = n('완료');
+  $('#cProg').textContent = n('진행');
+  $('#cWait').textContent = n('대기');
+  $('#cUnchk').textContent = tasks.filter(t => t.status === '완료' && !t.checked).length;
+  const total = tasks.length || 1;
+  $('#strip').innerHTML = ['완료','진행','대기','보류'].map(s => `<i style="width:${n(s) / total * 100}%;background:${color[s]}"></i>`).join('');
+  const last = tasks.map(t => t.updated || '').sort().pop();
+  if (last) $('#sub').textContent = `요청한 작업과 진행 상황, 결과를 한곳에서 확인합니다. 마지막 갱신 ${last}`;
+}
+
+function render() {
+  counts();
+  const q = $('#q').value.trim().toLowerCase();
+  const list = tasks.filter(t => filter === 'all' ? true : filter === 'unchecked' ? (t.status === '완료' && !t.checked) : t.status === filter)
+    .filter(t => !q || [t.id, t.title, t.result, t.notes, t.next].join(' ').toLowerCase().includes(q));
+  if (!list.length) { $('#rows').innerHTML = `<tr><td colspan="7" class="empty">${tasks.length ? '조건에 맞는 작업이 없습니다.' : '아직 기록된 작업이 없습니다.'}</td></tr>`; return; }
+  $('#rows').innerHTML = list.map(t => {
+    const p = Math.max(0, Math.min(100, Number(t.progress) || 0));
+    const row = `<tr class="row" tabindex="0" data-id="${esc(t.id)}" aria-expanded="${open.has(t.id)}">
+      <td class="id">${esc(t.id)}</td><td class="date">${esc(t.requested)}</td><td>${esc(t.title)}</td>
+      <td><span class="st ${cls[t.status] || 'wait'}">${esc(t.status)}</span></td>
+      <td><span class="pct">${p}%</span><div class="bar ${p === 100 ? 'full' : ''}"><i style="width:${p}%"></i></div></td>
+      <td class="res">${esc(t.result)}</td>
+      <td><input type="checkbox" class="chk" data-id="${esc(t.id)}" ${t.checked ? 'checked' : ''} aria-label="${esc(t.id)} 확인함"></td></tr>`;
+    const det = open.has(t.id) ? `<tr class="det"><td colspan="7"><div class="det"><dl>
+      <dt>분류</dt><dd>${esc(t.category)}</dd><dt>다음 할 일</dt><dd>${esc(t.next || '없음')}</dd>
+      <dt>커밋·참고</dt><dd>${esc(t.ref || '–')}</dd><dt>메모</dt><dd>${esc(t.notes || '–')}</dd>
+      <dt>마지막 갱신</dt><dd>${esc(t.updated || '–')}</dd></dl></div></td></tr>` : '';
+    return row + det;
+  }).join('');
+}
+
+function toggle(id) { open.has(id) ? open.delete(id) : open.add(id); render(); }
+
+$('#rows').addEventListener('click', e => {
+  if (e.target.classList.contains('chk')) return;
+  const tr = e.target.closest('tr.row'); if (tr) toggle(tr.dataset.id);
+});
+$('#rows').addEventListener('keydown', e => {
+  const tr = e.target.closest('tr.row');
+  if (tr && e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(tr.dataset.id); }
+});
+$('#rows').addEventListener('change', async e => {
+  if (!e.target.classList.contains('chk')) return;
+  const id = e.target.dataset.id, val = e.target.checked;
+  if (!db) { e.target.checked = !val; return; }
+  try { await db.doc('tasks/' + id).update({checked: val}); }
+  catch (err) { e.target.checked = !val; $('#sub').textContent = '확인 표시를 저장하지 못했습니다. 다시 시도해 주세요.'; }
+});
+document.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+  filter = b.dataset.f;
+  document.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === b));
+  render();
+}));
+$('#q').addEventListener('input', render);
+
+const timer = setTimeout(() => { if (!tasks.length) $('#msg').textContent = '작업 목록을 불러오지 못했습니다. 로그인했는지 확인해 주세요.'; }, 10000);
+(async () => {
+  try {
+    db = await window.claude?.use?.('db');
+  } catch (e) { db = null; }
+  if (!db) { clearTimeout(timer); $('#msg').textContent = '이 화면에서는 작업 목록을 불러올 수 없습니다. claude.ai에 로그인한 상태로 열어 주세요.'; return; }
+  db.collection('tasks').onSnapshot(snap => {
+    clearTimeout(timer);
+    const docs = snap.docs ? snap.docs : snap;
+    tasks = docs.map(d => ({id: d.id, ...(typeof d.data === 'function' ? d.data() : d.data)}))
+      .sort((a, b) => String(b.id).localeCompare(String(a.id)));
+    render();
+  }, err => { clearTimeout(timer); $('#msg').textContent = '작업 목록을 불러오지 못했습니다.'; });
+})();
+}
+</script>
+</body>
+</html>
