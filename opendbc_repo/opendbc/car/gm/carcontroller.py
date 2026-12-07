@@ -39,7 +39,23 @@ EQUINOX_POST_BRAKE_HOLD_S = 0.3
 EQUINOX_POST_BRAKE_HOLD_LOW_SPEED_S = 0.2
 EQUINOX_POST_BRAKE_LOW_SPEED = 8. * CV.KPH_TO_MS
 EQUINOX_POST_BRAKE_RAMP_S = 2.0
-EQUINOX_POST_BRAKE_RISE_PER_S = 0.175
+EQUINOX_POST_BRAKE_RISE_SCALE = 0.5
+
+# Equinox custom: zero-accel pedal (the OPGM offset). OPGM's 0.24 was set on a Volt; 0.8.14 logs
+# on this car (2026-11-21 rlogs) show holding speed on the highway costs 0.15-0.21, so 0.24 alone
+# already accelerates. Starting values: below the measured hold, the integrator supplies the rest.
+# Refit from FrogPilot drive logs (pedal vs aEgo at steady speed).
+EQUINOX_PEDAL_OFFSET_BP = [0., 3., 6., 20., 30.]
+EQUINOX_PEDAL_OFFSET_V = [0.08, 0.12, 0.14, 0.16, 0.18]
+
+# Equinox custom: pedal rate limits from 0.8.14's CommaPedalRiseLimiter (pedal units per second).
+# FrogPilot only tells us whether there is a lead (no gap or closing speed), so the rise rate is
+# the 0.8.14 close-lead rate with a lead and the free-road rate without one, and easing off is only
+# softened with no lead and no real deceleration request.
+EQUINOX_PEDAL_RISE_LEAD_PER_S = 0.12
+EQUINOX_PEDAL_RISE_FREE_PER_S = 0.35
+EQUINOX_PEDAL_FALL_PER_S = 0.60
+EQUINOX_PEDAL_HARD_DECEL = -0.5  # m/s^2, at or below this the pedal is dropped at once
 
 
 def apply_deadzone(error, deadzone):
@@ -82,10 +98,13 @@ class CarController(CarControllerBase):
     self.equinox_post_brake_t = 0.
     self.equinox_pedal_last = 0.
 
-  def equinox_post_brake_limit(self, pedal: float, brake_pressed: bool, v_ego: float) -> float:
-    """Pedal limit around a brake press, run at the 25 Hz longitudinal rate."""
+  def equinox_pedal_limit(self, pedal: float, paused: bool, v_ego: float, lead: bool, accel: float) -> float:
+    """Pedal rate limits and the brake/MAIN pause window, run at the 25 Hz longitudinal rate."""
     dt = DT_CTRL * LONGITUDINAL_STEP
-    if brake_pressed:
+    rise_per_s = EQUINOX_PEDAL_RISE_LEAD_PER_S if lead else EQUINOX_PEDAL_RISE_FREE_PER_S
+    last = self.equinox_pedal_last
+
+    if paused:
       self.equinox_post_brake = True
       self.equinox_post_brake_t = 0.
       pedal = 0.
@@ -95,22 +114,32 @@ class CarController(CarControllerBase):
       if self.equinox_post_brake_t < hold_s:
         pedal = 0.
       else:
-        limit = self.equinox_pedal_last + EQUINOX_POST_BRAKE_RISE_PER_S * dt
+        limit = last + rise_per_s * EQUINOX_POST_BRAKE_RISE_SCALE * dt
         if pedal <= limit:
           # caught up with the request: leave the window once the ramp time is over
           self.equinox_post_brake = self.equinox_post_brake_t < hold_s + EQUINOX_POST_BRAKE_RAMP_S
         else:
           pedal = limit
+    elif pedal > last:
+      pedal = min(pedal, last + rise_per_s * dt)
+    elif pedal < last and pedal > 0. and not lead and accel > EQUINOX_PEDAL_HARD_DECEL:
+      # ease off gently on an open road; a lead, a real deceleration request or a zero command
+      # (disengaged, stopping, below the minimum speed) drops the pedal at once
+      pedal = max(pedal, last - EQUINOX_PEDAL_FALL_PER_S * dt)
+
     self.equinox_pedal_last = pedal
     return pedal
 
   # OPGM variables
   @staticmethod
-  def calc_pedal_command(accel: float, v_ego: float) -> float:
+  def calc_pedal_command(accel: float, v_ego: float, equinox: bool = False) -> float:
     if accel < -0.5:
       pedal_gas = 0
     else:
-      pedaloffset = np.interp(v_ego, [0., 3, 6, 30], [0.10, 0.175, 0.240, 0.240])
+      if equinox:
+        pedaloffset = np.interp(v_ego, EQUINOX_PEDAL_OFFSET_BP, EQUINOX_PEDAL_OFFSET_V)
+      else:
+        pedaloffset = np.interp(v_ego, [0., 3, 6, 30], [0.10, 0.175, 0.240, 0.240])
       pedal_gas = np.clip((pedaloffset + accel * 0.6), 0.0, 1.0)
 
     return pedal_gas
@@ -190,7 +219,8 @@ class CarController(CarControllerBase):
           # OPGM variables
           if self.CP.carFingerprint in CC_ONLY_CAR:
             # gas interceptor only used for full long control on cars without ACC
-            interceptor_gas_cmd = self.calc_pedal_command(actuators.accel, CS.out.vEgo)
+            interceptor_gas_cmd = self.calc_pedal_command(actuators.accel, CS.out.vEgo,
+                                                          self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC)
 
         # FrogPilot variables
         if self.CP.enableGasInterceptorDEPRECATED and self.apply_gas > self.params.INACTIVE_REGEN and CS.out.cruiseState.standstill:
@@ -204,7 +234,8 @@ class CarController(CarControllerBase):
             interceptor_gas_cmd = 0
           interceptor_gas_cmd = min(interceptor_gas_cmd, EQUINOX_PEDAL_MAX)
           # MAIN on pauses the pedal like the brake does, with the same gentle return
-          interceptor_gas_cmd = self.equinox_post_brake_limit(interceptor_gas_cmd, CS.out.brakePressed or CS.equinox_main_paused, CS.out.vEgo)
+          interceptor_gas_cmd = self.equinox_pedal_limit(interceptor_gas_cmd, CS.out.brakePressed or CS.equinox_main_paused,
+                                                         CS.out.vEgo, hud_control.leadVisible, actuators.accel)
 
         idx = (self.frame // 4) % 4
 
