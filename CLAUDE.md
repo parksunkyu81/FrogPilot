@@ -15,6 +15,13 @@ Work happens on branch `equinox-custom`. These rules apply on every machine.
 - Write the board in Korean, like the existing tasks.
 - Full rules and the page source: `.claude/skills/equinox-auto-analyze/` (SKILL.md, task-board.html).
 
+## Machines and sync
+- The owner works on two machines: the **PC at home** and the **laptop in the car**. Both keep `equinox-custom` in step through git.
+- At the start of a session, run `git pull origin equinox-custom` before changing anything. If the tree has uncommitted changes, ask first.
+- When work in a session is finished, ask whether to commit (which means commit and push), so the other machine can pull it.
+- The task board lives online, not in git: both machines read and write the same `tasks` collection, so always check the highest TASK number with `db_list` right before creating one.
+- Car-side work (SSH to the comma 3, pulling logs) normally happens on the laptop; the PC is for code and analysis at home.
+
 ## Git
 - A request to commit means commit **and** push: `git push origin equinox-custom` (fast-forward only; ask before any force push).
 - `origin` is `parksunkyu81/FrogPilot`. Never push to upstream `FrogAi/FrogPilot`.
