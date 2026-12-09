@@ -313,6 +313,10 @@ class Car:
     if self.sm.all_alive(['carControl']):
       # send car controls over can
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)
+      # Equinox custom: pedal level and lead for the comma-pedal rate limits (GM carcontroller only)
+      if hasattr(self.CI.CC, "set_equinox_plan"):
+        fpp = self.sm['frogpilotPlan']
+        self.CI.CC.set_equinox_plan(fpp.equinoxPedalRiseScale, fpp.equinoxLeadDistance, fpp.equinoxLeadVRel)
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos, self.frogpilot_toggles)
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 

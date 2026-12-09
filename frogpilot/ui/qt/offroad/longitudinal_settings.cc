@@ -78,6 +78,7 @@ FrogPilotLongitudinalPanel::FrogPilotLongitudinalPanel(FrogPilotSettingsWindow *
   const std::vector<std::tuple<QString, QString, QString, QString>> longitudinalToggles {
     {"LongitudinalTune", tr("Acceleration and Braking"), tr("<b>Change how openpilot speeds up and slows down.</b>"), "../../frogpilot/assets/toggle_icons/icon_longitudinal_tune.svg"},
     {"AccelerationProfile", tr("Acceleration Profile"), tr("<b>How quickly openpilot speeds up.</b><br><br>\"Standard\" is openpilot's normal acceleration, \"Eco\" is gentle and efficient, \"Sport\" is firmer and more responsive, and \"Sport+\" accelerates as hard as your car allows. None of these apply while \"Experimental Mode\" is running, including when \"Conditional Experimental Mode\" switches it on for you."), ""},
+    {"EquinoxPedalLevel", tr("Comma Pedal Level"), tr("<b>How hard the comma pedal accelerates (0.8.14 tuning for this Equinox).</b><br><br>\"LOW\" is gentle, \"MID\" is the everyday setting, \"HIGH\" is firmer, and \"AUTO\" starts every drive at MID and steps up when you press the gas while openpilot accelerates, or down when you tap the brake. Replaces \"Acceleration Profile\" and \"Human-Like Acceleration\" on this car."), ""},
     {"DecelerationProfile", tr("Deceleration Profile"), tr("<b>How gently openpilot slows down when the road ahead is clear.</b><br><br>\"Standard\" is openpilot's normal braking, \"Eco\" brakes about half as hard so you coast more, and \"Eco+\" just lets off the gas and coasts, so it slows quicker uphill and barely slows on a steep downhill until the road levels out. Whenever there is a car ahead, or while \"Experimental Mode\" is running, openpilot goes back to full-strength braking so it can still stop in time."), ""},
     {"HumanAcceleration", tr("Human-Like Acceleration"), tr("<b>openpilot builds speed more like a person, holding back while your set speed is low and easing off as you close in on it.</b><br><br>At a 25 mph set speed you get roughly half the acceleration you otherwise would. On cars with a fixed launch push, this replaces that push with the same smooth target openpilot uses everywhere else, and the \"Start Acceleration\" row disappears while this is on."), ""},
     {"HumanFollowing", tr("Human-Like Following"), tr("<b>openpilot follows the car ahead more naturally.</b><br><br>With newer driving models like the default one, it reads where that car is headed so it eases off and starts braking earlier and softer instead of reacting late, as long as it can clearly see that car. On older driving models it needs radar, closing gaps behind faster cars for quicker takeoffs and braking more gently behind slower ones."), ""},
@@ -365,6 +366,9 @@ FrogPilotLongitudinalPanel::FrogPilotLongitudinalPanel(FrogPilotSettingsWindow *
     } else if (param == "AccelerationProfile") {
       std::vector<QString> accelerationProfiles{tr("Standard"), tr("Eco"), tr("Sport"), tr("Sport+")};
       longitudinalToggle = new ButtonParamControl(param, title, desc, icon, accelerationProfiles);
+    } else if (param == "EquinoxPedalLevel") {
+      std::vector<QString> equinoxPedalLevels{tr("LOW"), tr("MID"), tr("HIGH"), tr("AUTO")};
+      longitudinalToggle = new ButtonParamControl(param, title, desc, icon, equinoxPedalLevels);
     } else if (param == "DecelerationProfile") {
       std::vector<QString> decelerationProfiles{tr("Standard"), tr("Eco"), tr("Eco+")};
       longitudinalToggle = new ButtonParamControl(param, title, desc, icon, decelerationProfiles);
@@ -964,6 +968,15 @@ void FrogPilotLongitudinalPanel::updateToggles() {
       setVisible &= !parent->hasPCMCruise;
     }
 
+    // Equinox custom: the comma-pedal level replaces these on the pedal Equinox
+    else if (key == "AccelerationProfile" || key == "HumanAcceleration") {
+      setVisible &= !(parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal);
+    }
+
+    else if (key == "EquinoxPedalLevel") {
+      setVisible &= parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal;
+    }
+
     else if (key == "HumanLaneChanges") {
       setVisible &= parent->hasRadar;
     }
@@ -983,7 +996,8 @@ void FrogPilotLongitudinalPanel::updateToggles() {
 
     else if (key == "StartAccel") {
       setVisible &= parent->hasStartingState;
-      setVisible &= !(params.getBool("LongitudinalTune") && params.getBool("HumanAcceleration"));
+      setVisible &= !(params.getBool("LongitudinalTune") && params.getBool("HumanAcceleration") &&
+                      !(parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal));
     }
 
     else if (key == "StoppingDecelRate" || key == "VEgoStopping") {

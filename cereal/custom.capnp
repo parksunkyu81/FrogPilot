@@ -174,6 +174,13 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   weatherDaytime @35 :Bool;
   weatherId @36 :Int16;
   wheelImageUpdateCount @37 :UInt64;
+
+  # Equinox custom: comma-pedal level (0.8.14 LOW / MID / HIGH / AUTO) and the lead for the pedal rate limits
+  equinoxPedalLevel @38 :UInt8;  # 0 LOW, 1 MID, 2 HIGH (AUTO's current choice when AUTO)
+  equinoxPedalAuto @39 :Bool;
+  equinoxPedalRiseScale @40 :Float32;
+  equinoxLeadDistance @41 :Float32;  # 0 with no lead
+  equinoxLeadVRel @42 :Float32;
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {

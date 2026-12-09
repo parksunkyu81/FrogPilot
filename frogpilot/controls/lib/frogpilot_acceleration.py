@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 import numpy as np
 
+from cereal import log
+from openpilot.common.realtime import DT_MDL
+
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import CRUISE_MIN_ACCEL
 from openpilot.selfdrive.controls.lib.longitudinal_planner import ACCEL_MIN, get_coast_accel, get_max_accel
 
 from openpilot.frogpilot.common import frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_pedal_level import EquinoxPedalLevel
+
+LaneChangeState = log.LaneChangeState
 
 A_CRUISE_MIN_ECO = CRUISE_MIN_ACCEL / 2
 A_CRUISE_MIN_COAST = -0.05
@@ -36,6 +42,9 @@ class FrogPilotAcceleration:
     self.max_accel = 0
     self.min_accel = 0
 
+    # Equinox custom: the 0.8.14 comma-pedal level replaces the acceleration profile on this car
+    self.equinox_pedal = EquinoxPedalLevel()
+
   def update(self, v_ego, sm, frogpilot_toggles):
     eco_gear = sm["frogpilotCarState"].ecoGear
     sport_gear = sm["frogpilotCarState"].sportGear
@@ -46,7 +55,16 @@ class FrogPilotAcceleration:
     elif sport_gear and acceleration_profile in (frogpilot_variables.ACCELERATION_PROFILES["ECO"], frogpilot_variables.ACCELERATION_PROFILES["STANDARD"]) and frogpilot_toggles.map_acceleration:
       acceleration_profile = frogpilot_variables.ACCELERATION_PROFILES["SPORT"]
 
-    if acceleration_profile == frogpilot_variables.ACCELERATION_PROFILES["ECO"]:
+    if frogpilot_toggles.equinox_pedal:
+      # Equinox custom: LOW / MID / HIGH / AUTO ceiling; Acceleration Profile, gear mapping and
+      # Human-Like Acceleration are not used on this car (they would undo the 0.8.14 tuning)
+      lead = sm["radarState"].leadOne
+      self.max_accel = self.equinox_pedal.update(
+        DT_MDL, frogpilot_toggles.equinox_pedal_level, v_ego,
+        sm["carState"].gasPressed, sm["carState"].brakePressed, sm["carControl"].enabled, sm["carControl"].longActive,
+        sm["carControl"].actuators.accel, lead.status, lead.vRel, self.frogpilot_planner.lateral_acceleration,
+        sm["modelV2"].meta.laneChangeState != LaneChangeState.off)
+    elif acceleration_profile == frogpilot_variables.ACCELERATION_PROFILES["ECO"]:
       self.max_accel = get_max_accel_eco(v_ego)
     elif acceleration_profile == frogpilot_variables.ACCELERATION_PROFILES["SPORT"]:
       self.max_accel = get_max_accel_sport(v_ego)
@@ -55,7 +73,7 @@ class FrogPilotAcceleration:
     else:
       self.max_accel = get_max_accel(v_ego)
 
-    if frogpilot_toggles.human_acceleration:
+    if frogpilot_toggles.human_acceleration and not frogpilot_toggles.equinox_pedal:
       self.max_accel = get_max_accel_low_speeds(self.max_accel, self.frogpilot_planner.v_cruise)
       self.max_accel = min(get_max_accel_ramp_off(self.max_accel, self.frogpilot_planner.v_cruise, v_ego), self.max_accel)
 

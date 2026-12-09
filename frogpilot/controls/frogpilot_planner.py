@@ -15,6 +15,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import A_CHA
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.conditional_experimental_mode import ConditionalExperimentalMode
+from openpilot.frogpilot.controls.lib.equinox_pedal_level import LEVEL_IDS
 from openpilot.frogpilot.controls.lib.frogpilot_acceleration import FrogPilotAcceleration
 from openpilot.frogpilot.controls.lib.frogpilot_events import FrogPilotEvents
 from openpilot.frogpilot.controls.lib.frogpilot_following import FrogPilotFollowing
@@ -231,6 +232,16 @@ class FrogPilotPlanner:
 
     frogpilotPlan.maxAcceleration = float(self.frogpilot_acceleration.max_accel)
     frogpilotPlan.minAcceleration = float(self.frogpilot_acceleration.min_accel)
+
+    # Equinox custom: card hands these to the GM carcontroller for the comma-pedal rate limits
+    if frogpilot_toggles.equinox_pedal:
+      equinox_pedal = self.frogpilot_acceleration.equinox_pedal
+      frogpilotPlan.equinoxPedalLevel = LEVEL_IDS[equinox_pedal.level]
+      frogpilotPlan.equinoxPedalAuto = equinox_pedal.is_auto
+      frogpilotPlan.equinoxPedalRiseScale = float(equinox_pedal.rise_scale)
+      if self.lead_one.status:
+        frogpilotPlan.equinoxLeadDistance = float(self.lead_one.dRel)
+        frogpilotPlan.equinoxLeadVRel = float(self.lead_one.vRel)
 
     frogpilotPlan.redLight = self.frogpilot_cem.stop_light_detected
 

@@ -49,13 +49,43 @@ EQUINOX_PEDAL_OFFSET_BP = [0., 3., 6., 20., 30.]
 EQUINOX_PEDAL_OFFSET_V = [0.08, 0.12, 0.14, 0.16, 0.18]
 
 # Equinox custom: pedal rate limits from 0.8.14's CommaPedalRiseLimiter (pedal units per second).
-# FrogPilot only tells us whether there is a lead (no gap or closing speed), so the rise rate is
-# the 0.8.14 close-lead rate with a lead and the free-road rate without one, and easing off is only
-# softened with no lead and no real deceleration request.
+# card hands over the lead (gap, relative speed) and the comma-pedal level's rise scale from
+# frogpilotPlan (frogpilot/controls/lib/equinox_pedal_level.py).
+# Rise: 0.12/s close to a lead, up to 0.35/s with room AND the lead pulling away (or no lead /
+# lead 45 m+ away), times the level's scale (LOW 0.90, MID 1.15, HIGH 1.40).
 EQUINOX_PEDAL_RISE_LEAD_PER_S = 0.12
 EQUINOX_PEDAL_RISE_FREE_PER_S = 0.35
+EQUINOX_PEDAL_RISE_FREE_GAP_M = 45.
+EQUINOX_PEDAL_RISE_GAP_FULL_MARGIN_M = 8.
+EQUINOX_PEDAL_RISE_OPENING_FULL_VREL = 0.6  # m/s
+EQUINOX_PEDAL_RISE_STANDSTILL_GAP_M = 4.5
+EQUINOX_PEDAL_RISE_ROOM_TR_S = 0.9
+EQUINOX_PEDAL_RISE_SCALE_DEFAULT = 1.15  # MID, until the first frogpilotPlan arrives
+EQUINOX_PEDAL_RISE_SCALE_MIN = 0.5
+EQUINOX_PEDAL_RISE_SCALE_MAX = 1.5
+# Fall: easing off is softened to 0.6/s, but stays instant for a real deceleration request, a lead
+# closing faster than 1 m/s, below 8 km/h, or whenever openpilot is not driving the pedal.
 EQUINOX_PEDAL_FALL_PER_S = 0.60
-EQUINOX_PEDAL_HARD_DECEL = -0.5  # m/s^2, at or below this the pedal is dropped at once
+EQUINOX_PEDAL_HARD_DECEL = -0.5  # m/s^2
+EQUINOX_PEDAL_FALL_LEAD_CLOSING = -1.0  # m/s
+EQUINOX_PEDAL_FALL_MIN_SPEED = 8. * CV.KPH_TO_MS
+
+
+def equinox_pedal_rise_rate(v_ego: float, lead_distance: float, lead_v_rel: float) -> float:
+  """0.8.14 pedal_rise_rate: room to the lead and an opening gap both have to be there."""
+  if lead_distance <= 0. or lead_distance >= EQUINOX_PEDAL_RISE_FREE_GAP_M:
+    return EQUINOX_PEDAL_RISE_FREE_PER_S
+  room_gap = EQUINOX_PEDAL_RISE_STANDSTILL_GAP_M + max(v_ego, 0.) * EQUINOX_PEDAL_RISE_ROOM_TR_S
+  room = float(np.clip((lead_distance - room_gap) / EQUINOX_PEDAL_RISE_GAP_FULL_MARGIN_M, 0., 1.))
+  opening = float(np.clip(lead_v_rel / EQUINOX_PEDAL_RISE_OPENING_FULL_VREL, 0., 1.))
+  return EQUINOX_PEDAL_RISE_LEAD_PER_S + (EQUINOX_PEDAL_RISE_FREE_PER_S - EQUINOX_PEDAL_RISE_LEAD_PER_S) * min(room, opening)
+
+
+def equinox_pedal_soft_fall(v_ego: float, accel: float, lead_distance: float, lead_v_rel: float) -> bool:
+  """0.8.14 pedal_fall_rate: may easing off be softened on this frame?"""
+  if accel <= EQUINOX_PEDAL_HARD_DECEL or v_ego < EQUINOX_PEDAL_FALL_MIN_SPEED:
+    return False
+  return not (lead_distance > 0. and lead_v_rel < EQUINOX_PEDAL_FALL_LEAD_CLOSING)
 
 
 def apply_deadzone(error, deadzone):
@@ -97,11 +127,23 @@ class CarController(CarControllerBase):
     self.equinox_post_brake = False
     self.equinox_post_brake_t = 0.
     self.equinox_pedal_last = 0.
+    self.equinox_rise_scale = EQUINOX_PEDAL_RISE_SCALE_DEFAULT
+    self.equinox_lead_distance = 0.
+    self.equinox_lead_v_rel = 0.
 
-  def equinox_pedal_limit(self, pedal: float, paused: bool, v_ego: float, lead: bool, accel: float) -> float:
+  def set_equinox_plan(self, rise_scale: float, lead_distance: float, lead_v_rel: float) -> None:
+    """Called by card every frame with frogpilotPlan's comma-pedal level and lead."""
+    if rise_scale > 0.:
+      self.equinox_rise_scale = float(np.clip(rise_scale, EQUINOX_PEDAL_RISE_SCALE_MIN, EQUINOX_PEDAL_RISE_SCALE_MAX))
+    else:
+      self.equinox_rise_scale = EQUINOX_PEDAL_RISE_SCALE_DEFAULT
+    self.equinox_lead_distance = max(float(lead_distance), 0.)
+    self.equinox_lead_v_rel = float(lead_v_rel)
+
+  def equinox_pedal_limit(self, pedal: float, paused: bool, v_ego: float, accel: float, long_active: bool) -> float:
     """Pedal rate limits and the brake/MAIN pause window, run at the 25 Hz longitudinal rate."""
     dt = DT_CTRL * LONGITUDINAL_STEP
-    rise_per_s = EQUINOX_PEDAL_RISE_LEAD_PER_S if lead else EQUINOX_PEDAL_RISE_FREE_PER_S
+    rise_per_s = self.equinox_rise_scale * equinox_pedal_rise_rate(v_ego, self.equinox_lead_distance, self.equinox_lead_v_rel)
     last = self.equinox_pedal_last
 
     if paused:
@@ -122,9 +164,10 @@ class CarController(CarControllerBase):
           pedal = limit
     elif pedal > last:
       pedal = min(pedal, last + rise_per_s * dt)
-    elif pedal < last and pedal > 0. and not lead and accel > EQUINOX_PEDAL_HARD_DECEL:
-      # ease off gently on an open road; a lead, a real deceleration request or a zero command
-      # (disengaged, stopping, below the minimum speed) drops the pedal at once
+    elif pedal < last and long_active and equinox_pedal_soft_fall(v_ego, accel, self.equinox_lead_distance, self.equinox_lead_v_rel):
+      # ease off gently: with no brake actuation every small negative request lands on a zero
+      # pedal, which felt like a lift-off (0.8.14). Disengaged, a real deceleration request,
+      # a closing lead or a crawl still drop the pedal at once.
       pedal = max(pedal, last - EQUINOX_PEDAL_FALL_PER_S * dt)
 
     self.equinox_pedal_last = pedal
@@ -235,7 +278,7 @@ class CarController(CarControllerBase):
           interceptor_gas_cmd = min(interceptor_gas_cmd, EQUINOX_PEDAL_MAX)
           # MAIN on pauses the pedal like the brake does, with the same gentle return
           interceptor_gas_cmd = self.equinox_pedal_limit(interceptor_gas_cmd, CS.out.brakePressed or CS.equinox_main_paused,
-                                                         CS.out.vEgo, hud_control.leadVisible, actuators.accel)
+                                                         CS.out.vEgo, actuators.accel, CC.longActive)
 
         idx = (self.frame // 4) % 4
 

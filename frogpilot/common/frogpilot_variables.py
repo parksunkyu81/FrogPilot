@@ -883,6 +883,7 @@ SETTING_LABELS = {
   "DynamicPathWidth": {"name": "Dynamic Path Width"},
   "DynamicPedalsOnUI": {"name": "Gas / Brake Pedal Indicators (Dynamic)"},
   "EngageVolume": {"name": "Engage Volume", "unit": "%", "values": {0: "Muted", 101: "Auto"}},
+  "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
   "ExperimentalMode": {"name": "Experimental Mode"},
   "Fahrenheit": {"name": "Numerical Temperature Gauge (Fahrenheit)"},
   "ForceAutoTune": {"name": "Force Auto-Tune On"},
@@ -1683,6 +1684,11 @@ class FrogPilotVariables:
     toggle.human_lane_changes = toggle.has_radar and self.get_value("HumanLaneChanges", condition=longitudinal_tuning)
     toggle.lead_detection_probability = self.get_value("LeadDetectionThreshold", cast=float, condition=longitudinal_tuning, conversion=0.01, minimum=0.25, maximum=0.5)
     toggle.taco_tune = self.get_value("TacoTune", condition=longitudinal_tuning)
+
+    # Equinox custom: the 0.8.14 comma-pedal level replaces the acceleration profile on this car
+    toggle.equinox_pedal = toggle.openpilot_longitudinal and CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and CP.enableGasInterceptorDEPRECATED
+    toggle.equinox_pedal_level = self.get_value("EquinoxPedalLevel", cast=int, condition=toggle.equinox_pedal)
+    toggle.human_acceleration &= not toggle.equinox_pedal
 
     toggle.long_pitch = self.get_value("LongPitch", condition=toggle.openpilot_longitudinal and toggle.car_make == "gm" and not toggle.is_gm_cc_only)
 
