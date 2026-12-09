@@ -181,6 +181,8 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxPedalRiseScale @40 :Float32;
   equinoxLeadDistance @41 :Float32;  # 0 with no lead
   equinoxLeadVRel @42 :Float32;
+  equinoxFollowGapScale @43 :Float32;  # learned 0.8.14 gap scale (0.6-1.3)
+  equinoxFollowPhase @44 :UInt8;  # 0 no lead, 1 stable, 2 closing, 3 opening
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {

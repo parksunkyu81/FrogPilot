@@ -2,9 +2,12 @@
 import numpy as np
 
 from cereal import log
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import COMFORT_BRAKE, STOP_DISTANCE, desired_follow_distance
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_follow_gap import PARAM_KEY as EQUINOX_FOLLOW_PARAM, EquinoxFollowGap
 
 TRAFFIC_ACCELERATION_JERK = 0.5
 TRAFFIC_DANGER_JERK = 1.0
@@ -24,7 +27,13 @@ class FrogPilotFollowing:
     self.speed_jerk = 0
     self.t_follow = 0
 
+    # Equinox custom: the 0.8.14 following gap (speed band + learned gap scale) for the comma-pedal Equinox
+    params = Params()
+    self.equinox_follow = EquinoxFollowGap(params.get(EQUINOX_FOLLOW_PARAM), params.put_nonblocking)
+    self.equinox_follow_active = False
+
   def update(self, long_control_active, v_ego, sm, frogpilot_toggles):
+    self.equinox_follow_active = False
     if sm["frogpilotCarState"].trafficModeEnabled:
       self.acceleration_jerk = TRAFFIC_ACCELERATION_JERK
       self.danger_jerk = TRAFFIC_DANGER_JERK
@@ -65,6 +74,15 @@ class FrogPilotFollowing:
         self.danger_jerk = frogpilot_toggles.relaxed_jerk_danger
         self.t_follow = frogpilot_toggles.relaxed_follow
 
+      self.equinox_follow_active = frogpilot_toggles.equinox_pedal
+      if self.equinox_follow_active:
+        lead = self.frogpilot_planner.lead_one
+        self.t_follow = self.equinox_follow.update(
+          DT_MDL, v_ego, personality, lead.status, lead.dRel, lead.vLead, lead.aLeadK,
+          sm["carControl"].longActive, sm["carState"].gasPressed, sm["carState"].brakePressed,
+          sm["carControl"].actuators.accel, self.frogpilot_planner.lateral_acceleration,
+          sm["modelV2"].meta.laneChangeState != log.LaneChangeState.off)
+
     self.following_lead = self.frogpilot_planner.lead_one.status
     self.following_lead &= self.frogpilot_planner.lead_one.dRel < (self.t_follow * 2) * v_ego
 
@@ -75,7 +93,7 @@ class FrogPilotFollowing:
 
     if long_control_active and self.frogpilot_planner.lead_one.status:
       older_model = not frogpilot_utilities.predicts_lead_trajectories(frogpilot_toggles.model_path)
-      if older_model and not sm["frogpilotCarState"].trafficModeEnabled and frogpilot_toggles.has_radar and frogpilot_toggles.human_following:
+      if older_model and not self.equinox_follow_active and not sm["frogpilotCarState"].trafficModeEnabled and frogpilot_toggles.has_radar and frogpilot_toggles.human_following:
         self.update_follow_values(self.frogpilot_planner.lead_one.dRel, v_ego, self.frogpilot_planner.lead_one.vLead)
 
       self.desired_follow_distance = desired_follow_distance(v_ego, self.frogpilot_planner.lead_one.vLead, self.t_follow)

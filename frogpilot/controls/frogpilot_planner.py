@@ -243,6 +243,10 @@ class FrogPilotPlanner:
         frogpilotPlan.equinoxLeadDistance = float(self.lead_one.dRel)
         frogpilotPlan.equinoxLeadVRel = float(self.lead_one.vRel)
 
+    if self.frogpilot_following.equinox_follow_active:
+      frogpilotPlan.equinoxFollowGapScale = float(self.frogpilot_following.equinox_follow.gap_scale)
+      frogpilotPlan.equinoxFollowPhase = self.frogpilot_following.equinox_follow.phase_id
+
     frogpilotPlan.redLight = self.frogpilot_cem.stop_light_detected
 
     frogpilotPlan.roadCurvature = self.road_curvature

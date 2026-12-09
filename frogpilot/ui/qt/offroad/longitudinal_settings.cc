@@ -973,6 +973,11 @@ void FrogPilotLongitudinalPanel::updateToggles() {
       setVisible &= !(parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal);
     }
 
+    // Equinox custom: the 0.8.14 following-gap band replaces the fixed per-personality time
+    else if (key == "AggressiveFollow" || key == "StandardFollow" || key == "RelaxedFollow") {
+      setVisible &= !(parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal);
+    }
+
     else if (key == "EquinoxPedalLevel") {
       setVisible &= parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal;
     }
