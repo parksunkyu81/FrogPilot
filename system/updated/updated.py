@@ -400,9 +400,12 @@ class Updater:
 
     setup_git_options(OVERLAY_MERGED)
 
-    run(["git", "config", "--replace-all", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], OVERLAY_MERGED)
-
     branch = self.target_branch
+
+    # Equinox custom: track only the branch being installed. With every branch in the refspec, a plain
+    # `git pull` on the device fetched all of the fork's branches into this shallow clone. The branch
+    # list for the settings screen comes from `git ls-remote --heads`, so it still shows every branch.
+    run(["git", "config", "--replace-all", "remote.origin.fetch", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"], OVERLAY_MERGED)
     git_fetch_output = frogpilot_utilities.run_git_with_progress(["git", "fetch", "--progress", "origin", branch], OVERLAY_MERGED, update_progress)
     cloudlog.info("git fetch success: %s", git_fetch_output)
 
