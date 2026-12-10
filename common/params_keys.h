@@ -223,8 +223,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"DynamicPathWidth", {PERSISTENT, BOOL, "0", "0", 2}},
     {"DynamicPedalsOnUI", {PERSISTENT, BOOL, "1", "0", 1}},
     {"EngageVolume", {PERSISTENT, INT, "101", "101", 2}},
+    {"EquinoxNda", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: TmapNDA receiver (equinox_nda)
     {"EquinoxPedalLevel", {PERSISTENT, INT, "1", "1", 0}},  // Equinox custom: 0 LOW, 1 MID, 2 HIGH, 3 AUTO
     {"EquinoxFollowLearn", {PERSISTENT, STRING}},  // Equinox custom: learned following-gap scale (JSON)
+    {"EquinoxHud", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 onroad HUD in place of the stock / FrogPilot one
     {"EquinoxLaneChange", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 lane change / turn desire (equinox_desire.py)
     {"EquinoxLaneChangeLowSpeed", {PERSISTENT, INT, "30", "30", 0}},  // Equinox custom: 0.8.14 LaneChangeLowSpeed [km/h], 30/40/50/60
     {"EquinoxTurnDesire", {PERSISTENT, INT, "0", "0", 0}},  // Equinox custom: 0.8.14 turn desire, 0 shadow (log only), 1 on

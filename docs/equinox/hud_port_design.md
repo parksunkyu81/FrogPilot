@@ -87,7 +87,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 - 신규 `frogpilot/ui/qt/onroad/equinox_hud.cc/.h`: 0.8.14 `NvgWindow::draw*`를 `EquinoxHud` 클래스 멤버로 옮김(위젯이 아니라 그리기 담당 객체, FrogPilot `HudRenderer`와 같은 방식).
 - 신규 `equinox_hud_data.h/.cc`: §3 어댑터. 프레임마다 한 번 채우고 그리기 함수는 이것만 읽음.
 - 신규 `equinox_route_map.cc/.h`: 0.8.14 `route_map.cc/.h`, `route_zoom.h`, `paint_profile.h` 복사.
-- 자산: `selfdrive/assets/fonts/`(opensans 3종, NotoSansKR 2종), `frogpilot/assets/other_images/equinox/`(img_nda, ic_nav_* 7종, ic_wheel 등). 이름 앞에 `equinox_`를 붙여 FrogPilot 테마 파일과 충돌 방지.
+- 자산(U0 완료): 폰트 `frogpilot/assets/fonts/equinox/`(opensans 3종). `selfdrive/assets/fonts/`에 두면 FrogPilot 빌드의 글꼴 변환기(`selfdrive/ui/SConscript`, raylib용)가 모든 ttf를 변환하므로 따로 둠. 이미지 `frogpilot/assets/other_images/equinox/equinox_*.png`(img_nda, img_hda, wheel_chevy, satellite, 회전 아이콘 7종). 0.8.14에서 불러만 오고 그리지 않던 img_lat_icon, img_long, img_tire_pressure, turn_signal_l/r는 옮기지 않음. NotoSansKR은 0.8.14 저장소에도 없음(EON 시스템 글꼴 사용) → V1에서 콤마3 한글 글꼴 확인 후 결정.
 - 수정(조건문만 추가): `annotated_camera.cc`(그리기 분기), `frogpilot_annotated_camera.cc`(숨김), `frogpilot_onroad.cc`(테두리), `model.cc`(앞차 쉐브론), `window.cc`(폰트), `frogpilot_ui.cc`(구독 `equinoxNavi`), `SConscript`.
 
 ### 4.2 그리기와 좌표계
@@ -128,7 +128,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 
 | 단계 | 내용 | 검증 |
 |---|---|---|
-| U0 | 폰트·이미지 자산, `equinoxNavi` 스키마, `EquinoxHud`/`EquinoxNda` 설정 | PC: capnp 로드, `services.py` |
+| U0 (완료, TASK-095) | 폰트·이미지 자산, `equinoxNavi` 스키마, `EquinoxHud`/`EquinoxNda` 설정(둘 다 기본 켬, 아직 읽는 코드 없음) | PC: custom.capnp 로드·EquinoxNavi 주고받기(필드 30개, 같은 ID), log.capnp @140 참조, `services.py` 등록. log.capnp 전체 로드는 이 PC의 pycapnp가 바꾸기 전 car.capnp에서도 죽어서 기기 빌드에서 확인 |
 | U1 | `equinox_nda` 수신기 | PC: 0.8.14 `nda_link.jsonl`·패킷 재생 스크립트로 같은 값 발행 확인. 기기: 폰 TmapNDA 연결, 2899 응답 |
 | U2 | `EquinoxHud` 왼쪽(시간·정보줄·타일·속도·표지·핸들·실험 모드 칸·앞차) + 숨김 표 | 기기 벤치(TASK-029) + 가짜 NDA 송신기 |
 | U3 | 오른쪽(경로 지도·회전 박스·깜빡이 띠·차선변경 단계) | 벤치에서 0.8.14 녹화 경로 재생 |

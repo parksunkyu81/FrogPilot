@@ -376,7 +376,49 @@ struct FrogPilotUIRequest @0xcd96dafb67a082d0 {
   }
 }
 
-struct CustomReserved14 @0xb057204d7deadf3f {
+# Equinox custom: TmapNDA navigation for the 0.8.14 onroad HUD (frogpilot/system/equinox_nda.py).
+# The fields keep the 0.8.14 RoadLimitSpeed names; routeLat/routeLon/turnLat/turnLon/restArea
+# are left out (the screen does not use them); the whole route is in /dev/shm/route_map.bin.
+struct EquinoxNavi @0xb057204d7deadf3f {
+  active @0 :Int16;  # 0 no phone, else the TmapNDA link state
+  roadLimitSpeed @1 :Int16;
+  isHighway @2 :Bool;
+  camType @3 :Int16;
+  camLimitSpeedLeftDist @4 :Int16;
+  camLimitSpeed @5 :Int16;
+  sectionLimitSpeed @6 :Int16;
+  sectionLeftDist @7 :Int16;
+  camSpeedFactor @8 :Float32;
+  bumpLeftDist @9 :Int16;  # nearest speed bump from either SDI slot, 0 none
+
+  # Turn guidance: xTurnInfo 1 L turn, 2 R turn, 3 L fork, 4 R fork, 5 rotary, 6 toll gate,
+  # 7 U-turn, 8 arrive, -1 none; xDistToTurn metres to it.
+  xTurnInfo @10 :Int16;
+  xDistToTurn @11 :Float32;
+  tbtMainText @12 :Text;
+  goPosDist @13 :Int32;  # metres to the destination, 0 no route
+  goPosTime @14 :Int32;  # seconds to the destination
+  sdiDescr @15 :Text;
+  posRoadName @16 :Text;
+
+  # Route map: routeMapVersion changes when /dev/shm/route_map.bin is replaced;
+  # routeMapProgress is metres along it, -1 until the car is placed on it.
+  miniMapValid @17 :Bool;
+  routeMapVersion @18 :UInt32;
+  routeMapLength @19 :Float32;
+  routeMapProgress @20 :Float32;
+  carLat @21 :Float64;
+  carLon @22 :Float64;
+  carHeading @23 :Float32;  # degrees from north, clockwise
+
+  # Auto turn control, empty until it is ported (P2).
+  atcType @24 :Text;
+  atcDesiredSpeed @25 :Float32;
+  atcTargetSpeed @26 :Float32;
+  atcTargetDist @27 :Float32;
+  atcTargetTurnInfo @28 :Int16;
+
+  lastPacketAgeS @29 :Float32;  # seconds since the last TmapNDA packet
 }
 
 struct CustomReserved15 @0xbd443b539493bc68 {

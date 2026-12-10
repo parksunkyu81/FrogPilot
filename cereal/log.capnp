@@ -2645,7 +2645,7 @@ struct Event {
     frogpilotSignReading @116 :Custom.FrogPilotSignReading;
     frogpilotUIEvent @137 :Custom.FrogPilotUIEvent;
     frogpilotUIRequest @139 :Custom.FrogPilotUIRequest;
-    customReserved14 @140 :Custom.CustomReserved14;
+    equinoxNavi @140 :Custom.EquinoxNavi;
     customReserved15 @141 :Custom.CustomReserved15;
     customReserved16 @142 :Custom.CustomReserved16;
     mapdExtendedOut @143 :Custom.MapdExtendedOut;
