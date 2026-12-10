@@ -15,20 +15,26 @@ Ported from the owner's 0.8.14 fork. Two parts, both off unless EquinoxLaunchBoo
   The latch runs here in the planner; card hands its outputs to the GM carcontroller, which
   turns the 0.8.14 command units into pedal with the 0.8.14 acc_mult map.
 
-Not ported: StandstillAutoLaunch (starting the car from a stop by itself). Below 1 km/h the
-pedal stays off exactly as before; the driver starts the car.
+StandstillAutoLaunch (starting the car from a stop by itself) runs only as a shadow
+(StandstillShadow below, EquinoxStandstillLaunch = 1): a second copy of the latch with the
+standstill part switched on decides when it WOULD start the car and logs every stop, but sends
+nothing. Below 1 km/h the pedal stays off exactly as before; the driver starts the car.
 
 0.8.14 ran the latch at 100 Hz in controlsd and the detector at 20 Hz in the planner; here
 both run at 20 Hz (DT_MDL). The latch's times are all >= 0.15 s, so only the
 floor ramp (0.25 s) is coarser by one frame.
 """
+import json
 import math
+import os
+import threading
 from collections import deque
 
 import numpy as np
 
 from openpilot.frogpilot.controls.lib.equinox_stop_accel_boost import (
-  LAUNCH_ACCEL_CAP, STOP_ACCEL_BOOST_FACTOR, StopAccelBoostLatch, boost_floor_context_block_reasons,
+  LAUNCH_ACCEL_CAP, LAUNCH_GO_HOLD_S, STOP_ACCEL_BOOST_FACTOR, STOP_ACCEL_BOOST_MIN_SPEED_MS, StopAccelBoostLatch,
+  boost_floor_context_block_reasons,
 )
 
 KPH_TO_MS = 1.0 / 3.6
@@ -280,6 +286,7 @@ class EquinoxLaunch:
     self.boost_factor = 1.0
     self.accel_cap = LAUNCH_ACCEL_CAP
     self.block_reasons = ()
+    self.shadow = StandstillShadow()
 
   def reset_outputs(self):
     self.active = False
@@ -289,7 +296,8 @@ class EquinoxLaunch:
 
   def update(self, dt, enabled, *, cruise_enabled, long_active, v_ego, a_ego, gas_pressed, brake_pressed,
              lead_status, lead_distance, lead_v_lead, model_lead_accel, can_valid, radar_valid, radar_error,
-             fcw, plan_valid, plan_source, curve_active, curve_target, speed_limit_target):
+             fcw, plan_valid, plan_source, curve_active, curve_target, speed_limit_target,
+             standstill_mode=0, model_plan_speed=float("nan"), lead_prob=0.0, vetoes=None):
     """Returns the TR blend for launch_tr(). Sets active / floor_accel / boost_factor / accel_cap."""
     self.latch.dt = max(1e-3, float(dt))
     lead_status = bool(lead_status) and math.isfinite(float(lead_distance)) and math.isfinite(float(lead_v_lead))
@@ -329,6 +337,16 @@ class EquinoxLaunch:
       self.accel_cap = float(max(LAUNCH_ACCEL_CAP, self.latch.accel_cap))
     else:
       self.reset_outputs()
+
+    # Standstill auto launch, shadow only: never feeds the outputs above.
+    context = dict(can_valid=can_valid, radar_valid=radar_valid, radar_error=radar_error, curve_active=curve_active,
+                   curve_target=curve_target, speed_limit_target=speed_limit_target, fcw=fcw, plan_valid=plan_valid,
+                   plan_source=plan_source)
+    self.shadow.update(
+      dt, bool(enabled and standstill_mode >= STANDSTILL_SHADOW), system_ready, enabled and self.detector.active,
+      cruise_enabled, v_ego, a_ego, gas_pressed, brake_pressed,
+      lead_speed, (lead_speed - float(v_ego)) if lead_status else 0.0, float(lead_distance) if lead_status else 0.0,
+      model_lead_accel, model_plan_speed, lead_prob, vetoes or {}, context, self.detector.state)
     return self.blend
 
 
@@ -338,3 +356,178 @@ def model_lead_accel(model_v2):
   if len(leads) and leads[0].prob > MODEL_LEAD_ACCEL_MIN_PROB and len(leads[0].a):
     return float(leads[0].a[0])
   return 0.0
+
+
+def model_plan_speed(model_v2, t_idxs, t=2.0):
+  """0.8.14 controlsd._model_plan_speed: the model's planned speed t seconds ahead, nan when unavailable."""
+  vx = model_v2.velocity.x
+  if len(vx) != len(t_idxs):
+    return float("nan")
+  return float(np.interp(t, t_idxs, vx))
+
+
+def model_lead_prob(model_v2):
+  leads = model_v2.leadsV3
+  return float(leads[0].prob) if len(leads) else 0.0
+
+
+# ---- StandstillAutoLaunch, phase 1: shadow ----
+# EquinoxStandstillLaunch: 0 off, 1 shadow (decide and log, no pedal). "On" comes after the logs.
+STANDSTILL_OFF = 0
+STANDSTILL_SHADOW = 1
+
+# FrogPilot-only vetoes on top of the 0.8.14 rules (this car cannot brake by itself):
+# red_light (CEM stop light), forcing_stop, model_stop (modelV2.action.shouldStop),
+# parking_brake, gear (not a driving gear), main_paused (MAIN on pauses the pedal).
+SHADOW_EPISODE_MAX_S = 300.0
+SHADOW_MIN_EPISODE_S = 1.0
+SHADOW_AFTER_GO_S = 4.0       # 0.8.14 replays judged a GO by the next 4 s
+SHADOW_LEAD_MOVE_SPEED = 0.5  # m/s, "the lead has started"
+SHADOW_LEAD_RESTOP_SPEED = 0.2
+SHADOW_PEDAL_PER_ACCEL = 0.186  # 0.8.14 acc_mult below 1 km/h: the pedal the floor would have sent
+
+SHADOW_LOG_PATH = os.getenv("EQUINOX_STANDSTILL_LOG_PATH", "/data/log/equinox_standstill_launch.jsonl")
+SHADOW_LOG_MAX_BYTES = 2 * 1024 * 1024
+
+
+class StandstillShadow:
+  """A second 0.8.14 latch with StandstillAutoLaunch on, fed the same inputs as the real one.
+
+  would_go: the frame on which 0.8.14 (plus the FrogPilot vetoes and the floor's context gates)
+  would have sent pedal below 1 km/h. Nothing reads it but frogpilotPlan and the stop log.
+  One stop = one JSON line: when the lead moved, when the shadow would have gone, when the driver
+  pressed the gas, whether the lead stopped again or the driver braked after that GO.
+  """
+
+  def __init__(self, log=True):
+    self.latch = StopAccelBoostLatch()
+    self.log_enabled = log
+    self.would_go_raw = False
+    self.would_go = False
+    self.vetoes = ()
+    self.block_reasons = ()
+    self.floor_accel = 0.0
+    self.t = 0.0
+    self.ep = None
+    self._prev_go = False
+    self.records = []  # kept in memory for tests (last few)
+
+  def update(self, dt, enabled, system_ready, launch_detected, cruise_enabled, v_ego, a_ego, gas_pressed, brake_pressed,
+             lead_speed, lead_vrel, lead_distance, lead_accel, plan_speed, lead_prob, vetoes, context, detector_state):
+    self.t += dt
+    self.latch.dt = max(1e-3, float(dt))
+    if not enabled:
+      self._end("off")
+      self.latch = StopAccelBoostLatch()
+      self.would_go_raw = self.would_go = False
+      self.vetoes = self.block_reasons = ()
+      self.floor_accel = 0.0
+      self._prev_go = False
+      return False
+
+    self.latch.update(system_ready, launch_detected, v_ego, brake_pressed=brake_pressed, gas_pressed=gas_pressed,
+                      lead_speed=lead_speed, lead_relative_speed=lead_vrel, lead_distance=lead_distance,
+                      standstill_launch_enabled=True, lead_accel=lead_accel, model_plan_speed=plan_speed,
+                      lead_prob=lead_prob)
+    self.block_reasons = tuple(boost_floor_context_block_reasons(
+      can_valid=context["can_valid"], radar_valid=context["radar_valid"], radar_error=context["radar_error"],
+      driver_aware=True, curv_driving=False, curve_active=context["curve_active"], curve_target=context["curve_target"],
+      speed_limit_active=True, speed_limit_target=context["speed_limit_target"], v_ego=v_ego, fcw=context["fcw"],
+      plan_valid=context["plan_valid"], plan_age=0.0, plan_full=True, plan_source=context["plan_source"],
+    )) if self.latch.floor_allowed else ()
+    self.floor_accel = self.latch.update_hill_response(bool(self.latch.floor_allowed and not self.block_reasons), a_ego)
+
+    self.would_go_raw = bool(self.latch.standstill_launch)
+    self.vetoes = tuple(sorted(k for k, v in vetoes.items() if v)) if self.would_go_raw else ()
+    self.would_go = bool(self.would_go_raw and not self.vetoes and not self.block_reasons and self.floor_accel > 0.0)
+
+    self._track(v_ego, cruise_enabled, gas_pressed, brake_pressed, lead_speed, lead_distance, lead_prob, plan_speed,
+                detector_state)
+    self._prev_go = self.would_go
+    return self.would_go
+
+  # ---- one stop ----
+  def _track(self, v_ego, cruise_enabled, gas, brake, lead_speed, lead_distance, lead_prob, plan_speed, detector_state):
+    stopped = v_ego < STOP_ACCEL_BOOST_MIN_SPEED_MS
+    if self.ep is None:
+      if cruise_enabled and stopped:
+        self.ep = {"t0": self.t, "lead_seen": False, "lead_move": None, "go_raw": None, "go": None, "go_kind": None,
+                   "model_go": False, "go_pulses": 0, "vetoes": {}, "blocks": {}, "gas": None, "brake_after_go": None,
+                   "moved": None, "lead_restop_after_go": None, "stop_gap": 0.0, "min_prob_go": None,
+                   "plan_at_go": None, "max_floor_pedal": 0.0, "armed": False}
+      else:
+        return
+    ep = self.ep
+    rel = self.t - ep["t0"]
+    lead_valid = lead_distance > 0.0
+    ep["lead_seen"] |= lead_valid
+    ep["armed"] |= detector_state == LEAD_LAUNCH_ARMED
+    if stopped and self.latch.stop_gap > 0.0:
+      ep["stop_gap"] = round(self.latch.stop_gap, 2)
+    if ep["lead_move"] is None and lead_valid and lead_speed >= SHADOW_LEAD_MOVE_SPEED and stopped:
+      ep["lead_move"] = rel
+    if self.would_go_raw:
+      if ep["go_raw"] is None:
+        ep["go_raw"] = rel
+        ep["go_kind"] = "go" if self.latch.go_elapsed >= LAUNCH_GO_HOLD_S else "early"
+        ep["model_go"] = bool(self.latch.model_go)
+      for k in self.vetoes:
+        ep["vetoes"][k] = ep["vetoes"].get(k, 0) + 1
+      for k in self.block_reasons:
+        ep["blocks"][k] = ep["blocks"].get(k, 0) + 1
+    if self.would_go:
+      if not self._prev_go:
+        ep["go_pulses"] += 1
+      if ep["go"] is None:
+        ep["go"] = rel
+        ep["min_prob_go"] = round(float(lead_prob), 3)
+        ep["plan_at_go"] = round(float(plan_speed), 2) if math.isfinite(plan_speed) else None
+      ep["max_floor_pedal"] = max(ep["max_floor_pedal"], round(self.floor_accel * SHADOW_PEDAL_PER_ACCEL, 3))
+    if gas and ep["gas"] is None:
+      ep["gas"] = rel
+    go = ep["go"]
+    if go is not None and rel - go <= SHADOW_AFTER_GO_S:
+      if brake and ep["brake_after_go"] is None:
+        ep["brake_after_go"] = round(rel - go, 2)
+      if (lead_valid and lead_speed <= SHADOW_LEAD_RESTOP_SPEED and rel - go > 0.5 and
+          ep["lead_restop_after_go"] is None and ep["lead_move"] is not None):
+        ep["lead_restop_after_go"] = round(rel - go, 2)
+    if ep["moved"] is None and not stopped:
+      ep["moved"] = rel
+
+    # Keep watching 4 s past a GO (driver brake, lead stopping again) even once the car moves.
+    watch_done = go is None or rel - go > SHADOW_AFTER_GO_S
+    if not cruise_enabled:
+      self._end("disengaged")
+    elif ep["moved"] is not None and watch_done:
+      self._end("moved")
+    elif rel > SHADOW_EPISODE_MAX_S:
+      self._end("timeout")
+
+  def _end(self, reason):
+    ep = self.ep
+    self.ep = None
+    if ep is None:
+      return
+    dur = self.t - ep.pop("t0")
+    if dur < SHADOW_MIN_EPISODE_S and ep["go"] is None:
+      return
+    rec = {"t": round(self.t, 1), "end": reason, "dur": round(dur, 2)}
+    for k, v in ep.items():
+      rec[k] = round(v, 2) if isinstance(v, float) else v
+    # Shadow GO vs driver: positive = the shadow would have started the car this much earlier.
+    if ep["go"] is not None and ep["moved"] is not None:
+      rec["go_lead_s"] = round(ep["moved"] - ep["go"], 2)
+    self.records = (self.records + [rec])[-20:]
+    if self.log_enabled:
+      line = json.dumps(rec, separators=(",", ":"))
+
+      def write():
+        try:
+          if os.path.exists(SHADOW_LOG_PATH) and os.path.getsize(SHADOW_LOG_PATH) > SHADOW_LOG_MAX_BYTES:
+            os.replace(SHADOW_LOG_PATH, SHADOW_LOG_PATH + ".1")
+          with open(SHADOW_LOG_PATH, "a") as f:
+            f.write(line + "\n")
+        except Exception:
+          pass
+      threading.Thread(target=write, daemon=True).start()

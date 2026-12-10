@@ -253,6 +253,8 @@ class FrogPilotPlanner:
       frogpilotPlan.equinoxLaunchBoostFactor = float(equinox_launch.boost_factor)
       frogpilotPlan.equinoxLaunchCap = float(equinox_launch.accel_cap)
       frogpilotPlan.equinoxLaunchState = equinox_launch.detector.state
+      frogpilotPlan.equinoxStandstillGoRaw = equinox_launch.shadow.would_go_raw
+      frogpilotPlan.equinoxStandstillGo = equinox_launch.shadow.would_go
 
     frogpilotPlan.redLight = self.frogpilot_cem.stop_light_detected
 

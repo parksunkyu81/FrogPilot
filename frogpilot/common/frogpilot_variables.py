@@ -885,6 +885,7 @@ SETTING_LABELS = {
   "EngageVolume": {"name": "Engage Volume", "unit": "%", "values": {0: "Muted", 101: "Auto"}},
   "EquinoxLaunchBoost": {"name": "Comma Pedal Launch Assist"},
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
+  "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "Shadow"}},
   "ExperimentalMode": {"name": "Experimental Mode"},
   "Fahrenheit": {"name": "Numerical Temperature Gauge (Fahrenheit)"},
   "ForceAutoTune": {"name": "Force Auto-Tune On"},
@@ -1691,6 +1692,7 @@ class FrogPilotVariables:
     toggle.equinox_pedal_level = self.get_value("EquinoxPedalLevel", cast=int, condition=toggle.equinox_pedal)
     toggle.human_acceleration &= not toggle.equinox_pedal
     toggle.equinox_launch_boost = self.get_value("EquinoxLaunchBoost", condition=toggle.equinox_pedal)
+    toggle.equinox_standstill_launch = self.get_value("EquinoxStandstillLaunch", cast=int, condition=toggle.equinox_launch_boost)
 
     toggle.long_pitch = self.get_value("LongPitch", condition=toggle.openpilot_longitudinal and toggle.car_make == "gm" and not toggle.is_gm_cc_only)
 

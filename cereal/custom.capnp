@@ -190,6 +190,10 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxLaunchBoostFactor @47 :Float32;
   equinoxLaunchCap @48 :Float32;
   equinoxLaunchState @49 :UInt8;  # lead-launch detector: 0 idle, 1 armed, 2 active, 3 releasing
+
+  # Equinox custom: 0.8.14 StandstillAutoLaunch, shadow only (nothing is sent to the pedal)
+  equinoxStandstillGoRaw @50 :Bool;  # the 0.8.14 rules would start the car now
+  equinoxStandstillGo @51 :Bool;  # ... and no FrogPilot veto or floor context gate refuses it
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {

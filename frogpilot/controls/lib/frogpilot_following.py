@@ -8,7 +8,8 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import COMFO
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.equinox_follow_gap import PARAM_KEY as EQUINOX_FOLLOW_PARAM, EquinoxFollowGap
-from openpilot.frogpilot.controls.lib.equinox_launch import EquinoxLaunch, launch_tr, model_lead_accel
+from openpilot.frogpilot.controls.lib.equinox_launch import EquinoxLaunch, launch_tr, model_lead_accel, model_lead_prob, model_plan_speed
+from openpilot.selfdrive.modeld.constants import ModelConstants
 
 TRAFFIC_ACCELERATION_JERK = 0.5
 TRAFFIC_DANGER_JERK = 1.0
@@ -135,19 +136,36 @@ class FrogPilotFollowing:
     vcruise = planner.frogpilot_vcruise
     radar_errors = sm["radarState"].radarErrors
     long_plan = sm["longitudinalPlan"]
+    car_state = sm["carState"]
+    model_valid = sm.valid["modelV2"]
+    # radard already took IncreasedStoppedDistance off dRel; the 0.8.14 launch rules want the real gap
+    increased_stop = frogpilot_toggles.increase_stopped_distance
+    if planner.frogpilot_weather.weather_id != 0:
+      increased_stop += planner.frogpilot_weather.increase_stopped_distance
     blend = self.equinox_launch.update(
       DT_MDL, frogpilot_toggles.equinox_launch_boost,
       cruise_enabled=sm["carControl"].enabled,
       long_active=sm["carControl"].longActive,
       v_ego=v_ego, a_ego=sm["carState"].aEgo,
       gas_pressed=sm["carState"].gasPressed, brake_pressed=sm["carState"].brakePressed,
-      lead_status=lead.status, lead_distance=lead.dRel, lead_v_lead=lead.vLead,
+      lead_status=lead.status, lead_distance=lead.dRel + increased_stop, lead_v_lead=lead.vLead,
       model_lead_accel=model_lead_accel(sm["modelV2"]) if sm.valid["modelV2"] else 0.0,
       can_valid=sm["carState"].canValid,
       radar_valid=sm.valid["radarState"],
       radar_error=bool(radar_errors.canError or radar_errors.radarUnavailableTemporary),
       fcw=long_plan.fcw, plan_valid=sm.valid["longitudinalPlan"], plan_source=long_plan.longitudinalPlanSource,
       curve_active=vcruise.csc_controlling_speed, curve_target=getattr(vcruise, "csc_target", float("inf")),
-      speed_limit_target=planner.v_cruise if planner.v_cruise > 0 else float("inf"))
+      speed_limit_target=planner.v_cruise if planner.v_cruise > 0 else float("inf"),
+      standstill_mode=frogpilot_toggles.equinox_standstill_launch,
+      model_plan_speed=model_plan_speed(sm["modelV2"], ModelConstants.T_IDXS) if model_valid else float("nan"),
+      lead_prob=model_lead_prob(sm["modelV2"]) if model_valid else 0.0,
+      vetoes={
+        "red_light": planner.frogpilot_cem.stop_light_detected,
+        "forcing_stop": vcruise.forcing_stop,
+        "model_stop": sm["modelV2"].action.shouldStop,
+        "parking_brake": car_state.parkingBrake,
+        "gear": car_state.gearShifter in frogpilot_variables.NON_DRIVING_GEARS,
+        "main_paused": sm["frogpilotCarState"].pauseLongitudinal,
+      })
     self.equinox_launch_active = self.equinox_launch.active
     return blend
