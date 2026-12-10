@@ -1,7 +1,14 @@
 Import('env', 'envCython', 'arch')
 
+# Equinox custom: params.cc pulls in the big params_keys.h map and log.capnp.h.
+# With -g clang peaks near 2.9 GB on it and the comma 3 lowmemorykiller kills it
+# even at -j1 (without -g: ~250 MB), so build this one file without debug info.
+params_env = env.Clone()
+params_env['CCFLAGS'] = [f for f in params_env['CCFLAGS'] if f != '-g']
+params_obj = params_env.Object('params.cc')
+
 common_libs = [
-  'params.cc',
+  params_obj,
   'swaglog.cc',
   'util.cc',
   'watchdog.cc',
