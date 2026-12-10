@@ -22,6 +22,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_turn_help import EquinoxTurnHelp, turn_dir_from_desire
 from openpilot.frogpilot.controls.lib.neural_network_feedforward import LatControlNNFF
 
 State = log.SelfdriveState.OpenpilotState
@@ -75,6 +76,12 @@ class Controls:
 
     if self.CP.lateralTuning.which() == "torque" and (self.frogpilot_toggles.nnff or self.frogpilot_toggles.nnff_lite):
       self.LaC = LatControlNNFF(self.CP, self.CI, DT_CTRL)
+
+    # Equinox custom: 0.8.14's help floor through a navigation turn (equinox_turn_help.py)
+    self.equinox_turn_help = None
+    if self.CP.carFingerprint == "CHEVROLET_EQUINOX_CC" and self.CP.lateralTuning.which() == "torque":
+      self.equinox_turn_help = EquinoxTurnHelp()
+      self.sm = self.sm.extend(['frogpilotModelV2'])
 
     if hasattr(self.LaC, "pid"):
       self.base_k_p = self.LaC.pid._k_p
@@ -177,6 +184,13 @@ class Controls:
                                                        self.calibrated_pose,
                                                        self.sm['modelV2'],
                                                        self.frogpilot_toggles)
+    # Equinox custom: a driver turning the wheel toward the turn desire is never pushed back
+    if self.equinox_turn_help is not None:
+      if CC.latActive:
+        turn_dir = turn_dir_from_desire(self.sm['frogpilotModelV2'].equinoxDesire)
+        steer = EquinoxTurnHelp.apply(steer, self.equinox_turn_help.update(CS.vEgo, CS.steeringTorque, turn_dir))
+      else:
+        self.equinox_turn_help.reset()
     actuators.torque = float(steer)
     actuators.steeringAngleDeg = float(steeringAngleDeg)
     # Ensure no NaNs/Infs
