@@ -247,6 +247,13 @@ class FrogPilotPlanner:
       frogpilotPlan.equinoxFollowGapScale = float(self.frogpilot_following.equinox_follow.gap_scale)
       frogpilotPlan.equinoxFollowPhase = self.frogpilot_following.equinox_follow.phase_id
 
+      equinox_launch = self.frogpilot_following.equinox_launch
+      frogpilotPlan.equinoxLaunchActive = self.frogpilot_following.equinox_launch_active
+      frogpilotPlan.equinoxLaunchFloor = float(equinox_launch.floor_accel)
+      frogpilotPlan.equinoxLaunchBoostFactor = float(equinox_launch.boost_factor)
+      frogpilotPlan.equinoxLaunchCap = float(equinox_launch.accel_cap)
+      frogpilotPlan.equinoxLaunchState = equinox_launch.detector.state
+
     frogpilotPlan.redLight = self.frogpilot_cem.stop_light_detected
 
     frogpilotPlan.roadCurvature = self.road_curvature

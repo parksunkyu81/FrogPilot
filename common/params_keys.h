@@ -225,6 +225,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EngageVolume", {PERSISTENT, INT, "101", "101", 2}},
     {"EquinoxPedalLevel", {PERSISTENT, INT, "1", "1", 0}},  // Equinox custom: 0 LOW, 1 MID, 2 HIGH, 3 AUTO
     {"EquinoxFollowLearn", {PERSISTENT, STRING}},  // Equinox custom: learned following-gap scale (JSON)
+    {"EquinoxLaunchBoost", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 ActiveStopAccelBoost
     {"Fahrenheit", {PERSISTENT, BOOL, "0", "0", 3}},
     {"FavoriteDestinations", {PERSISTENT | DONT_LOG, JSON, "[]", "[]"}},
     {"ForceAutoTune", {PERSISTENT, BOOL, "0", "0", 3}},

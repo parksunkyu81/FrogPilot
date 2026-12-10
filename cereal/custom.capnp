@@ -183,6 +183,13 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxLeadVRel @42 :Float32;
   equinoxFollowGapScale @43 :Float32;  # learned 0.8.14 gap scale (0.6-1.3)
   equinoxFollowPhase @44 :UInt8;  # 0 no lead, 1 stable, 2 closing, 3 opening
+
+  # Equinox custom: 0.8.14 launch assist (stop accel boost), in 0.8.14 command units (pedal = acc_mult x accel)
+  equinoxLaunchActive @45 :Bool;
+  equinoxLaunchFloor @46 :Float32;
+  equinoxLaunchBoostFactor @47 :Float32;
+  equinoxLaunchCap @48 :Float32;
+  equinoxLaunchState @49 :UInt8;  # lead-launch detector: 0 idle, 1 armed, 2 active, 3 releasing
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {

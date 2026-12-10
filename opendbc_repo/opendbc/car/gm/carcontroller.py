@@ -71,6 +71,41 @@ EQUINOX_PEDAL_FALL_LEAD_CLOSING = -1.0  # m/s
 EQUINOX_PEDAL_FALL_MIN_SPEED = 8. * CV.KPH_TO_MS
 
 
+# Equinox custom: 0.8.14 launch assist (frogpilot/controls/lib/equinox_launch.py). The planner sends
+# boost factor, floor and cap in 0.8.14 command units; 0.8.14 turned those into pedal with this
+# acc_mult map and no offset, so the same map gives the pedal the 0.8.14 launch actually used
+# (floor 0.785 -> 0.146, cap 1.10 -> 0.205). As in 0.8.14 the launch pedal bypasses the rise limit
+# (its floor ramp and cap lift carry their own rates) and stays under the cap. Unlike 0.8.14 the cap
+# does not clamp FrogPilot's own command, which keeps its normal rise limit: the pedal is the larger
+# of the two, so the launch only ever adds (0.8.14 capped everything because it bypassed the limiter
+# for everything; capping FrogPilot's own stronger launch made it slower than with the assist off).
+EQUINOX_ACC_MULT_BP = [1., 20. * CV.KPH_TO_MS, 30. * CV.KPH_TO_MS, 60. * CV.KPH_TO_MS, 80. * CV.KPH_TO_MS, 100. * CV.KPH_TO_MS]
+EQUINOX_ACC_MULT_V = [0.186, 0.178, 0.175, 0.170, 0.172, 0.184]
+EQUINOX_LAUNCH_FACTOR_MAX = 1.54   # 0.8.14 STOP_ACCEL_BOOST_FACTOR
+EQUINOX_LAUNCH_BOOST_MAX_ACCEL = 1.21   # 0.8.14 STOP_ACCEL_BOOST_MAX_ACCEL
+EQUINOX_LAUNCH_CAP_MIN = 1.10   # 0.8.14 LAUNCH_ACCEL_CAP
+EQUINOX_LAUNCH_CAP_MAX = 1.60   # LAUNCH_ACCEL_CAP + LAUNCH_CAP_LIFT_MAX
+EQUINOX_LAUNCH_FLOOR_MAX = 1.00   # 0.8.14 floors: base <= 0.88, lead-matching <= 1.00
+EQUINOX_LAUNCH_MAX_SPEED = 25. * CV.KPH_TO_MS
+
+
+def equinox_launch_pedal(pedal: float, accel: float, v_ego: float, factor: float, floor: float, cap: float) -> float:
+  """0.8.14 apply_stop_accel_boost, on the pedal: boost a positive request, floor, cap.
+
+  0.8.14 clipped the pedal car's PID output at 0 (get_pid_accel_limits accel_min 0.0), so its
+  "floor only a non-negative request" test always passed: a planner asking for a mild decel at a
+  launch (the car usually stops ~4 m behind, the MPC wants 6 m) still got the floor. FrogPilot's
+  command goes negative, so the floor is applied whatever its sign; the latch's own guards
+  (follow guard, closing and re-stop cancels, FCW) are what keep it off a lead.
+  """
+  acc_mult = float(np.interp(v_ego, EQUINOX_ACC_MULT_BP, EQUINOX_ACC_MULT_V))
+  factor = float(np.clip(factor, 1., EQUINOX_LAUNCH_FACTOR_MAX))
+  if accel > 0. and EQUINOX_PEDAL_MIN_SPEED <= v_ego < EQUINOX_LAUNCH_MAX_SPEED:
+    pedal = min(pedal * factor, max(pedal, acc_mult * EQUINOX_LAUNCH_BOOST_MAX_ACCEL))
+  pedal = max(pedal, acc_mult * float(np.clip(floor, 0., EQUINOX_LAUNCH_FLOOR_MAX)))
+  return min(pedal, acc_mult * float(np.clip(cap, EQUINOX_LAUNCH_CAP_MIN, EQUINOX_LAUNCH_CAP_MAX)))
+
+
 def equinox_pedal_rise_rate(v_ego: float, lead_distance: float, lead_v_rel: float) -> float:
   """0.8.14 pedal_rise_rate: room to the lead and an opening gap both have to be there."""
   if lead_distance <= 0. or lead_distance >= EQUINOX_PEDAL_RISE_FREE_GAP_M:
@@ -130,6 +165,17 @@ class CarController(CarControllerBase):
     self.equinox_rise_scale = EQUINOX_PEDAL_RISE_SCALE_DEFAULT
     self.equinox_lead_distance = 0.
     self.equinox_lead_v_rel = 0.
+    self.equinox_launch_active = False
+    self.equinox_launch_floor = 0.
+    self.equinox_launch_factor = 1.
+    self.equinox_launch_cap = EQUINOX_LAUNCH_CAP_MIN
+
+  def set_equinox_launch(self, active: bool, floor: float, factor: float, cap: float) -> None:
+    """Called by card every frame with frogpilotPlan's 0.8.14 launch assist outputs."""
+    self.equinox_launch_active = bool(active)
+    self.equinox_launch_floor = float(floor)
+    self.equinox_launch_factor = float(factor)
+    self.equinox_launch_cap = float(cap)
 
   def set_equinox_plan(self, rise_scale: float, lead_distance: float, lead_v_rel: float) -> None:
     """Called by card every frame with frogpilotPlan's comma-pedal level and lead."""
@@ -140,7 +186,8 @@ class CarController(CarControllerBase):
     self.equinox_lead_distance = max(float(lead_distance), 0.)
     self.equinox_lead_v_rel = float(lead_v_rel)
 
-  def equinox_pedal_limit(self, pedal: float, paused: bool, v_ego: float, accel: float, long_active: bool) -> float:
+  def equinox_pedal_limit(self, pedal: float, paused: bool, v_ego: float, accel: float, long_active: bool,
+                          launch_pedal: float = 0.) -> float:
     """Pedal rate limits and the brake/MAIN pause window, run at the 25 Hz longitudinal rate."""
     dt = DT_CTRL * LONGITUDINAL_STEP
     rise_per_s = self.equinox_rise_scale * equinox_pedal_rise_rate(v_ego, self.equinox_lead_distance, self.equinox_lead_v_rel)
@@ -169,6 +216,10 @@ class CarController(CarControllerBase):
       # pedal, which felt like a lift-off (0.8.14). Disengaged, a real deceleration request,
       # a closing lead or a crawl still drop the pedal at once.
       pedal = max(pedal, last - EQUINOX_PEDAL_FALL_PER_S * dt)
+
+    if not paused and not self.equinox_post_brake:
+      # 0.8.14 launch assist: not rate limited, already capped
+      pedal = max(pedal, launch_pedal)
 
     self.equinox_pedal_last = pedal
     return pedal
@@ -275,10 +326,18 @@ class CarController(CarControllerBase):
         if self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC:
           if CS.out.vEgo < EQUINOX_PEDAL_MIN_SPEED:
             interceptor_gas_cmd = 0
+          # 0.8.14 launch assist: only while openpilot drives the pedal, never below 1 km/h
+          launch = (self.equinox_launch_active and CC.longActive and CS.out.vEgo >= EQUINOX_PEDAL_MIN_SPEED and
+                    not CS.out.gasPressed and not CS.out.brakePressed and not CS.equinox_main_paused)
           interceptor_gas_cmd = min(interceptor_gas_cmd, EQUINOX_PEDAL_MAX)
+          launch_pedal = 0.
+          if launch:
+            launch_pedal = min(equinox_launch_pedal(interceptor_gas_cmd, actuators.accel, CS.out.vEgo,
+                                                    self.equinox_launch_factor, self.equinox_launch_floor,
+                                                    self.equinox_launch_cap), EQUINOX_PEDAL_MAX)
           # MAIN on pauses the pedal like the brake does, with the same gentle return
           interceptor_gas_cmd = self.equinox_pedal_limit(interceptor_gas_cmd, CS.out.brakePressed or CS.equinox_main_paused,
-                                                         CS.out.vEgo, actuators.accel, CC.longActive)
+                                                         CS.out.vEgo, actuators.accel, CC.longActive, launch_pedal)
 
         idx = (self.frame // 4) % 4
 

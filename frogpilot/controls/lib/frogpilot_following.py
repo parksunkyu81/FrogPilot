@@ -8,6 +8,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import COMFO
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.equinox_follow_gap import PARAM_KEY as EQUINOX_FOLLOW_PARAM, EquinoxFollowGap
+from openpilot.frogpilot.controls.lib.equinox_launch import EquinoxLaunch, launch_tr, model_lead_accel
 
 TRAFFIC_ACCELERATION_JERK = 0.5
 TRAFFIC_DANGER_JERK = 1.0
@@ -32,8 +33,13 @@ class FrogPilotFollowing:
     self.equinox_follow = EquinoxFollowGap(params.get(EQUINOX_FOLLOW_PARAM), params.put_nonblocking)
     self.equinox_follow_active = False
 
+    # Equinox custom: the 0.8.14 launch assist (lead-launch TR blend + stop accel boost)
+    self.equinox_launch = EquinoxLaunch()
+    self.equinox_launch_active = False
+
   def update(self, long_control_active, v_ego, sm, frogpilot_toggles):
     self.equinox_follow_active = False
+    self.equinox_launch_active = False
     if sm["frogpilotCarState"].trafficModeEnabled:
       self.acceleration_jerk = TRAFFIC_ACCELERATION_JERK
       self.danger_jerk = TRAFFIC_DANGER_JERK
@@ -82,6 +88,7 @@ class FrogPilotFollowing:
           sm["carControl"].longActive, sm["carState"].gasPressed, sm["carState"].brakePressed,
           sm["carControl"].actuators.accel, self.frogpilot_planner.lateral_acceleration,
           sm["modelV2"].meta.laneChangeState != log.LaneChangeState.off)
+        self.t_follow = launch_tr(self.t_follow, self.update_equinox_launch(v_ego, sm, frogpilot_toggles))
 
     self.following_lead = self.frogpilot_planner.lead_one.status
     self.following_lead &= self.frogpilot_planner.lead_one.dRel < (self.t_follow * 2) * v_ego
@@ -120,3 +127,27 @@ class FrogPilotFollowing:
         braking_offset += far_lead_offset
 
       self.t_follow /= braking_offset
+
+  def update_equinox_launch(self, v_ego, sm, frogpilot_toggles):
+    """Equinox custom: run the 0.8.14 launch detector and boost latch; returns the TR blend."""
+    planner = self.frogpilot_planner
+    lead = planner.lead_one
+    vcruise = planner.frogpilot_vcruise
+    radar_errors = sm["radarState"].radarErrors
+    long_plan = sm["longitudinalPlan"]
+    blend = self.equinox_launch.update(
+      DT_MDL, frogpilot_toggles.equinox_launch_boost,
+      cruise_enabled=sm["carControl"].enabled,
+      long_active=sm["carControl"].longActive,
+      v_ego=v_ego, a_ego=sm["carState"].aEgo,
+      gas_pressed=sm["carState"].gasPressed, brake_pressed=sm["carState"].brakePressed,
+      lead_status=lead.status, lead_distance=lead.dRel, lead_v_lead=lead.vLead,
+      model_lead_accel=model_lead_accel(sm["modelV2"]) if sm.valid["modelV2"] else 0.0,
+      can_valid=sm["carState"].canValid,
+      radar_valid=sm.valid["radarState"],
+      radar_error=bool(radar_errors.canError or radar_errors.radarUnavailableTemporary),
+      fcw=long_plan.fcw, plan_valid=sm.valid["longitudinalPlan"], plan_source=long_plan.longitudinalPlanSource,
+      curve_active=vcruise.csc_controlling_speed, curve_target=getattr(vcruise, "csc_target", float("inf")),
+      speed_limit_target=planner.v_cruise if planner.v_cruise > 0 else float("inf"))
+    self.equinox_launch_active = self.equinox_launch.active
+    return blend

@@ -317,6 +317,9 @@ class Car:
       if hasattr(self.CI.CC, "set_equinox_plan"):
         fpp = self.sm['frogpilotPlan']
         self.CI.CC.set_equinox_plan(fpp.equinoxPedalRiseScale, fpp.equinoxLeadDistance, fpp.equinoxLeadVRel)
+        # 0.8.14 launch assist; a stale plan (frogpilot process stalled) never keeps a launch alive
+        self.CI.CC.set_equinox_launch(fpp.equinoxLaunchActive and self.sm.alive['frogpilotPlan'],
+                                      fpp.equinoxLaunchFloor, fpp.equinoxLaunchBoostFactor, fpp.equinoxLaunchCap)
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos, self.frogpilot_toggles)
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 

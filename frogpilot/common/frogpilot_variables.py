@@ -883,6 +883,7 @@ SETTING_LABELS = {
   "DynamicPathWidth": {"name": "Dynamic Path Width"},
   "DynamicPedalsOnUI": {"name": "Gas / Brake Pedal Indicators (Dynamic)"},
   "EngageVolume": {"name": "Engage Volume", "unit": "%", "values": {0: "Muted", 101: "Auto"}},
+  "EquinoxLaunchBoost": {"name": "Comma Pedal Launch Assist"},
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
   "ExperimentalMode": {"name": "Experimental Mode"},
   "Fahrenheit": {"name": "Numerical Temperature Gauge (Fahrenheit)"},
@@ -1689,6 +1690,7 @@ class FrogPilotVariables:
     toggle.equinox_pedal = toggle.openpilot_longitudinal and CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and CP.enableGasInterceptorDEPRECATED
     toggle.equinox_pedal_level = self.get_value("EquinoxPedalLevel", cast=int, condition=toggle.equinox_pedal)
     toggle.human_acceleration &= not toggle.equinox_pedal
+    toggle.equinox_launch_boost = self.get_value("EquinoxLaunchBoost", condition=toggle.equinox_pedal)
 
     toggle.long_pitch = self.get_value("LongPitch", condition=toggle.openpilot_longitudinal and toggle.car_make == "gm" and not toggle.is_gm_cc_only)
 
