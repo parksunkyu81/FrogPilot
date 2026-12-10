@@ -83,6 +83,10 @@ def run_speed_limit_capture(started: bool, params: Params, CP: car.CarParams, fr
 def run_speed_limit_reader(started: bool, params: Params, CP: car.CarParams, frogpilot_toggles: SimpleNamespace) -> bool:
   return started and (frogpilot_toggles.show_speed_limits or frogpilot_toggles.speed_limit_controller or frogpilot_toggles.speed_limit_filler)
 
+def run_equinox_nda(started: bool, params: Params, CP: car.CarParams, frogpilot_toggles: SimpleNamespace) -> bool:
+  # Equinox custom: also offroad, so the phone is linked before the drive starts
+  return frogpilot_toggles.equinox_nda
+
 def run_tailscale(started: bool, params: Params, CP: car.CarParams, frogpilot_toggles: SimpleNamespace) -> bool:
   return frogpilot_paths.TAILSCALED_PATH.is_file()
 
@@ -153,6 +157,7 @@ procs += [
   PythonProcess("speed_limit_reader", "frogpilot.system.speed_limit_reader", run_speed_limit_reader, enabled=not PC),
   NativeProcess("tailscaled", str(frogpilot_paths.TAILSCALE_PATH), ["./tailscaled", "--tun=userspace-networking", f"--socket={frogpilot_paths.TAILSCALE_SOCKET_PATH}", f"--statedir={frogpilot_paths.TAILSCALE_STATE_PATH}"], run_tailscale),
   PythonProcess("the_pond", "frogpilot.system.the_pond.the_pond", always_run),
+  PythonProcess("equinox_nda", "frogpilot.system.equinox_nda", run_equinox_nda, enabled=not PC),
 ]
 
 managed_processes = {p.name: p for p in procs}

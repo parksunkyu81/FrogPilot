@@ -418,7 +418,7 @@ struct EquinoxNavi @0xb057204d7deadf3f {
   atcTargetDist @27 :Float32;
   atcTargetTurnInfo @28 :Int16;
 
-  lastPacketAgeS @29 :Float32;  # seconds since the last TmapNDA packet
+  lastPacketAgeS @29 :Float32;  # seconds since the last TmapNDA packet, -1 none since start
 }
 
 struct CustomReserved15 @0xbd443b539493bc68 {

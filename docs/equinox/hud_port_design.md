@@ -129,7 +129,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | 단계 | 내용 | 검증 |
 |---|---|---|
 | U0 (완료, TASK-095) | 폰트·이미지 자산, `equinoxNavi` 스키마, `EquinoxHud`/`EquinoxNda` 설정(둘 다 기본 켬, 아직 읽는 코드 없음) | PC: custom.capnp 로드·EquinoxNavi 주고받기(필드 30개, 같은 ID), log.capnp @140 참조, `services.py` 등록. log.capnp 전체 로드는 이 PC의 pycapnp가 바꾸기 전 car.capnp에서도 죽어서 기기 빌드에서 확인 |
-| U1 | `equinox_nda` 수신기 | PC: 0.8.14 `nda_link.jsonl`·패킷 재생 스크립트로 같은 값 발행 확인. 기기: 폰 TmapNDA 연결, 2899 응답 |
+| U1 (완료, TASK-096) | `equinox_nda` 수신기: `frogpilot/system/equinox_nda.py`, 경로 지도 `equinox_route_map.py`, 회전 안내 해석 `frogpilot/controls/lib/equinox_auto_turn_control.py`(0.8.14 그대로, 모드 0 = 끔으로 회전 종류·남은 거리만 씀). 20Hz로 돌고 equinoxNavi는 10Hz로 발행. 로그는 `/data/log/equinox/` | PC: 0.8.14 정규화 규칙 2건, 0.8.14 회전 로그(12-02, 5,622줄) 재생 시 회전 종류 99.9% 일치·남은 거리 중앙값 1.6m, localhost UDP 2843·2899·HTTP 7713 왕복과 발행 값 확인. 기기: 폰 TmapNDA 연결은 남음 |
 | U2 | `EquinoxHud` 왼쪽(시간·정보줄·타일·속도·표지·핸들·실험 모드 칸·앞차) + 숨김 표 | 기기 벤치(TASK-029) + 가짜 NDA 송신기 |
 | U3 | 오른쪽(경로 지도·회전 박스·깜빡이 띠·차선변경 단계) | 벤치에서 0.8.14 녹화 경로 재생 |
 | U4 | 타일 탭(페달 레벨·자동 출발·성향), 성능 계측 | 벤치: 탭 후 설정 반영, 그리기 시간 |
