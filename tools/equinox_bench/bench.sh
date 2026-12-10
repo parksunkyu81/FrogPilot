@@ -56,7 +56,7 @@ start() {
   fi
 
   tmux new-window -t bench -n op
-  tmux send-keys -t bench:op "$(op_env); export NOBOARD=1 SKIP_FW_QUERY=1 SIMULATION=1 FINGERPRINT=CHEVROLET_EQUINOX_CC; cd $OP/system/manager && ./manager.py" Enter
+  tmux send-keys -t bench:op "$(op_env); export NOBOARD=1 SKIP_FW_QUERY=1 SIMULATION=1 FINGERPRINT=CHEVROLET_EQUINOX_CC EQUINOX_BENCH=1; cd $OP/system/manager && ./manager.py" Enter
   echo "bench mode started. Keys: bench.sh attach   Stop: bench.sh stop"
 }
 

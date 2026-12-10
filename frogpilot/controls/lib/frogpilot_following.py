@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import os
+
 import numpy as np
 
 from cereal import log
@@ -31,7 +33,10 @@ class FrogPilotFollowing:
 
     # Equinox custom: the 0.8.14 following gap (speed band + learned gap scale) for the comma-pedal Equinox
     params = Params()
-    self.equinox_follow = EquinoxFollowGap(params.get(EQUINOX_FOLLOW_PARAM), params.put_nonblocking)
+    # Bench mode (tools/equinox_bench, EQUINOX_BENCH=1) learns the virtual car, so it keeps that in memory only
+    equinox_bench = os.getenv("EQUINOX_BENCH") == "1"
+    self.equinox_follow = EquinoxFollowGap(params.get(EQUINOX_FOLLOW_PARAM),
+                                           None if equinox_bench else params.put_nonblocking, log=not equinox_bench)
     self.equinox_follow_active = False
 
     # Equinox custom: the 0.8.14 launch assist (lead-launch TR blend + stop accel boost)

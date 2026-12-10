@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import os
 import time
 
 import cereal.messaging as messaging
@@ -75,7 +76,10 @@ class FrogPilotPlanner:
     self.road_edge_filter = FirstOrderFilter(np.zeros(2), 0.15, DT_MDL)
 
     # Equinox custom: the 0.8.14 coast decel learner, for the 자동 (Auto) turn and camera slopes
-    self.equinox_coast = EquinoxCoastLearner(self.params.get(EQUINOX_COAST_PARAM), self.params.put_nonblocking)
+    # Bench mode (tools/equinox_bench, EQUINOX_BENCH=1) learns the virtual car, so it keeps that in memory only
+    equinox_bench = os.getenv("EQUINOX_BENCH") == "1"
+    self.equinox_coast = EquinoxCoastLearner(self.params.get(EQUINOX_COAST_PARAM),
+                                             None if equinox_bench else self.params.put_nonblocking, log=not equinox_bench)
 
   def update(self, now, time_validated, sm, frogpilot_toggles):
     self.accel_pressed = sm["frogpilotCarState"].accelPressCount > self.accel_press_count
