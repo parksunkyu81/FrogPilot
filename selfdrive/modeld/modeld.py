@@ -33,6 +33,7 @@ from openpilot.selfdrive.modeld.runners.tinygrad_helpers import qcom_tensor_from
 
 from openpilot.frogpilot.common import frogpilot_model_utilities, frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.equinox_desire import EquinoxDesireHelper
+from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
 
 
 PROCESS_NAME = "selfdrive.modeld.modeld"
@@ -353,6 +354,8 @@ def main(demo=False):
 
   # FrogPilot variables
   sm = sm.extend(['frogpilotPlan', 'frogpilotProcessState'])
+  if EDH is not None:
+    sm = sm.extend(['equinoxNavi'])  # Equinox custom: the 0.8.14 AutoTurnControl instruction
 
   if 'radar_tracks' in model.numpy_inputs:
     sm = sm.extend(['liveTracks'])
@@ -475,7 +478,11 @@ def main(demo=False):
       LCH = DH
       if EDH is not None and frogpilot_toggles.equinox_lane_change:
         try:
-          EDH.update_frogpilot(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, frogpilot_toggles)
+          atc_type, atc_dist = "", 0.
+          if frogpilot_toggles.equinox_atc in (1, 2) and navi_fresh(sm, time.monotonic()):
+            atc_type, atc_dist = str(sm['equinoxNavi'].atcType), float(sm['equinoxNavi'].xDistToTurn)
+          EDH.update_frogpilot(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, frogpilot_toggles,
+                               atc_type, atc_dist)
           LCH = EDH
         except Exception:
           cloudlog.exception("equinox_desire failed, back to FrogPilot's DesireHelper for this drive")

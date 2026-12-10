@@ -370,7 +370,8 @@ def frogpilot_thread():
   sm = messaging.SubMaster(["carControl", "carState", "controlsState", "deviceState",
                             "frogpilotCarParams", "frogpilotCarState", "frogpilotDeviceState", "frogpilotModelV2",
                             "frogpilotSelfdriveState", "frogpilotSignReading", "gpsLocation", "gpsLocationExternal",
-                            "liveParameters", "longitudinalPlan", "mapdOut", "modelV2", "radarState", "selfdriveState"],
+                            "liveParameters", "longitudinalPlan", "mapdOut", "modelV2", "radarState", "selfdriveState",
+                            "equinoxNavi"],
                             poll="modelV2")
 
   params = Params(return_defaults=True)

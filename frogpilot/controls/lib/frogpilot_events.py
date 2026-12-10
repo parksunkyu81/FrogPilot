@@ -17,6 +17,11 @@ GREEN_LIGHT_TIME = 0.35
 RANDOM_EVENTS_CHANCE = 0.01
 RANDOM_EVENTS_LENGTH = 5
 
+# Equinox custom: 0.8.14 controlsd TURN_SLOW_KPH / TURN_MOVING_KPH / TURN_SHOW_WHEEL_DEG
+EQUINOX_TURN_SLOW_KPH = 10.
+EQUINOX_TURN_MOVING_KPH = 2.
+EQUINOX_TURN_SHOW_WHEEL_DEG = 30.
+
 FCW_EVENTS = [FrogPilotEventName.toBeContinued, FrogPilotEventName.yourFrogTriedToKillMe]
 STEER_SATURATED_EVENTS = [FrogPilotEventName.firefoxSteerSaturated, FrogPilotEventName.goatSteerSaturated, FrogPilotEventName.thisIsFineSteerSaturated]
 
@@ -209,9 +214,18 @@ class FrogPilotEvents:
 
       self.previous_traffic_mode = sm["frogpilotCarState"].trafficModeEnabled
 
-    if sm["frogpilotModelV2"].turnDirection == TurnDirection.turnLeft:
+    turn_direction = sm["frogpilotModelV2"].turnDirection
+    if frogpilot_toggles.equinox_lane_change and turn_direction in (TurnDirection.turnLeft, TurnDirection.turnRight):
+      # Equinox custom: 0.8.14 "좌회전 중 / 우회전 중", only while the car is turning: the desire
+      # stays out while it waits at a light or creeps in the turn queue (0.8.14 controlsd).
+      turn_left = turn_direction == TurnDirection.turnLeft
+      wheel_toward = sm["carState"].steeringAngleDeg * (1. if turn_left else -1.)
+      v_ego = sm["carState"].vEgo
+      if v_ego >= EQUINOX_TURN_SLOW_KPH * CV.KPH_TO_MS or (v_ego > EQUINOX_TURN_MOVING_KPH * CV.KPH_TO_MS and wheel_toward > EQUINOX_TURN_SHOW_WHEEL_DEG):
+        self.events.add(FrogPilotEventName.equinoxTurningLeft if turn_left else FrogPilotEventName.equinoxTurningRight)
+    elif turn_direction == TurnDirection.turnLeft:
       self.events.add(FrogPilotEventName.turningLeft)
-    elif sm["frogpilotModelV2"].turnDirection == TurnDirection.turnRight:
+    elif turn_direction == TurnDirection.turnRight:
       self.events.add(FrogPilotEventName.turningRight)
 
     if self.screen_recorder_events and alerts_empty and len(self.events) == 0:

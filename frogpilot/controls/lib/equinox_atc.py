@@ -1,0 +1,356 @@
+"""Equinox custom: the 0.8.14 AutoTurnControl slowdown and navigation prompts, planner side.
+
+equinox_nda runs the 0.8.14 AutoTurnControl (TmapNDA turn-by-turn) and publishes its outputs in
+equinoxNavi. This takes them on the planner's model frame (20 Hz) and does what 0.8.14's
+controlsd did with them:
+  - the slowdown: road_speed_limiter._atc_limit (the cap held at the 20 km/h floor, or at the
+    turn's own 15-19 km/h target) becomes one more FrogPilot cruise target (frogpilot_vcruise.py);
+  - cal_max_speed: "ATC 회전 감속중" while the cap holds the car above an intersection turn's
+    target, and the one-shot spoken "○○ 감속" as the slowdown starts on an instruction;
+  - AtcLaneGuide / prompt_line2 / prompt_action (atc_desire.py, copied below line for line): the
+    "좌측/우측 차선으로 이동하세요" and "좌회전/우회전 준비" prompts, the second one spoken.
+0.8.14 handed the alert texts over in module globals (PROMPT_STATE, SLOWDOWN_STATE,
+SLOW_VOICE_STATE), read by the alert callbacks in the same process. Here the alerts are made in
+selfdrived, so the same values go out in frogpilotPlan (equinoxAtc*) and the callbacks
+(selfdrived/events.py) read them from there.
+What differs (each marked "FrogPilot:"): the lane change inputs come from modelV2.meta and
+frogpilotModelV2 (equinox_desire.py), not lateralPlan; laneChangeBlocked is a car in the blind
+zone on the change side, as 0.8.14 raised it; "enabled" is the planner's long_control_active.
+"""
+from cereal import custom, log
+from openpilot.common.constants import CV
+from openpilot.common.realtime import DT_MDL
+
+from openpilot.frogpilot.controls.lib.equinox_desire import BLINKER_LEFT, BLINKER_NONE, BLINKER_RIGHT, SideState
+
+FrogPilotEventName = custom.FrogPilotOnroadEvent.EventName
+LaneChangeState = log.LaneChangeState
+LaneChangeDirection = log.LaneChangeDirection
+
+# FrogPilot: equinoxNavi comes at 10 Hz (0.8.14 roadLimitSpeed: 20 Hz, the same 0.5 s timeout).
+# A stale message means no request: a frozen instruction must never keep slowing or steering.
+ATC_MSG_TIMEOUT_S = 0.5
+
+# road_speed_limiter.py
+ATC_FLOOR_KPH = 20.
+ATC_LOW_FLOOR_KPH = 15.
+
+# controlsd.py
+ATC_SLOWDOWN_BIND_CLU = 2.0
+ATC_SLOW_VOICE_MIN_DIST_M = 40.
+ATC_SLOW_VOICE_NEW_M = 30.
+ATC_SLOW_VOICE_FLOOR_KPH = 20.
+ATC_SLOW_VOICE_LOW_TARGET_KPH = 15.
+
+# ── atc_desire.py, from ATC_LEFT_TYPES to the end of AtcLaneGuide ─────────────────────────────
+ATC_LEFT_TYPES = ("turn left", "fork left", "atc left")
+ATC_RIGHT_TYPES = ("turn right", "fork right", "atc right")
+
+PROMPT_AUTO, PROMPT_TURN, PROMPT_MANUAL = "auto", "turn", "manual"
+# FrogPilot: the alert callbacks read these from frogpilotPlan.equinoxAtcPromptKind.
+PROMPT_KIND_IDS = {PROMPT_MANUAL: 0, PROMPT_AUTO: 1, PROMPT_TURN: 2}
+
+LINE2_AUTO = "깜빡이를 톡 치면 차가 옮깁니다"     # blinker off, a tap would move the car
+LINE2_MANUAL = "내비 안내 · 직접 옮겨 주세요"      # blinker off, it would not / label 직접 변경
+LINE2_PENDING = "곧 차가 옮깁니다"                # label 자동 대기
+LINE2_SIDE_CAR = "옆 차가 있어요 · 기다려 주세요"   # label 옆 차 대기
+LINE2_NO_ROOM = "옮길 공간이 없어요"               # label 공간 없음
+LINE2_FORK_PUSH = "핸들을 밀면 옮깁니다"
+
+
+def prompt_line2(live_auto: bool, armed: bool, hold_reason: int,
+                 blindspot: bool, pending: bool, fork_push: bool = False) -> str:
+  """The lane prompt's second line for this frame (0.8.14 atc_desire.prompt_line2).
+  hold_reason: equinox_desire HOLD_SIDE_CAR = 1, HOLD_NO_ROOM = 2."""
+  if armed:
+    if hold_reason == 1 or blindspot:
+      return LINE2_SIDE_CAR
+    if hold_reason == 2:
+      return LINE2_FORK_PUSH if fork_push else LINE2_NO_ROOM
+    return LINE2_PENDING if pending else LINE2_MANUAL
+  return LINE2_AUTO if live_auto else LINE2_MANUAL
+
+
+PROMPT_SHOW, PROMPT_HIDE, PROMPT_END = "show", "hide", "end"
+
+
+def prompt_action(prompt: int, kind: str, lc_dir: int, armed: bool, changing: bool,
+                  blocked: bool) -> str:
+  """0.8.14 atc_desire.prompt_action: END the lane prompt once the change on its side is under
+  way, HIDE it while the driver changes the other way or a car is in the blind zone."""
+  if kind == PROMPT_TURN or prompt == BLINKER_NONE:
+    return PROMPT_SHOW
+  if changing and lc_dir == prompt:
+    return PROMPT_END
+  if (armed or changing) and lc_dir not in (BLINKER_NONE, prompt):
+    return PROMPT_HIDE
+  if blocked:
+    return PROMPT_HIDE
+  return PROMPT_SHOW
+
+
+PROMPT_AUTO_SPEED_MIN = 15. / 3.6   # = equinox_desire.ATC_TAP_SPEED_MIN
+PROMPT_TURN_M = 60.
+TURN_PROMPT_M = 55.
+TURN_LANE_PROMPT_MIN_M = 110.
+TURN_NO_LANE_CHANGE_M = 100.   # = equinox_desire.ATC_TURN_NO_LANE_CHANGE_M
+
+
+class AtcLaneGuide:
+  """0.8.14 atc_desire.AtcLaneGuide: tells the driver once, just before the point, which way the
+  navigation goes (one prompt per instruction, PROMPT_S long). FrogPilot: PROMPT_STATE is this
+  object's own state (self.state), sent out in frogpilotPlan."""
+  PROMPT_S = 4.
+  REARM_S = 5.
+  PROMPT_AHEAD_S = 6.
+  PROMPT_MIN_M = 45.
+  PROMPT_MAX_M = 150.
+  NEW_INSTR_JUMP_M = 30.
+
+  def __init__(self):
+    self.left = SideState("left")
+    self.right = SideState("right")
+    self.kind = PROMPT_MANUAL
+    self.prompted = False
+    self.turn_prompted = False
+    self.t = 0.
+    self.away_t = 0.
+    self.prompt = BLINKER_NONE
+    self.last_want = BLINKER_NONE
+    self.last_dist = 0.
+    self.live_auto = False
+    self.state = {"kind": PROMPT_MANUAL, "voice": False, "line2": "", "line2_changed": False}
+
+  def _geometry(self, md):
+    try:
+      lines, probs, edges = md.laneLines, md.laneLineProbs, md.roadEdges
+      if len(lines) < 4 or len(probs) < 4 or len(edges) < 2:
+        return False
+      self.left.update_lane_geometry(lines[0], probs[0], lines[1], edges[0], cur_prob=probs[1])
+      self.right.update_lane_geometry(lines[3], probs[3], lines[2], edges[1], cur_prob=probs[2])
+    except (ValueError, IndexError, TypeError, AttributeError):
+      return False
+    return True
+
+  def _pick_kind(self, atc_type, want, v_ego, room_ok, dist_m, is_turn=False):
+    if atc_type.startswith(("turn left", "turn right")):
+      return PROMPT_TURN
+    if atc_type.startswith(("atc left", "atc right")) and 0. < dist_m <= PROMPT_TURN_M:
+      return PROMPT_TURN
+    if is_turn:
+      return PROMPT_MANUAL
+    return PROMPT_AUTO if self._tap_moves(want, v_ego, room_ok) else PROMPT_MANUAL
+
+  def _tap_moves(self, want, v_ego, room_ok):
+    side = self.left if want == BLINKER_LEFT else self.right
+    return bool(room_ok and side.room and v_ego >= PROMPT_AUTO_SPEED_MIN)
+
+  def end_prompt(self):
+    self.prompt = BLINKER_NONE
+
+  def trigger_m(self, v_ego):
+    return min(self.PROMPT_MAX_M, max(self.PROMPT_MIN_M, v_ego * self.PROMPT_AHEAD_S))
+
+  def update(self, atc_type, dist_m, v_ego, left_blinker, right_blinker, dt=DT_MDL, md=None, turn_info=0):
+    in_instruction = atc_type.startswith(ATC_LEFT_TYPES + ATC_RIGHT_TYPES)
+    room_ok = self._geometry(md) if (md is not None and in_instruction) else False
+    want = BLINKER_NONE
+    if not atc_type.endswith("prepare"):
+      if atc_type.startswith(ATC_LEFT_TYPES):
+        want = BLINKER_LEFT
+      elif atc_type.startswith(ATC_RIGHT_TYPES):
+        want = BLINKER_RIGHT
+
+    if want == BLINKER_NONE:
+      self.away_t += dt
+      if self.away_t >= self.REARM_S:
+        self.prompted = False
+        self.turn_prompted = False
+      self.prompt = BLINKER_NONE
+      return self.prompt
+    self.away_t = 0.
+
+    if want != self.last_want or dist_m > max(self.last_dist, 0.) + self.NEW_INSTR_JUMP_M:
+      self.prompted = False
+      self.turn_prompted = False
+      self.prompt = BLINKER_NONE
+    self.last_want = want
+    self.last_dist = float(dist_m)
+    is_turn = turn_info in (1, 2) or atc_type.startswith(("turn left", "turn right", "atc left", "atc right"))
+    self.live_auto = self._tap_moves(want, v_ego, room_ok) and not is_turn
+    if is_turn and not self.turn_prompted and 0. < dist_m <= TURN_PROMPT_M:
+      self.prompted = self.turn_prompted = True
+      self.t = 0.
+      self.prompt = want
+      self.kind = PROMPT_TURN
+      self.state.update(kind=self.kind, voice=True, line2="", line2_changed=False)
+    elif not self.prompted:
+      trigger = self.trigger_m(v_ego)
+      floor = 0.
+      if is_turn:
+        trigger = trigger if trigger >= TURN_LANE_PROMPT_MIN_M else 0.
+        floor = TURN_NO_LANE_CHANGE_M
+      if floor < dist_m <= trigger:
+        self.prompted = True
+        self.t = 0.
+        self.prompt = want
+        self.kind = self._pick_kind(atc_type, want, v_ego, room_ok, dist_m, is_turn)
+        self.state.update(kind=self.kind, voice=False, line2="", line2_changed=False)
+    elif self.prompt != BLINKER_NONE:
+      self.t += dt
+      if self.t >= self.PROMPT_S:
+        self.prompt = BLINKER_NONE
+    return self.prompt
+# ── end of the atc_desire.py copy ────────────────────────────────────────────────────────────
+
+
+def navi_fresh(sm, now):
+  """equinoxNavi received within ATC_MSG_TIMEOUT_S (monotonic now, as SubMaster's rcv_time)."""
+  try:
+    return sm.recv_time['equinoxNavi'] > 0. and now - sm.recv_time['equinoxNavi'] <= ATC_MSG_TIMEOUT_S
+  except (KeyError, AttributeError):
+    return False
+
+
+class EquinoxAtc:
+  """What the planner does with equinoxNavi's atc* fields, once per model frame."""
+
+  def __init__(self):
+    self.lane_guide = AtcLaneGuide()
+    self.target = None              # the cruise target [m/s] for frogpilot_vcruise, None = no cap
+    self.cap_kph = 0.               # the floored cap [km/h], 0 = none (logged)
+    self.turn_slowdown_kph = 0      # "ATC 회전 감속중 / 목표 속도 N km/h"
+    self.slow = None                # (atcTargetTurnInfo, target km/h, metres) while it slows
+    self.voice_info = 0             # "○○ 감속": raised on this frame, for this instruction
+    self.voice_kph = 0
+    self.atc_voice_info = 0
+    self.atc_voice_dist = 0.
+    self.prompt = BLINKER_NONE      # the lane / turn prompt up on this frame (after prompt_action)
+
+  def reset(self):
+    self.target = None
+    self.cap_kph = 0.
+    self.turn_slowdown_kph = 0
+    self.slow = None
+    self.voice_info = 0
+    self.voice_kph = 0
+    self.prompt = BLINKER_NONE
+
+  def update(self, sm, now, v_ego, v_ego_diff, long_control_active, frogpilot_toggles):
+    mode = frogpilot_toggles.equinox_atc
+    if mode not in (1, 2, 3) or not navi_fresh(sm, now):
+      self.reset()
+      self.lane_guide.end_prompt()
+      return
+    navi = sm["equinoxNavi"]
+    self._update_slowdown(navi, v_ego, v_ego_diff, long_control_active, mode)
+    self._update_prompt(sm, navi, v_ego, mode, frogpilot_toggles)
+
+  def _update_slowdown(self, navi, v_ego, v_ego_diff, enabled, mode):
+    """road_speed_limiter._atc_limit + controlsd.cal_max_speed / update_events (ATC part)."""
+    self.target = None
+    self.cap_kph = 0.
+    self.turn_slowdown_kph = 0
+    self.slow = None
+    self.voice_info = 0
+    self.voice_kph = 0
+    cap_kph = float(navi.atcDesiredSpeed)
+    if mode not in (2, 3) or not (0. < cap_kph < 250.):
+      return
+    target_kph = float(navi.atcTargetSpeed)
+    floor_kph = target_kph if ATC_LOW_FLOOR_KPH <= target_kph < ATC_FLOOR_KPH else ATC_FLOOR_KPH
+    self.cap_kph = max(cap_kph, floor_kph)
+    # FrogPilot: the cap is a cluster speed as in 0.8.14, taken to the planner's true speed the
+    # way the speed limit controller does (v_ego_diff = vEgoCluster - vEgo).
+    self.target = max(self.cap_kph * CV.KPH_TO_MS - v_ego_diff, 1.)
+
+    # cal_max_speed: the cap is holding the car (within ATC_SLOWDOWN_BIND_CLU above its speed).
+    v_ego_clu_kph = (v_ego + v_ego_diff) * CV.MS_TO_KPH
+    if self.cap_kph < v_ego_clu_kph + ATC_SLOWDOWN_BIND_CLU:
+      target = target_kph
+      if 0. < target < ATC_SLOW_VOICE_LOW_TARGET_KPH:
+        target = ATC_SLOW_VOICE_FLOOR_KPH
+      if target > 0. and v_ego * CV.MS_TO_KPH > target + 1.:
+        if int(navi.xTurnInfo) in (1, 2):
+          self.turn_slowdown_kph = int(round(target_kph))
+        self.slow = (int(navi.atcTargetTurnInfo), int(round(target)), float(navi.atcTargetDist))
+
+    if not enabled:
+      self.turn_slowdown_kph = 0
+      return
+    # update_events: "○○ 감속", once per instruction as the slowdown starts.
+    if self.slow is not None and self.slow[0] > 0:
+      info, kph, dist = self.slow
+      new_instr = info != self.atc_voice_info or dist > self.atc_voice_dist + ATC_SLOW_VOICE_NEW_M
+      if new_instr and dist >= ATC_SLOW_VOICE_MIN_DIST_M:
+        self.voice_info = info
+        self.voice_kph = kph
+      self.atc_voice_info = info
+      self.atc_voice_dist = dist
+
+  def _update_prompt(self, sm, navi, v_ego, mode, frogpilot_toggles):
+    """controlsd.update_events, the AtcLaneGuide part. FrogPilot: lateralPlan's lane change
+    fields come from modelV2.meta and frogpilotModelV2 (equinox_desire.py)."""
+    guide = self.lane_guide
+    self.prompt = BLINKER_NONE
+    if mode not in (1, 2) or not frogpilot_toggles.equinox_lane_change:
+      guide.end_prompt()
+      return
+    cs = sm["carState"]
+    atc_type = str(navi.atcType)
+    md = sm["modelV2"]
+    prompt = guide.update(atc_type, float(navi.xDistToTurn), v_ego, cs.leftBlinker, cs.rightBlinker,
+                          md=md, turn_info=int(navi.xTurnInfo))
+    fpm = sm["frogpilotModelV2"]
+    lc_state = md.meta.laneChangeState
+    direction = md.meta.laneChangeDirection
+    lc_armed = lc_state == LaneChangeState.preLaneChange
+    lc_changing = lc_state in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
+    lc_dir = BLINKER_LEFT if direction == LaneChangeDirection.left else \
+      (BLINKER_RIGHT if direction == LaneChangeDirection.right else BLINKER_NONE)
+    lc_blocked = lc_armed and ((cs.leftBlindspot and lc_dir == BLINKER_LEFT) or
+                               (cs.rightBlindspot and lc_dir == BLINKER_RIGHT))
+    state = guide.state
+    action = prompt_action(prompt, state.get("kind"), lc_dir, lc_armed, lc_changing, lc_blocked)
+    if action == PROMPT_END:
+      guide.end_prompt()
+      prompt = BLINKER_NONE
+    if prompt != BLINKER_NONE and state.get("kind") != PROMPT_TURN:
+      left = prompt == BLINKER_LEFT
+      line2 = prompt_line2(
+        live_auto=guide.live_auto,
+        armed=lc_armed and lc_dir == prompt,
+        hold_reason=int(fpm.equinoxLaneChangeHoldReason),
+        blindspot=bool(cs.leftBlindspot if left else cs.rightBlindspot),
+        pending=bool(fpm.equinoxAutoLaneChangePending),
+        fork_push=atc_type.startswith(("fork left", "fork right")) and not atc_type.endswith("prepare"))
+      if not state.get("line2"):
+        state["line2"] = line2
+      elif line2 != state["line2"]:
+        state.update(line2=line2, line2_changed=True)
+    if action != PROMPT_HIDE:
+      self.prompt = prompt
+
+  def add_events(self, events):
+    """controlsd.update_events, the ATC alerts (FrogPilot events, selfdrived/events.py)."""
+    if self.prompt == BLINKER_LEFT:
+      events.add(FrogPilotEventName.equinoxAtcPromptLeft)
+    elif self.prompt == BLINKER_RIGHT:
+      events.add(FrogPilotEventName.equinoxAtcPromptRight)
+    if self.turn_slowdown_kph > 0:
+      events.add(FrogPilotEventName.equinoxAtcTurnSlowdown)
+    if self.voice_info > 0:
+      events.add(FrogPilotEventName.equinoxAtcSlowVoice)
+
+  def fill(self, plan):
+    """frogpilotPlan equinoxAtc* fields."""
+    state = self.lane_guide.state
+    plan.equinoxAtcCapKph = float(self.cap_kph)
+    plan.equinoxAtcTurnSlowdownKph = int(self.turn_slowdown_kph)
+    plan.equinoxAtcVoiceInfo = int(self.voice_info)
+    plan.equinoxAtcVoiceKph = int(self.voice_kph)
+    plan.equinoxAtcPrompt = int(self.prompt)
+    plan.equinoxAtcPromptKind = PROMPT_KIND_IDS.get(state.get("kind"), 0)
+    plan.equinoxAtcPromptVoice = bool(state.get("voice"))
+    plan.equinoxAtcPromptLine2 = str(state.get("line2") or "")
+    plan.equinoxAtcPromptLine2Changed = bool(state.get("line2_changed"))

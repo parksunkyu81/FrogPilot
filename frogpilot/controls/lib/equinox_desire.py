@@ -1673,11 +1673,14 @@ class EquinoxDesireHelper(DesireHelper):
     self.desire_computed = Desire.none     # the desire before the shadow
     self.turn_direction_out = TURN_NONE    # the turn shown / alerted (none in shadow)
 
-  def update_frogpilot(self, carstate, lat_active, lane_change_prob, modeldata, frogpilot_toggles):
+  def update_frogpilot(self, carstate, lat_active, lane_change_prob, modeldata, frogpilot_toggles,
+                       atc_type="", atc_dist=0.):
+    """atc_type / atc_dist: the 0.8.14 AutoTurnControl instruction (equinoxNavi, EquinoxAtc 1 or 2),
+    "" / 0 when off or stale, as 0.8.14 lateral_planner._atc_type / _atc_dist gave them."""
     self.set_toggles(frogpilot_toggles.lane_changes, frogpilot_toggles.nudgeless,
                      frogpilot_toggles.equinox_lane_change_low_speed)
     self.turn_mode = TURN_ON if frogpilot_toggles.equinox_turn_desire == TURN_ON else TURN_SHADOW
-    self.update(carstate, lat_active, lane_change_prob, modeldata=modeldata)
+    self.update(carstate, lat_active, lane_change_prob, modeldata=modeldata, atc_type=atc_type, atc_dist=atc_dist)
     # update() is done with self.desire for this frame (_finish_desire and
     # _turn_repulse ran last and rebuild it next frame), so it is safe to mask here.
     self.desire_computed = self.desire

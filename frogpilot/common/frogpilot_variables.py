@@ -887,6 +887,9 @@ SETTING_LABELS = {
   "EquinoxLaneChange": {"name": "Smart Lane Changes and Turns"},
   "EquinoxLaneChangeLowSpeed": {"name": "Nudge-Only Lane Changes Below", "unit": " km/h"},
   "EquinoxTurnDesire": {"name": "Turn Steering", "values": {0: "Shadow", 1: "On"}},
+  "EquinoxAtc": {"name": "Navigation Turn Assist", "values": {0: "Off", 1: "Lanes", 2: "Lanes + Slow", 3: "Slow"}},
+  "EquinoxAtcTurnSpeed": {"name": "Navigation Turn Speed", "unit": " km/h"},
+  "EquinoxAtcDecelRate": {"name": "Navigation Slowdown Rate", "values": {15: "0.15 m/s²", 20: "0.20 m/s²", 25: "0.25 m/s²", 30: "0.30 m/s²", 35: "0.35 m/s²"}},
   "EquinoxLaunchBoost": {"name": "Comma Pedal Launch Assist"},
   "EquinoxNda": {"name": "TmapNDA Navigation Link"},
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
@@ -1679,6 +1682,10 @@ class FrogPilotVariables:
     # Equinox custom: the 0.8.14 onroad HUD and its TmapNDA link (docs/equinox/hud_port_design.md)
     toggle.equinox_hud = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.get_value("EquinoxHud")
     toggle.equinox_nda = self.get_value("EquinoxNda")
+    # Equinox custom: the 0.8.14 AutoTurnControl run by equinox_nda (TmapNDA route guidance).
+    # 1, 2: navigation lane prompts and turns through the lane change logic (needs EquinoxLaneChange);
+    # 2, 3: the planner slows the car for the instruction (frogpilot_vcruise.py).
+    toggle.equinox_atc = self.get_value("EquinoxAtc", cast=int, condition=CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and toggle.equinox_nda)
 
     lateral_tuning = self.get_value("LateralTune")
     toggle.nnff_selected = self.get_value("NNFF", condition=lateral_tuning)

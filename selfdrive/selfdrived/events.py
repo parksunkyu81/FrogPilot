@@ -438,6 +438,64 @@ def custom_startup_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
   return StartupAlert(frogpilot_toggles.startup_alert_top, frogpilot_toggles.startup_alert_bottom, alert_status=FrogPilotAlertStatus.frogpilot)
 
 
+# Equinox custom: the 0.8.14 AutoTurnControl alerts (frogpilot/controls/lib/equinox_atc.py), with
+# 0.8.14's texts, priorities and voices. Their texts come in frogpilotPlan (equinoxAtc*): 0.8.14
+# read them from module globals of the process that made them.
+def equinox_atc_prompt_alert(left: bool) -> AlertCallbackType:
+  def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
+    plan = sm["frogpilotPlan"]
+    sound = FrogPilotAudibleAlert.equinoxPrompt
+    if plan.equinoxAtcPromptKind == 2:  # the turn stage: the blinker starts the turn
+      text1, text2 = ("좌회전 준비" if left else "우회전 준비"), "내비 안내 · 깜빡이를 켜 주세요"
+      sound = ((FrogPilotAudibleAlert.equinoxAtcTurnLeft if left else FrogPilotAudibleAlert.equinoxAtcTurnRight)
+               if plan.equinoxAtcPromptVoice else FrogPilotAudibleAlert.none)
+    else:
+      text1 = f"{'좌측' if left else '우측'} 차선으로 이동하세요"
+      text2 = plan.equinoxAtcPromptLine2 or ("깜빡이를 톡 치면 차가 옮깁니다" if plan.equinoxAtcPromptKind == 1 else "내비 안내 · 직접 옮겨 주세요")
+      if plan.equinoxAtcPromptLine2Changed:
+        sound = FrogPilotAudibleAlert.none   # one chime per prompt
+    return Alert(text1, text2, AlertStatus.userPrompt, AlertSize.mid,
+                 Priority.MID, VisualAlert.none, sound, .1)
+  return func
+
+
+def equinox_atc_turn_slowdown_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
+  return Alert("ATC 회전 감속중", "목표 속도 %d km/h" % sm["frogpilotPlan"].equinoxAtcTurnSlowdownKph,
+               AlertStatus.normal, AlertSize.mid,
+               Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)
+
+
+# xTurnInfo -> (what the car slows for, its spoken line)
+EQUINOX_ATC_SLOW_VOICE = {
+  1: ("좌회전", FrogPilotAudibleAlert.equinoxAtcSlowLeft),
+  2: ("우회전", FrogPilotAudibleAlert.equinoxAtcSlowRight),
+  3: ("갈림길", FrogPilotAudibleAlert.equinoxAtcSlowFork),
+  4: ("갈림길", FrogPilotAudibleAlert.equinoxAtcSlowFork),
+  5: ("회전교차로", FrogPilotAudibleAlert.equinoxAtcSlowRotary),
+  6: ("톨게이트", FrogPilotAudibleAlert.equinoxAtcSlowToll),
+  7: ("유턴", FrogPilotAudibleAlert.equinoxAtcSlowUturn),
+  8: ("목적지 도착", FrogPilotAudibleAlert.equinoxAtcSlowArrive),
+}
+
+
+def equinox_atc_slow_voice_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
+  plan = sm["frogpilotPlan"]
+  name, sound = EQUINOX_ATC_SLOW_VOICE.get(int(plan.equinoxAtcVoiceInfo), ("", FrogPilotAudibleAlert.none))
+  return Alert(f"{name} 감속", "목표 속도 %d km/h" % plan.equinoxAtcVoiceKph,
+               AlertStatus.normal, AlertSize.mid,
+               Priority.MID, VisualAlert.none, sound, 2.)
+
+
+def equinox_turning_alert(left: bool) -> AlertCallbackType:
+  # 0.8.14 turn_in_progress_alert: under 10 km/h the car does not steer -> turn it yourself.
+  # Not ported: its "핸들을 잡아 주세요" line from 0.8.14 controlsd's steering-limit tracking.
+  def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
+    return Alert("좌회전 중" if left else "우회전 중", "직접 돌려 주세요" if CS.vEgo < 10 * CV.KPH_TO_MS else "",
+                 AlertStatus.normal, AlertSize.mid,
+                 Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)
+  return func
+
+
 def forcing_stop_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
   if CS.standstill:
     stop_message = "Holding at a forced stop"
@@ -1275,6 +1333,30 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.IMMEDIATE_DISABLE: ImmediateDisableAlert("Speed Sensors Disagree"),
     ET.PERMANENT: NormalPermanentAlert("Speed Sensors Disagree", "Steering is unavailable until they match"),
     ET.NO_ENTRY: NoEntryAlert("Speed Sensors Disagree"),
+  },
+
+  FrogPilotEventName.equinoxAtcPromptLeft: {
+    ET.WARNING: equinox_atc_prompt_alert(True),
+  },
+
+  FrogPilotEventName.equinoxAtcPromptRight: {
+    ET.WARNING: equinox_atc_prompt_alert(False),
+  },
+
+  FrogPilotEventName.equinoxAtcTurnSlowdown: {
+    ET.WARNING: equinox_atc_turn_slowdown_alert,
+  },
+
+  FrogPilotEventName.equinoxAtcSlowVoice: {
+    ET.WARNING: equinox_atc_slow_voice_alert,
+  },
+
+  FrogPilotEventName.equinoxTurningLeft: {
+    ET.WARNING: equinox_turning_alert(True),
+  },
+
+  FrogPilotEventName.equinoxTurningRight: {
+    ET.WARNING: equinox_turning_alert(False),
   },
 
   # Equinox custom: stands in for steerTempUnavailableSilent (same text, priority and

@@ -161,6 +161,13 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
 
     # Equinox custom: steerTempUnavailableSilent with the 0.8.14 voice (핸들을 잡아주세요)
     equinoxSteerRequired @39;
+    # Equinox custom: the 0.8.14 AutoTurnControl alerts (equinox_atc.py), in its Korean text
+    equinoxAtcPromptLeft @40;  # 좌측 차선으로 이동하세요 / 좌회전 준비
+    equinoxAtcPromptRight @41;
+    equinoxAtcTurnSlowdown @42;  # ATC 회전 감속중
+    equinoxAtcSlowVoice @43;  # ○○ 감속, spoken
+    equinoxTurningLeft @44;  # 좌회전 중 (in place of turningLeft)
+    equinoxTurningRight @45;
   }
 }
 
@@ -223,6 +230,18 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   # Equinox custom: 0.8.14 StandstillAutoLaunch, shadow only (nothing is sent to the pedal)
   equinoxStandstillGoRaw @50 :Bool;  # the 0.8.14 rules would start the car now
   equinoxStandstillGo @51 :Bool;  # ... and no FrogPilot veto or floor context gate refuses it
+
+  # Equinox custom: 0.8.14 AutoTurnControl (TmapNDA turn-by-turn, equinox_atc.py). The alert
+  # texts 0.8.14 kept in module globals go to selfdrived's alert callbacks through these.
+  equinoxAtcCapKph @52 :Float32;  # the slowdown cap after its 15/20 km/h floor, 0 none
+  equinoxAtcTurnSlowdownKph @53 :UInt8;  # "ATC 회전 감속중 / 목표 속도 N km/h", 0 not shown
+  equinoxAtcVoiceInfo @54 :UInt8;  # "○○ 감속" spoken on this frame for this xTurnInfo, 0 none
+  equinoxAtcVoiceKph @55 :UInt8;
+  equinoxAtcPrompt @56 :UInt8;  # lane / turn prompt up: 0 none, 1 left, 2 right
+  equinoxAtcPromptKind @57 :UInt8;  # 0 manual, 1 auto (a tap moves the car), 2 turn
+  equinoxAtcPromptVoice @58 :Bool;  # the turn prompt speaks "○회전 깜빡이 변경"
+  equinoxAtcPromptLine2 @59 :Text;
+  equinoxAtcPromptLine2Changed @60 :Bool;  # the second line changed: no second chime
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {
@@ -431,7 +450,8 @@ struct EquinoxNavi @0xb057204d7deadf3f {
   carLon @22 :Float64;
   carHeading @23 :Float32;  # degrees from north, clockwise
 
-  # Auto turn control, empty until it is ported (P2).
+  # Auto turn control (0.8.14 AutoTurnControl, EquinoxAtc): atcType "none" in modes 0 and 3,
+  # atcDesiredSpeed the slowdown cap [km/h] in modes 2 and 3 (0 none).
   atcType @24 :Text;
   atcDesiredSpeed @25 :Float32;
   atcTargetSpeed @26 :Float32;

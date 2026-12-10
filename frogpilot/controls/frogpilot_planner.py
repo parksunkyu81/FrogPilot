@@ -174,6 +174,9 @@ class FrogPilotPlanner:
     self.curve_ahead &= not (sm["carState"].leftBlinker or sm["carState"].rightBlinker)
 
     self.v_cruise = self.frogpilot_vcruise.update(long_control_active, now, time_validated, v_cruise, v_ego, sm, frogpilot_toggles)
+    # Equinox custom: the 0.8.14 AutoTurnControl alerts, raised on the frame their texts go out
+    # in frogpilotPlan (selfdrived's alert callbacks read them from there).
+    self.frogpilot_vcruise.equinox_atc.add_events(self.frogpilot_events.events)
 
     if self.gps_valid and time_validated and frogpilot_toggles.weather_presets:
       self.frogpilot_weather.update_weather(self.gps_position, now, frogpilot_toggles)
@@ -201,6 +204,7 @@ class FrogPilotPlanner:
     frogpilotPlan.ceStatus = self.frogpilot_cem.status_value
 
     frogpilotPlan.cscActive = self.frogpilot_vcruise.csc_active
+    self.frogpilot_vcruise.equinox_atc.fill(frogpilotPlan)  # Equinox custom
     frogpilotPlan.cscControllingSpeed = self.frogpilot_vcruise.csc_controlling_speed
     frogpilotPlan.cscLateralAcceleration = float(self.frogpilot_vcruise.csc.lateral_acceleration)
     frogpilotPlan.cscSpeed = float(self.frogpilot_vcruise.csc_target)

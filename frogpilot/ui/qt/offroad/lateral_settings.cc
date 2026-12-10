@@ -49,6 +49,9 @@ FrogPilotLateralPanel::FrogPilotLateralPanel(FrogPilotSettingsWindow *parent, bo
     {"EquinoxLaneChange", tr("Smart Lane Changes and Turns"), tr("<b>Lane change and turn logic tuned for this Equinox.</b><br><br>Lane changes from 10 km/h. Below \"Nudge-Only Lane Changes Below\" a change waits for your push on the wheel and needs a lane or room on that side. A wall, guardrail or kerb right beyond the line, or a car in the blind zone (held 2 s after it leaves), holds the change, and a change that has just started goes back to the lane if a car comes into the blind zone. Between 5 and 30 km/h your turn signal starts a turn once the road opens on that side, held until the car has turned or you push the wheel back; whether it steers is set by \"Turn Steering\". Replaces \"Lane Change Delay\", \"Minimum Lane Width\", \"Minimum Lane Change Speed\", \"One Lane Change Per Signal\" and \"Steer Into Turns Below Lane Change Speed\" on this car."), ""},
     {"EquinoxTurnDesire", tr("Turn Steering"), tr("<b>Whether openpilot steers into the turns that \"Smart Lane Changes and Turns\" starts.</b><br><br>\"Shadow\" works out when it would have started and ended each turn and logs it, but does not steer: you turn the wheel yourself. Lane changes are not affected. \"On\" lets it steer into the turn."), ""},
     {"EquinoxLaneChangeLowSpeed", tr("Nudge-Only Lane Changes Below"), tr("<b>Below this speed a lane change starts only when you push the wheel toward it, never by itself, and only with a lane or room on that side.</b><br><br>Under 30 km/h a turn signal is as often a turn or a merge in a queue as a lane change."), ""},
+    {"EquinoxAtc", tr("Navigation Turn Assist"), tr("<b>Follow TmapNDA route guidance (Kakao map guidance in TmapNDA) at turns, forks, U-turns and the destination.</b><br><br>\"Lanes\": just before a turn or fork a prompt and one chime tell you which lane to move to; with room on that side and from 15 km/h, a tap of the turn signal moves the car one lane. A turn starts with your turn signal (spoken 55 m out). The car never moves across on the navigation alone, and the opposite signal cancels the instruction. Needs \"Smart Lane Changes and Turns\". \"Slow\": the car lets off the gas before the point so it arrives at the turn speed (\"Navigation Turn Speed\"), a fork at the road's limit, a U-turn or the destination at 20 km/h, with \"○○ 감속\" spoken as it starts. \"Lanes + Slow\" does both. This car has no brakes, so it only coasts down."), ""},
+    {"EquinoxAtcTurnSpeed", tr("Navigation Turn Speed"), tr("<b>The speed to reach at an intersection turn, held until 20 m past the point.</b><br><br>The steering here reaches about 260° of wheel at 15 km/h and about 170° at 20-25 km/h, and switches off under 10 km/h."), ""},
+    {"EquinoxAtcDecelRate", tr("Navigation Slowdown Rate"), tr("<b>How steeply the car slows before the point.</b><br><br>Smaller starts further out: at 0.20 m/s² the car begins about 680 m before a turn at 60 km/h. Larger starts later and, downhill, can reach the point faster than the target because the car only coasts."), ""},
     {"NudgelessLaneChange", tr("Automatic Lane Changes"), tr("<b>With your turn signal on, openpilot starts the lane change on its own instead of waiting for a small push on the wheel from you.</b><br><br>It waits out \"Lane Change Delay\" before moving over, skips the move below the minimum lane change speed, and stays out of lanes narrower than any \"Minimum Lane Width\" you set. It only holds off for a car beside you if your car came with factory blind spot monitoring, so without that hardware there is no blind spot check at all. Check that the lane is clear yourself before you signal."), ""},
     {"LaneChangeTime", tr("Lane Change Delay"), tr("<b>Delay between turn signal activation and the start of an automatic lane change.</b>"), ""},
     {"MinimumLaneChangeSpeed", tr("Minimum Lane Change Speed"), tr("<b>The slowest speed at which openpilot will change lanes for you.</b><br><br>Below this speed you steer into the lane change yourself. Set it to \"Any speed\" to let openpilot change lanes at any speed, but that also switches off \"Steer Into Turns Below Lane Change Speed\", which only ever runs below this number."), ""},
@@ -115,6 +118,19 @@ FrogPilotLateralPanel::FrogPilotLateralPanel(FrogPilotSettingsWindow *parent, bo
     } else if (param == "EquinoxTurnDesire") {
       std::vector<QString> equinoxTurnModes{tr("Shadow"), tr("On")};
       lateralToggle = new ButtonParamControl(param, title, desc, icon, equinoxTurnModes);
+    } else if (param == "EquinoxAtc") {
+      std::vector<QString> equinoxAtcModes{tr("Off"), tr("Lanes"), tr("Lanes + Slow"), tr("Slow")};
+      ButtonParamControl *equinoxAtcToggle = new ButtonParamControl(param, title, desc, icon, equinoxAtcModes);
+      QObject::connect(equinoxAtcToggle, &ButtonParamControl::buttonClicked, this, &FrogPilotLateralPanel::updateToggles);
+      lateralToggle = equinoxAtcToggle;
+    } else if (param == "EquinoxAtcTurnSpeed") {
+      lateralToggle = new FrogPilotParamValueControl(param, title, desc, icon, 15, 60, tr(" km/h"), std::map<float, QString>(), 5);
+    } else if (param == "EquinoxAtcDecelRate") {
+      std::map<float, QString> equinoxAtcDecelLabels;
+      for (int i = 15; i <= 35; i += 5) {
+        equinoxAtcDecelLabels[i] = QString::number(i / 100.0, 'f', 2) + " m/s²";
+      }
+      lateralToggle = new FrogPilotParamValueControl(param, title, desc, icon, 15, 35, QString(), equinoxAtcDecelLabels, 5);
     } else if (param == "EquinoxLaneChangeLowSpeed") {
       lateralToggle = new FrogPilotParamValueControl(param, title, desc, icon, 30, 60, tr(" km/h"), std::map<float, QString>(), 10);
     } else if (param == "MinimumLaneChangeSpeed") {
@@ -365,6 +381,15 @@ void FrogPilotLateralPanel::updateToggles() {
 
     else if (key == "EquinoxLaneChangeLowSpeed" || key == "EquinoxTurnDesire") {
       setVisible &= equinoxLaneChange;
+    }
+
+    else if (key == "EquinoxAtc") {
+      setVisible &= isEquinox && params.getBool("EquinoxNda");
+    }
+
+    else if (key == "EquinoxAtcTurnSpeed" || key == "EquinoxAtcDecelRate") {
+      int equinoxAtc = params.getInt("EquinoxAtc");
+      setVisible &= isEquinox && params.getBool("EquinoxNda") && (equinoxAtc == 2 || equinoxAtc == 3);
     }
 
     else if (key == "LaneChangeTime") {

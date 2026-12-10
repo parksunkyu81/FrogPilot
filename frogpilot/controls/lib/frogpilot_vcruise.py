@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import time
+
 import numpy as np
 
 from openpilot.common.constants import CV
@@ -7,6 +9,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import CRUIS
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.curve_speed_controller import CurveSpeedController
+from openpilot.frogpilot.controls.lib.equinox_atc import EquinoxAtc
 from openpilot.frogpilot.controls.lib.speed_limit_controller import SpeedLimitController
 
 class FrogPilotVCruise:
@@ -15,6 +18,7 @@ class FrogPilotVCruise:
 
     self.csc = CurveSpeedController(self)
     self.slc = SpeedLimitController(self)
+    self.equinox_atc = EquinoxAtc()  # Equinox custom: 0.8.14 AutoTurnControl slowdown and prompts
 
     self.csc_active = False
     self.csc_controlling_speed = False
@@ -75,6 +79,12 @@ class FrogPilotVCruise:
       targets.append(taco_target)
 
     taco_active = taco_target < v_cruise
+
+    # Equinox custom: the 0.8.14 AutoTurnControl slowdown (EquinoxAtc 2, 3) before a TmapNDA turn,
+    # fork, U-turn or arrival. Off (the default) or a stale equinoxNavi adds nothing.
+    self.equinox_atc.update(sm, time.monotonic(), v_ego, v_ego_diff, long_control_active, frogpilot_toggles)
+    if self.equinox_atc.target is not None:
+      targets.append(self.equinox_atc.target)
 
     v_cruise = min(targets)
 

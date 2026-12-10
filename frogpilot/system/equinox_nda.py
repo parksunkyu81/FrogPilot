@@ -9,10 +9,14 @@ What changed (docs/equinox/hud_port_design.md, section 2.1):
   - no Wi-Fi recovery (wpa_cli / svc wifi were EON-only) and no attempt to bind port 843;
   - the phone's GPS request is answered from the comma 3 GPS (gpsLocationExternal or gpsLocation);
   - the message is equinoxNavi, not roadLimitSpeed; roadLimitSpeed stays 0 as in 0.8.14;
-  - the auto turn control (AtcRunner) is not run yet (P2): its turn parser runs in mode 0 (off)
-    only for the turn guidance, and the atc* fields stay empty;
+  - the auto turn control (AtcRunner) reads EquinoxAtc / EquinoxAtcTurnSpeed / EquinoxAtcDecelRate
+    (0.8.14 AutoTurnControl / AutoTurnControlSpeedTurn / AutoNaviSpeedDecelRate; the turn end is
+    0.8.14's default 6 s, and the decel rate is set, not learned: FrogPilot has no coast learner);
   - logs go to /data/log/equinox/.
-Nothing in driving reads equinoxNavi yet: if this process dies, only the screen loses the navigation.
+With EquinoxAtc off (the default) nothing in driving reads equinoxNavi. With it on, the planner
+caps the cruise speed at atcDesiredSpeed (2, 3) and modeld hands atcType to the lane change
+logic (1, 2); both drop a message older than ATC_MSG_TIMEOUT_S, so if this process dies the car
+only loses the navigation.
 """
 import json
 import os
@@ -27,7 +31,8 @@ import cereal.messaging as messaging
 from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 
-from openpilot.frogpilot.controls.lib.equinox_auto_turn_control import AutoTurnControl, STALE_S as ATC_STALE_S
+from openpilot.frogpilot.controls.lib.equinox_auto_turn_control import AutoTurnControl, DEFAULT_DECEL_RATE, DEFAULT_MODE, \
+  DEFAULT_SPEED_TURN, DEFAULT_TURN_END, NO_LIMIT_KPH, STALE_S as ATC_STALE_S
 
 try:
   import fcntl
@@ -605,17 +610,62 @@ class NaviInfo:
     self.sdi_descr = SDI_DESCR_KO.get(-1 if sdi_type == 0 and sdi_dist == 0 else sdi_type, "")
 
 
-class TurnGuide:
-  """The turn guidance part of the 0.8.14 AtcRunner: the TBT parser of AutoTurnControl in
-  mode 0 (no lane change, no slowdown) for xTurnInfo / xDistToTurn, and NaviInfo."""
+ATC_LOG_PATH = os.getenv("AUTO_TURN_LOG_PATH", os.path.join(LOG_DIR, "auto_turn.jsonl"))
+ATC_LOG_INTERVAL_S = 1.0
+ATC_LOG_MAX_BYTES = 2 * 1024 * 1024
+ATC_PARAMS_INTERVAL_S = 1.0
+# EquinoxAtcDecelRate [0.01 m/s^2] choices; anything else reads as the default 20.
+ATC_DECEL_RATE_CHOICES = (15, 20, 25, 30, 35)
 
-  def __init__(self):
+
+class AtcRunner:
+  """0.8.14 road_speed_limiter.AtcRunner: feeds AutoTurnControl from TmapNda packets and carState,
+  and logs it (/data/log/equinox/auto_turn.jsonl, one line on every change of atcType / xTurnInfo
+  and one a second while a turn is pending).
+
+  FrogPilot: carState comes from main() (one SubMaster for the process); the settings are the
+  Equinox params; the decel rate is EquinoxAtcDecelRate, not 0.8.14's learned 자동 (0), whose
+  coast learner (CommaFollowLearn) FrogPilot does not have.
+  """
+
+  def __init__(self, params=None, log_path=ATC_LOG_PATH):
     self.atc = AutoTurnControl()
-    self.atc.set_params(0, 15, 6, 20)
-    self.navi = NaviInfo()
+    self.params = params if params is not None else Params()
+    self.v_ego = 0.
+    self.steering_pressed = False
+    self.steering_torque = 0.
     self.last_t = None
+    self.params_t = -1e9
+    self.log_path = log_path
+    self.log_t = -1e9
+    self.prev_key = None
+    self.cap_kph = NO_LIMIT_KPH
+    self.navi = NaviInfo()
 
-  def update(self, now, apilot, v_ego):
+  def _read_params(self, now):
+    if now - self.params_t < ATC_PARAMS_INTERVAL_S:
+      return
+    self.params_t = now
+
+    def get_int(key, default):
+      try:
+        v = self.params.get(key)
+        return int(v) if v is not None and str(v) != "" else default
+      except (TypeError, ValueError):
+        return default
+    mode = get_int("EquinoxAtc", DEFAULT_MODE)
+    if mode not in (0, 1, 2, 3):
+      mode = DEFAULT_MODE
+    decel = get_int("EquinoxAtcDecelRate", DEFAULT_DECEL_RATE)
+    if decel not in ATC_DECEL_RATE_CHOICES:
+      decel = DEFAULT_DECEL_RATE
+    self.atc.set_params(mode, get_int("EquinoxAtcTurnSpeed", DEFAULT_SPEED_TURN), DEFAULT_TURN_END, decel)
+
+  def update(self, now, apilot, v_ego, steering_pressed=False, steering_torque=0.):
+    self._read_params(now)
+    self.v_ego = v_ego
+    self.steering_pressed = bool(steering_pressed)
+    self.steering_torque = float(steering_torque)
     if apilot is not None:
       self.atc.update_tbt(apilot, now)
       self.navi.update(apilot, now)
@@ -623,23 +673,60 @@ class TurnGuide:
       self.navi.clear()
     dt = 0. if self.last_t is None else clip(now - self.last_t, 0., 0.5)
     self.last_t = now
-    self.atc.update(now, v_ego, v_ego * dt, False, 0.)
+    self.cap_kph = self.atc.update(now, self.v_ego, self.v_ego * dt,
+                                   self.steering_pressed, self.steering_torque)
+    self._log(now)
 
   def fill(self, msg):
-    msg.xTurnInfo = _i16(self.atc.xTurnInfo, -1)
-    msg.xDistToTurn = float(self.atc.xDistToTurn)
+    atc = self.atc
+    msg.atcType = atc.atcType
+    msg.atcDesiredSpeed = float(self.cap_kph) if self.cap_kph < NO_LIMIT_KPH else 0.
+    target_kph, target_dist = atc.speed_target()
+    msg.atcTargetSpeed = float(target_kph)
+    msg.atcTargetDist = float(target_dist)
+    msg.atcTargetTurnInfo = _i16(atc.target_turn_info())
+    msg.xTurnInfo = _i16(atc.xTurnInfo, -1)
+    msg.xDistToTurn = float(atc.xDistToTurn)
     navi = self.navi
     msg.tbtMainText = navi.tbt_main_text
     msg.goPosDist = int(clip(navi.go_pos_dist, 0, 2**31 - 1))
     msg.goPosTime = int(clip(navi.go_pos_time, 0, 2**31 - 1))
     msg.sdiDescr = navi.sdi_descr
     msg.posRoadName = navi.pos_road_name
-    # Auto turn control: not ported yet (P2).
-    msg.atcType = "none"
-    msg.atcDesiredSpeed = 0.
-    msg.atcTargetSpeed = 0.
-    msg.atcTargetDist = 0.
-    msg.atcTargetTurnInfo = 0
+
+  def _log(self, now):
+    atc = self.atc
+    key = (atc.atcType, atc.xTurnInfo)
+    changed = key != self.prev_key
+    self.prev_key = key
+    pending = (atc.xTurnInfo > 0 and atc.atcType not in ("none",)) or atc.turn_hold_m > 0.
+    if not (changed or (pending and now - self.log_t >= ATC_LOG_INTERVAL_S)):
+      return
+    self.log_t = now
+    target_kph, target_dist = atc.speed_target()
+    line = json.dumps({
+      't': round(now, 2), 'event': 'change' if changed else 'tick',
+      'mode': atc.autoTurnControl, 'kph': round(self.v_ego * 3.6, 1),
+      'tbt_type': atc.nTBTTurnType, 'tbt_dist': atc.nTBTDist,
+      'tbt_next_type': atc.nTBTTurnTypeNext, 'road_limit': atc.nRoadLimitSpeed,
+      'turn_info': atc.xTurnInfo, 'dist': round(float(atc.xDistToTurn), 1),
+      'atc': atc.atcType, 'cap_kph': None if self.cap_kph >= NO_LIMIT_KPH else round(self.cap_kph, 1),
+      'target_kph': round(target_kph, 1), 'target_dist': round(target_dist, 1),
+      'steer_pressed': self.steering_pressed,
+      'turn_hold_m': round(atc.turn_hold_m, 1),
+    }, separators=(',', ':'))
+    path = self.log_path
+
+    def write():
+      try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.exists(path) and os.path.getsize(path) > ATC_LOG_MAX_BYTES:
+          os.replace(path, path + ".1")
+        with open(path, 'a') as f:
+          f.write(line + "\n")
+      except Exception:
+        pass
+    threading.Thread(target=write, daemon=True).start()
 
 
 SECTION_LOG_PATH = os.getenv("SECTION_LOG_PATH", os.path.join(LOG_DIR, "section.jsonl"))
@@ -746,7 +833,7 @@ def main():
   server = RoadLimitSpeedServer()
   pm = messaging.PubMaster(['equinoxNavi'])
   sm = messaging.SubMaster(['carState'])
-  turn_guide = TurnGuide()
+  turn_guide = AtcRunner()
   server.navi_ref = turn_guide.navi
   section_log = SectionLog()
   route_map = None
@@ -758,6 +845,8 @@ def main():
   last_sdp_t = -1e9
   carstate_t = -1e9
   v_ego = 0.
+  steering_pressed = False
+  steering_torque = 0.
   frame = 0
 
   with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -773,14 +862,19 @@ def main():
           now = sec_since_boot()
           sm.update(0)
           if sm.updated['carState']:
-            v_ego = float(sm['carState'].vEgo)
+            cs = sm['carState']
+            v_ego = float(cs.vEgo)
+            steering_pressed = bool(cs.steeringPressed)
+            steering_torque = float(cs.steeringTorque)
             carstate_t = now
           elif now - carstate_t > CARSTATE_STALE_S:
-            v_ego = 0.  # offroad / controls down: nothing moves
+            v_ego = 0.  # offroad / controls down: nothing moves, no override
+            steering_pressed = False
+            steering_torque = 0.
 
           with server.lock:
             apilot, server.apilot = server.apilot, None
-          for name, fn in (("turn guide", lambda: turn_guide.update(now, apilot, v_ego)),
+          for name, fn in (("auto turn", lambda: turn_guide.update(now, apilot, v_ego, steering_pressed, steering_torque)),
                            ("section log", lambda: section_log.update(now, apilot, server.json_road_limit, v_ego)),
                            ("route map", lambda: route_map is not None and route_map.update(now, apilot, v_ego))):
             try:
