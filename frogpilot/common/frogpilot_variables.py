@@ -890,6 +890,8 @@ SETTING_LABELS = {
   "EquinoxAtc": {"name": "Navigation Turn Assist", "values": {0: "Off", 1: "Lanes", 2: "Lanes + Slow", 3: "Slow"}},
   "EquinoxAtcTurnSpeed": {"name": "Navigation Turn Speed", "unit": " km/h"},
   "EquinoxAtcDecelRate": {"name": "Navigation Slowdown Rate", "values": {15: "0.15 m/s²", 20: "0.20 m/s²", 25: "0.25 m/s²", 30: "0.30 m/s²", 35: "0.35 m/s²"}},
+  "EquinoxCamera": {"name": "Speed Camera Slowdown"},
+  "EquinoxCamDecelRate": {"name": "Speed Camera Slowdown Rate", "values": {17: "0.17 m/s²", 18: "0.18 m/s²", 19: "0.19 m/s²", 20: "0.20 m/s²"}},
   "EquinoxLaunchBoost": {"name": "Comma Pedal Launch Assist"},
   "EquinoxNda": {"name": "TmapNDA Navigation Link"},
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
@@ -1686,6 +1688,10 @@ class FrogPilotVariables:
     # 1, 2: navigation lane prompts and turns through the lane change logic (needs EquinoxLaneChange);
     # 2, 3: the planner slows the car for the instruction (frogpilot_vcruise.py).
     toggle.equinox_atc = self.get_value("EquinoxAtc", cast=int, condition=CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and toggle.equinox_nda)
+    # Equinox custom: the 0.8.14 TmapNDA speed camera / section / speed bump slowdown (P2). While it
+    # is on and TmapNDA is linked, the speed limit controller's target is left out (frogpilot_vcruise).
+    toggle.equinox_camera = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and toggle.equinox_nda and self.get_value("EquinoxCamera")
+    toggle.equinox_cam_decel_rate = self.get_value("EquinoxCamDecelRate", cast=int, condition=toggle.equinox_camera)
 
     lateral_tuning = self.get_value("LateralTune")
     toggle.nnff_selected = self.get_value("NNFF", condition=lateral_tuning)

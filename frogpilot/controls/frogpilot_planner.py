@@ -205,6 +205,7 @@ class FrogPilotPlanner:
 
     frogpilotPlan.cscActive = self.frogpilot_vcruise.csc_active
     self.frogpilot_vcruise.equinox_atc.fill(frogpilotPlan)  # Equinox custom
+    self.frogpilot_vcruise.equinox_speed.fill(frogpilotPlan)  # Equinox custom
     frogpilotPlan.cscControllingSpeed = self.frogpilot_vcruise.csc_controlling_speed
     frogpilotPlan.cscLateralAcceleration = float(self.frogpilot_vcruise.csc.lateral_acceleration)
     frogpilotPlan.cscSpeed = float(self.frogpilot_vcruise.csc_target)

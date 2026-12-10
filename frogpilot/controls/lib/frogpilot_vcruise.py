@@ -9,7 +9,8 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import CRUIS
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.curve_speed_controller import CurveSpeedController
-from openpilot.frogpilot.controls.lib.equinox_atc import EquinoxAtc
+from openpilot.frogpilot.controls.lib.equinox_atc import EquinoxAtc, navi_fresh
+from openpilot.frogpilot.controls.lib.equinox_speed_limiter import EquinoxSpeedLimiter
 from openpilot.frogpilot.controls.lib.speed_limit_controller import SpeedLimitController
 
 class FrogPilotVCruise:
@@ -19,6 +20,7 @@ class FrogPilotVCruise:
     self.csc = CurveSpeedController(self)
     self.slc = SpeedLimitController(self)
     self.equinox_atc = EquinoxAtc()  # Equinox custom: 0.8.14 AutoTurnControl slowdown and prompts
+    self.equinox_speed = EquinoxSpeedLimiter()  # Equinox custom: 0.8.14 camera / section / bump slowdown
 
     self.csc_active = False
     self.csc_controlling_speed = False
@@ -67,8 +69,14 @@ class FrogPilotVCruise:
       self.slc_offset = 0
       self.slc_target = 0
 
+    # Equinox custom: while TmapNDA is linked and "Speed Camera Slowdown" is on, its camera, section
+    # and bump caps stand in for the speed limit controller's target (the owner's choice, P2).
+    now_mono = time.monotonic()
+    equinox_nda_linked = (getattr(frogpilot_toggles, "equinox_camera", False) and navi_fresh(sm, now_mono) and
+                          sm["equinoxNavi"].active > 0)
+
     targets = [self.csc_target, v_cruise]
-    if frogpilot_toggles.speed_limit_controller and self.slc_target > 0:
+    if frogpilot_toggles.speed_limit_controller and self.slc_target > 0 and not equinox_nda_linked:
       targets.append(max(max(self.slc.overridden_speed, self.slc_target + self.slc_offset) - v_ego_diff, frogpilot_variables.CRUISING_SPEED))
 
     taco_target = v_cruise
@@ -80,11 +88,18 @@ class FrogPilotVCruise:
 
     taco_active = taco_target < v_cruise
 
-    # Equinox custom: the 0.8.14 AutoTurnControl slowdown (EquinoxAtc 2, 3) before a TmapNDA turn,
-    # fork, U-turn or arrival. Off (the default) or a stale equinoxNavi adds nothing.
-    self.equinox_atc.update(sm, time.monotonic(), v_ego, v_ego_diff, long_control_active, frogpilot_toggles)
-    if self.equinox_atc.target is not None:
-      targets.append(self.equinox_atc.target)
+    # Equinox custom: the 0.8.14 TmapNDA slowdowns as one cruise target, the lowest cap winning as in
+    # road_speed_limiter.get_max_speed: AutoTurnControl (EquinoxAtc 2, 3) before a turn, fork, U-turn
+    # or arrival, and speed cameras, section enforcement and speed bumps (EquinoxCamera). Off or a
+    # stale equinoxNavi adds nothing.
+    self.equinox_atc.update(sm, now_mono, v_ego, v_ego_diff, long_control_active, frogpilot_toggles)
+    atc = self.equinox_atc
+    navi = sm["equinoxNavi"]
+    self.equinox_speed.update(sm, now_mono, v_ego, v_ego_diff, frogpilot_toggles, atc.cap_kph,
+                              float(navi.atcTargetSpeed) if atc.cap_kph > 0 else 0., float(navi.atcTargetDist) if atc.cap_kph > 0 else 0.)
+    atc.finish_slowdown(self.equinox_speed.atc_applied)
+    if self.equinox_speed.target is not None:
+      targets.append(self.equinox_speed.target)
 
     v_cruise = min(targets)
 

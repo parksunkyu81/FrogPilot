@@ -226,6 +226,7 @@ class EquinoxAtc:
     self.atc_voice_info = 0
     self.atc_voice_dist = 0.
     self.prompt = BLINKER_NONE      # the lane / turn prompt up on this frame (after prompt_action)
+    self._slowdown_in = None        # (navi, v_ego, v_ego_diff, enabled) for finish_slowdown
 
   def reset(self):
     self.target = None
@@ -235,6 +236,7 @@ class EquinoxAtc:
     self.voice_info = 0
     self.voice_kph = 0
     self.prompt = BLINKER_NONE
+    self._slowdown_in = None
 
   def update(self, sm, now, v_ego, v_ego_diff, long_control_active, frogpilot_toggles):
     mode = frogpilot_toggles.equinox_atc
@@ -247,13 +249,15 @@ class EquinoxAtc:
     self._update_prompt(sm, navi, v_ego, mode, frogpilot_toggles)
 
   def _update_slowdown(self, navi, v_ego, v_ego_diff, enabled, mode):
-    """road_speed_limiter._atc_limit + controlsd.cal_max_speed / update_events (ATC part)."""
+    """road_speed_limiter._atc_limit: the floored cap. The box and voice follow in finish_slowdown,
+    once equinox_speed_limiter has said whether this cap is the one in force (0.8.14 atc_applied)."""
     self.target = None
     self.cap_kph = 0.
     self.turn_slowdown_kph = 0
     self.slow = None
     self.voice_info = 0
     self.voice_kph = 0
+    self._slowdown_in = None
     cap_kph = float(navi.atcDesiredSpeed)
     if mode not in (2, 3) or not (0. < cap_kph < 250.):
       return
@@ -263,7 +267,19 @@ class EquinoxAtc:
     # FrogPilot: the cap is a cluster speed as in 0.8.14, taken to the planner's true speed the
     # way the speed limit controller does (v_ego_diff = vEgoCluster - vEgo).
     self.target = max(self.cap_kph * CV.KPH_TO_MS - v_ego_diff, 1.)
+    self._slowdown_in = (navi, v_ego, v_ego_diff, enabled)
 
+  def finish_slowdown(self, applied):
+    """controlsd.cal_max_speed / update_events, the ATC part: applied = the ATC cap won against the
+    camera / section / bump caps (equinox_speed_limiter.atc_applied). Call once per frame."""
+    self.turn_slowdown_kph = 0
+    self.slow = None
+    self.voice_info = 0
+    self.voice_kph = 0
+    if self._slowdown_in is None or not applied:
+      return
+    navi, v_ego, v_ego_diff, enabled = self._slowdown_in
+    target_kph = float(navi.atcTargetSpeed)
     # cal_max_speed: the cap is holding the car (within ATC_SLOWDOWN_BIND_CLU above its speed).
     v_ego_clu_kph = (v_ego + v_ego_diff) * CV.MS_TO_KPH
     if self.cap_kph < v_ego_clu_kph + ATC_SLOWDOWN_BIND_CLU:

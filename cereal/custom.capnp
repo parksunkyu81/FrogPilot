@@ -242,6 +242,14 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxAtcPromptVoice @58 :Bool;  # the turn prompt speaks "○회전 깜빡이 변경"
   equinoxAtcPromptLine2 @59 :Text;
   equinoxAtcPromptLine2Changed @60 :Bool;  # the second line changed: no second chime
+
+  # Equinox custom: the TmapNDA slowdown in force (equinox_speed_limiter.py, P2): the cap
+  # [km/h, cluster] and what set it (0 none, 1 camera, 2 section, 3 speed bump, 4 ATC turn),
+  # the posted limit behind it and the metres to that point.
+  equinoxSpeedCapKph @61 :Float32;
+  equinoxSpeedSource @62 :UInt8;
+  equinoxSpeedLimitKph @63 :Int16;
+  equinoxSpeedLeftDist @64 :Float32;
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {
