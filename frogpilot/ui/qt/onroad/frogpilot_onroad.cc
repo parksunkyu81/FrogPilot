@@ -35,7 +35,8 @@ void FrogPilotOnroadWindow::updateState(const UIState &s, const FrogPilotUIState
   showBlindspot = (blindspotLeft || blindspotRight) && frogpilot_toggles.value(QLatin1String("blind_spot_metrics")).toBool();
   showFPS = frogpilot_toggles.value(QLatin1String("show_fps")).toBool();
   showSignal = (blinkerLeft || blinkerRight) && frogpilot_toggles.value(QLatin1String("signal_metrics")).toBool();
-  showSteering = frogpilot_toggles.value(QLatin1String("steering_metrics")).toBool();
+  // Equinox custom: the HUD's 조향 신호 tile shows the steering torque instead
+  showSteering = frogpilot_toggles.value(QLatin1String("steering_metrics")).toBool() && !frogpilot_toggles.value(QLatin1String("equinox_hud")).toBool();
 
   if (showSteering) {
     float absTorque = std::abs(torque);

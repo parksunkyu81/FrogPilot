@@ -8,6 +8,8 @@
 #include "selfdrive/ui/qt/onroad/model.h"
 #include "selfdrive/ui/qt/widgets/cameraview.h"
 
+#include "frogpilot/ui/qt/onroad/equinox_hud.h"
+
 class AnnotatedCameraWidget : public CameraWidget {
   Q_OBJECT
 
@@ -28,6 +30,7 @@ private:
   DriverMonitorRenderer dmon;
   HudRenderer hud;
   ModelRenderer model;
+  EquinoxHud equinox_hud;  // Equinox custom: the 0.8.14 HUD, in place of hud when the EquinoxHud toggle is on
   std::unique_ptr<PubMaster> pm;
 
   int skip_frame_count = 0;

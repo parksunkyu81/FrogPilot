@@ -245,6 +245,7 @@ void FrogPilotAnnotatedCameraWidget::updateState(const UIState &s, const FrogPil
   }
 
   hideBottomIcons = alertHeight != 0;
+  equinoxHud = frogpilot_toggles.value(QLatin1String("equinox_hud")).toBool();
 
   bool showSpeedLimits = frogpilot_toggles.value(QLatin1String("show_speed_limits")).toBool() || frogpilot_toggles.value(QLatin1String("speed_limit_controller")).toBool();
   speedLimitSignHeight = showSpeedLimits ? (frogpilot_toggles.value(QLatin1String("speed_limit_vienna")).toBool() ? 176 : 186) + 12 : 0;
@@ -285,7 +286,7 @@ void FrogPilotAnnotatedCameraWidget::updateState(const UIState &s, const FrogPil
     pendingLimitTimer.invalidate();
   }
 
-  if (frogpilot_scene.standstill && frogpilot_toggles.value(QLatin1String("stopped_timer")).toBool()) {
+  if (frogpilot_scene.standstill && frogpilot_toggles.value(QLatin1String("stopped_timer")).toBool() && !equinoxHud) {
     if (!standstillTimer.isValid()) {
       standstillTimer.start();
     }
@@ -308,7 +309,7 @@ void FrogPilotAnnotatedCameraWidget::updateState(const UIState &s, const FrogPil
 
   instantReplayButton->setVisible(!standstillTimerRect.intersects(instantReplayButton->geometry()) && !staticSignalRect.intersects(instantReplayButton->geometry()) && frogpilot_toggles.value(QLatin1String("instant_replay")).toInt() != 0);
 
-  personalityButton->setVisible(dmIconPosition != QPoint(0, 0) && (!hideBottomIcons || personalityButton->isDown()) && frogpilot_toggles.value(QLatin1String("onroad_distance_button")).toBool());
+  personalityButton->setVisible(dmIconPosition != QPoint(0, 0) && (!hideBottomIcons || personalityButton->isDown()) && frogpilot_toggles.value(QLatin1String("onroad_distance_button")).toBool() && !equinoxHud);
   personalityButton->updateState(s, fs);
 
   screenRecorderButton->setVisible(!standstillTimerRect.intersects(screenRecorderButton->geometry()) && !staticSignalRect.intersects(screenRecorderButton->geometry()) && frogpilot_toggles.value(QLatin1String("screen_recorder")).toBool());
@@ -371,6 +372,11 @@ void FrogPilotAnnotatedCameraWidget::paintFrogPilotWidgets(QPainter &p) {
 
   QPoint longitudinalPausedPosition = lateralPausedPosition + QPoint(slotStep, 0);
 
+  // Equinox custom: the CEM box right of the HUD's wheel, the CSC box above it (TASK-089~093)
+  if (equinoxHud) {
+    cemStatusPosition = equinoxCemPosition;
+  }
+
   QPoint compassPosition(rightHandDM ? width() - experimentalButtonPosition.x() - btn_size : experimentalButtonPosition.x() + btn_size - widget_size, cemStatusPosition.y());
   QPoint weatherPosition = compassPosition - QPoint(slotStep, 0);
 
@@ -383,39 +389,44 @@ void FrogPilotAnnotatedCameraWidget::paintFrogPilotWidgets(QPainter &p) {
     paintCEMStatus(p, cemStatusPosition);
   }
 
-  if (!hideBottomIcons && frogpilot_toggles.value(QLatin1String("compass")).toBool()) {
+  if (!hideBottomIcons && !equinoxHud && frogpilot_toggles.value(QLatin1String("compass")).toBool()) {
     paintCompass(p, compassPosition);
   }
 
   if (!speedLimitChanged && frogpilot_toggles.value(QLatin1String("csc_status")).toBool()) {
     if (cscTraining || (isCruiseSet && cscActive)) {
-      paintCurveSpeedControl(p);
+      if (equinoxHud) {
+        paintEquinoxCurveSpeed(p);
+      } else {
+        paintCurveSpeedControl(p);
+      }
     }
   }
 
-  if (!hideBottomIcons && lateralPaused) {
+  if (!hideBottomIcons && !equinoxHud && lateralPaused) {
     paintPausedIcon(p, lateralPausedPosition, turnIcon);
   }
 
-  if (!hideBottomIcons && (forceCoast || longitudinalPaused)) {
+  if (!hideBottomIcons && !equinoxHud && (forceCoast || longitudinalPaused)) {
     paintPausedIcon(p, longitudinalPausedPosition, speedIcon);
   }
 
-  if (frogpilot_toggles.value(QLatin1String("pedals_on_ui")).toBool()) {
+  if (!equinoxHud && frogpilot_toggles.value(QLatin1String("pedals_on_ui")).toBool()) {
     paintPedalIcons(p);
   }
 
   sourcesRect = QRect();
 
-  if (speedLimitHeight != 0) {
+  // Equinox custom: the HUD's own board shows the limit (FrogPilot's when TmapNDA has none)
+  if (speedLimitHeight != 0 && !equinoxHud) {
     paintSpeedLimit(p);
   }
 
-  if (speedLimitChanged) {
+  if (speedLimitChanged && !equinoxHud) {
     paintPendingSpeedLimit(p);
   }
 
-  if (frogpilot_toggles.value(QLatin1String("speed_limit_sources")).toBool()) {
+  if (!equinoxHud && frogpilot_toggles.value(QLatin1String("speed_limit_sources")).toBool()) {
     paintSpeedLimitSources(p);
   }
 
@@ -427,7 +438,7 @@ void FrogPilotAnnotatedCameraWidget::paintFrogPilotWidgets(QPainter &p) {
     paintTurnSignals(p);
   }
 
-  if (!hideBottomIcons) {
+  if (!hideBottomIcons && !equinoxHud) {
     paintWeather(p, weatherPosition);
   }
 }
@@ -639,6 +650,49 @@ void FrogPilotAnnotatedCameraWidget::paintCurveSpeedControl(QPainter &p) {
     p.drawText(cscRect, Qt::AlignCenter, cscSpeedText);
     p.drawPixmap(curveSpeedPoint, curveSpeedImage);
   }
+
+  p.restore();
+}
+
+// Equinox custom: the CSC box as large as the CEM box and right above it, 12 px
+// apart (TASK-091~093): the curve icon in its upper part, the target speed or
+// "Training..." under it.
+void FrogPilotAnnotatedCameraWidget::paintEquinoxCurveSpeed(QPainter &p) {
+  constexpr int CSC_CEM_GAP = 12;
+  QRect boxRect(equinoxCemPosition - QPoint(0, widget_size + CSC_CEM_GAP), QSize(widget_size, widget_size));
+  QRect iconRect(boxRect.left(), boxRect.top() + 10, boxRect.width(), boxRect.height() * 3 / 5 - 10);
+  QRect textRect(boxRect.left() + 12, iconRect.bottom(), boxRect.width() - 24, boxRect.bottom() - iconRect.bottom() - 8);
+
+  p.save();
+
+  QPixmap &curveSpeedImage = roadCurvature < 0 ? curveSpeedIcon : curveSpeedIconFlipped;
+  QSize iconSize = curveSpeedImage.size().scaled(iconRect.size(), Qt::KeepAspectRatio);
+  QRect iconDrawRect = QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, iconSize, iconRect);
+
+  QString cscText;
+  if (cscTraining) {
+    qreal phase = (glowTimer.elapsed() % 2000) / 2000.0 * 2 * M_PI;
+    qreal alphaFactor = 0.5 + 0.5 * sin(phase);
+
+    QColor glowColor = blueColor();
+    glowColor.setAlphaF(0.3 + 0.7 * alphaFactor);
+
+    p.setBrush(blackColor(166));
+    p.setPen(QPen(glowColor, 8 + static_cast<int>(2 * alphaFactor)));
+    cscText = tr("Training...");
+  } else {
+    p.setBrush(blueColor(166));
+    p.setPen(QPen(blueColor(), 10));
+    cscText = QString::number(std::nearbyint(std::min((cscSpeed - vEgo) * speedConversion + speed, speed))) + speedUnit;
+  }
+  p.drawRoundedRect(boxRect, 24, 24);
+
+  p.setRenderHint(QPainter::SmoothPixmapTransform);
+  p.drawPixmap(iconDrawRect, curveSpeedImage);
+
+  p.setFont(fitInterFont(40, QFont::Bold, textRect.width(), {cscText}));
+  p.setPen(QPen(whiteColor(), 6));
+  p.drawText(textRect, Qt::AlignCenter, cscText);
 
   p.restore();
 }

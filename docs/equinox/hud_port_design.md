@@ -69,7 +69,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | TR(SHT/MID/LONG) 값 | controlsState.dynamicTRValue, FollowGapLevel | frogpilotPlan.tFollow, LongitudinalPersonality | 탭: 성향 순환 |
 | 페달 강도 | CommaPedalResistance | frogpilotPlan.equinoxPedalLevel, 설정 EquinoxPedalLevel | 탭: LOW/MID/HIGH/AUTO 순환 |
 | 자동 출발 | ActiveStopAccelBoost, stopAccelBoostActive | 설정 EquinoxLaunchBoost, frogpilotPlan.equinoxLaunchActive | 탭: 켬/끔 |
-| NDA/HDA 배지, "단속카메라 450m" | roadLimitSpeed.isHighway, camType, sdiDescr | equinoxNavi | |
+| NDA/HDA 배지, "단속카메라 450m" | roadLimitSpeed.isHighway, camType, sdiDescr | equinoxNavi | 방지턱: 0.8.14는 SpeedBumpPlanner가 접근 중일 때만 표시. 그 계획기는 P2라 U2는 TmapNDA 거리(지난 직후 150m 자리표시 제외)로 표시 |
 | 속도 패널 100/58/80 | cruiseMaxSpeed / vEgo / applyMaxSpeed | carState.vCruiseCluster / vEgoCluster / frogpilotPlan.vCruise | 맨 아래 = 실제 목표(SLC·CSC·P2 감속 반영) |
 | 제한속도 표지 + 거리 | camLimitSpeed, camLimitSpeedLeftDist, section*, roadLimitSpeed | equinoxNavi. NDA가 없으면 frogpilotPlan.slcSpeedLimit | 표지는 하나만 그림 |
 | 핸들 아이콘 + 각도 | steeringAngleDeg | carState.steeringAngleDeg | 쉐보레 로고 이미지 복사 |
@@ -104,7 +104,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | FrogPilot 제한속도 표지·출처·대기 제한속도 | 표지 하나만 | 실험 모드 버튼, 화면 녹화·즉시 리플레이 버튼 |
 | 도로 이름 | 회전 박스에 있음 | 경로·차선 그리기(model.cc) |
 | 앞차 정보·쉐브론 | 앞차 박스와 중복 | 사각지대 경로 색(model.cc) |
-| 개구리 깜빡이, 깜빡이·조향 토크 테두리 | 0.8.14 깜빡이 띠 사용 | 정지 지점·CSC 표시(결정 D4) |
+| 개구리 깜빡이, 깜빡이·조향 토크 테두리 | 0.8.14 깜빡이 띠 사용. **U2에서는 조향 토크 테두리만 숨김**, 깜빡이·사각지대 테두리와 개구리 깜빡이·도로 이름은 U3(깜빡이 띠·회전 박스)까지 유지 | 정지 지점·CSC 표시(결정 D4) |
 | 페달 아이콘, 나침반, 날씨, 일시정지 아이콘, 정차 타이머, 성향 버튼 | 타일과 자리·뜻 중복 | |
 
 ### 4.4 성능
@@ -130,12 +130,12 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 |---|---|---|
 | U0 (완료, TASK-095) | 폰트·이미지 자산, `equinoxNavi` 스키마, `EquinoxHud`/`EquinoxNda` 설정(둘 다 기본 켬, 아직 읽는 코드 없음) | PC: custom.capnp 로드·EquinoxNavi 주고받기(필드 30개, 같은 ID), log.capnp @140 참조, `services.py` 등록. log.capnp 전체 로드는 이 PC의 pycapnp가 바꾸기 전 car.capnp에서도 죽어서 기기 빌드에서 확인 |
 | U1 (완료, TASK-096) | `equinox_nda` 수신기: `frogpilot/system/equinox_nda.py`, 경로 지도 `equinox_route_map.py`, 회전 안내 해석 `frogpilot/controls/lib/equinox_auto_turn_control.py`(0.8.14 그대로, 모드 0 = 끔으로 회전 종류·남은 거리만 씀). 20Hz로 돌고 equinoxNavi는 10Hz로 발행. 로그는 `/data/log/equinox/` | PC: 0.8.14 정규화 규칙 2건, 0.8.14 회전 로그(12-02, 5,622줄) 재생 시 회전 종류 99.9% 일치·남은 거리 중앙값 1.6m, localhost UDP 2843·2899·HTTP 7713 왕복과 발행 값 확인. 기기: 폰 TmapNDA 연결은 남음 |
-| U2 | `EquinoxHud` 왼쪽(시간·정보줄·타일·속도·표지·핸들·실험 모드 칸·앞차) + 숨김 표 | 기기 벤치(TASK-029) + 가짜 NDA 송신기 |
+| U2 (코드 완료, TASK-097) | `frogpilot/ui/qt/onroad/equinox_hud.cc/.h`(그리기), `equinox_hud_data.cc/.h`(§3 어댑터). 왼쪽: 시각·정보줄(LatA·Fri·SR), 상태 타일 8칸, 속도 패널, 제한속도 표지(방지턱·주차 표지, 카메라·구간, 도로 제한속도, NDA가 없으면 FrogPilot 제한속도), NDA/HDA 배지와 안내 배지, 핸들·각도, 앞차 박스(model.cc에서 FrogPilot 쉐브론 대신). 실험 모드 칸은 FrogPilot 것을 핸들 오른쪽(각도 배지 아래 끝 −3px)에, 커브 감속 칸은 같은 크기로 12px 위에. 페달 신호 값 수정(§1-3: 이퀴녹스+페달이면 `actuatorsOutput.gas` = 페달 명령). UI 구독에 `carOutput`·`equinoxNavi` 추가 | 콤마3(오프로드)에서 바뀐 C++ 8개를 빌드와 같은 옵션(-Werror -Wunused -Wshadow)으로 문법 검사 통과(임시 폴더, 기기 코드는 그대로). 같은 때 capnpc로 log.capnp 전체 생성 성공 → U0의 남은 확인 끝. 화면 모양은 기기 빌드 후 벤치에서 확인 필요 |
 | U3 | 오른쪽(경로 지도·회전 박스·깜빡이 띠·차선변경 단계) | 벤치에서 0.8.14 녹화 경로 재생 |
-| U4 | 타일 탭(페달 레벨·자동 출발·성향), 성능 계측 | 벤치: 탭 후 설정 반영, 그리기 시간 |
+| U4 | 타일 탭(페달 레벨·자동 출발·성향), 성능 계측, 글리프 캐시(0.8.14 shapedText) | 벤치: 탭 후 설정 반영, 그리기 시간 |
 | P2(별도 TASK) | 과속카메라·구간단속·과속방지턱 감속 → frogpilot_vcruise 목표 속도. NDA가 살아 있을 때 FrogPilot SLC 지도 출처와 중복 감속하지 않게 조정 | 주행 로그 |
 
-- V1: 기기에서 `fc-list | grep -i -E "noto|kr"`로 한글 폰트 유무 확인(있으면 동봉 생략 가능).
+- V1(해결, U2): 0.8.14의 `opensans_*.ttf` 세 파일은 이름과 달리 Noto Sans KR(Regular/Medium/Bold)이었음(파일 이름표 확인). 이미 동봉되어 있으므로 한글 폰트를 따로 넣지 않음. 0.8.14 화면의 "Open Sans" 글자도 실제로는 이 폰트로 그려졌으므로 `window.cc`에서 "Open Sans" → "Noto Sans KR"로 대체 지정.
 - 화면 비교: 같은 입력으로 0.8.14 스크린샷과 나란히 놓고 위치·크기 확인.
 - 이 PC는 C 컴파일러가 없어 UI는 콤마3에서 빌드해야 함(-j1, 스왑 파일 금지).
 

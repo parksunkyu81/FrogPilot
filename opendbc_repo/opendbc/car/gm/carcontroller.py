@@ -140,6 +140,8 @@ class CarController(CarControllerBase):
     self.apply_torque_last = 0
     self.apply_gas = 0
     self.apply_brake = 0
+    # Equinox custom: the comma pedal command last sent, reported as actuatorsOutput.gas for the HUD
+    self.equinox_pedal_out = 0.
     self.last_steer_frame = 0
     self.last_button_frame = 0
     self.cancel_counter = 0
@@ -349,6 +351,7 @@ class CarController(CarControllerBase):
             can_sends.extend(gmcan.create_gm_cc_spam_command(self.packer_pt, self, CS, actuators))
         if self.CP.enableGasInterceptorDEPRECATED:
           can_sends.append(create_gas_interceptor_command(self.packer_pt, interceptor_gas_cmd, idx))
+          self.equinox_pedal_out = float(interceptor_gas_cmd)
         if self.CP.carFingerprint not in CC_ONLY_CAR:
           friction_brake_bus = CanBus.CHASSIS
           # GM Camera exceptions
@@ -422,7 +425,9 @@ class CarController(CarControllerBase):
     new_actuators = actuators.as_builder()
     new_actuators.torque = self.apply_torque_last / self.params.STEER_MAX
     new_actuators.torqueOutputCan = self.apply_torque_last
-    new_actuators.gas = self.apply_gas
+    # Equinox custom: with the comma pedal the HUD's 페달 신호 tile shows the pedal command (0..0.85), as in 0.8.14
+    equinox_pedal = self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC and self.CP.enableGasInterceptorDEPRECATED
+    new_actuators.gas = self.equinox_pedal_out if equinox_pedal else self.apply_gas
     new_actuators.brake = self.apply_brake
 
     self.frame += 1

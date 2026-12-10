@@ -1,5 +1,6 @@
 #include "selfdrive/ui/qt/window.h"
 
+#include <QFont>
 #include <QFontDatabase>
 
 #include "system/hardware/hw.h"
@@ -18,6 +19,14 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
   QFontDatabase::addApplicationFont("../assets/fonts/Inter-SemiBold.ttf");
   QFontDatabase::addApplicationFont("../assets/fonts/Inter-Thin.ttf");
   QFontDatabase::addApplicationFont("../assets/fonts/JetBrainsMono-Medium.ttf");
+
+  // Equinox custom: fonts of the 0.8.14 HUD (frogpilot/ui/qt/onroad/equinox_hud.cc). The 0.8.14
+  // opensans_*.ttf files hold Noto Sans KR (Regular / Medium / Bold), the HUD's Hangul font, and
+  // nothing in it was ever Open Sans: its "Open Sans" text resolves to the same Noto Sans KR here.
+  QFontDatabase::addApplicationFont("../../frogpilot/assets/fonts/equinox/opensans_regular.ttf");
+  QFontDatabase::addApplicationFont("../../frogpilot/assets/fonts/equinox/opensans_semibold.ttf");
+  QFontDatabase::addApplicationFont("../../frogpilot/assets/fonts/equinox/opensans_bold.ttf");
+  QFont::insertSubstitution("Open Sans", "Noto Sans KR");
 
   setAttribute(Qt::WA_NoSystemBackground);
 

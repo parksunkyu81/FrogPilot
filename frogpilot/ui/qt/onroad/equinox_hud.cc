@@ -1,0 +1,1122 @@
+#include "frogpilot/ui/qt/onroad/equinox_hud.h"
+
+#include <algorithm>
+#include <climits>
+#include <cmath>
+#include <iterator>
+
+#include <QDateTime>
+#include <QFontMetrics>
+#include <QFontMetricsF>
+#include <QHash>
+#include <QLinearGradient>
+#include <QPainterPath>
+
+#include "common/timing.h"
+
+// Ported from the 0.8.14 EON fork's selfdrive/ui/qt/onroad.cc (NvgWindow::
+// drawHud, drawSpeed, drawSpeedLimit, drawBottomIcons, drawLead). The layout
+// rules and their history are in that file; only what changed for FrogPilot is
+// commented here. Removed on request: the temperature strip, the traffic light,
+// the steering bar and the confidence gauge (design §3, TASK-086/088/089).
+
+// 0.8.14 ui.h / onroad.h
+static constexpr int bdr_s = 20;
+static constexpr int header_h = 420;
+static constexpr int footer_h = 280;
+static constexpr int radius = 116;
+
+static constexpr int BOTTOM_ROW_DROP = 43;
+static constexpr qreal SPEED_GROUP_K = 0.85;
+static constexpr int SPEED_GROUP_X = 15;
+static constexpr int SPEED_BOARD_W = 210;   // before SPEED_GROUP_K
+static constexpr int SPEED_BOARD_PANEL_GAP = 15;
+static constexpr qreal SPEED_PANEL_W_1 = 220.0 * 1.10 * 0.8 * 1.2;
+static constexpr qreal SPEED_PANEL_W = SPEED_PANEL_W_1 * SPEED_GROUP_K;
+static constexpr int SPEED_BOARD_DRAWN_W = (int)(SPEED_BOARD_W * SPEED_GROUP_K + 0.5);
+static constexpr int SPEED_BOARD_X = SPEED_GROUP_X + (int)SPEED_PANEL_W + SPEED_BOARD_PANEL_GAP;
+static constexpr int TILE_BADGE_GAP = 39;
+static constexpr int NDA_BADGE_X = SPEED_GROUP_X;
+
+static constexpr int SPEED_BUMP_CAM_TYPE = 22;
+static constexpr int PARKING_CAM_TYPE = 17;
+
+// Gap between the wheel unit and the CEM box right of it, as the wheel keeps
+// off the speed-limit board (0.8.14 WHEEL_GAP).
+static constexpr int WHEEL_GAP = 22;
+// The CEM box's bottom sits this many widget pixels above the angle badge's,
+// as in the approved layout (docs/equinox/hud_layout_cem.html, TASK-093).
+static constexpr int CEM_BADGE_LIFT = 3;
+
+// 0.8.14 util.cc configFont: each (family, size, style) built once.
+static void configFont(QPainter &p, const QString &family, int size, const QString &style) {
+  static auto *cache = new QHash<QString, QFont>;
+  const QString key = family + QChar(0x1f) + QString::number(size) + QChar(0x1f) + style;
+  auto it = cache->find(key);
+  if (it == cache->end()) {
+    QFont f(family);
+    f.setPixelSize(size);
+    f.setStyleName(style);
+    it = cache->insert(key, f);
+  }
+  p.setFont(it.value());
+}
+
+// Centred on x with float maths, baseline at y (0.8.14 drawCenteredText).
+static void drawTextWithColor(QPainter &p, int x, int y, const QString &text, const QColor &color) {
+  static auto *widths = new QHash<QString, qreal>;
+  const QString key = p.font().key() + QChar(0x1f) + text;
+  auto it = widths->find(key);
+  if (it == widths->end()) {
+    if (widths->size() >= 4096) widths->clear();
+    it = widths->insert(key, QFontMetricsF(p.font()).boundingRect(text).width());
+  }
+  p.setPen(color);
+  p.drawText(QPointF(x - it.value() / 2.0, y), text);
+}
+
+static QRect getRect(QPainter &p, int flags, const QString &text) {
+  QFontMetrics fm(p.font());
+  QRect init_rect = fm.boundingRect(text);
+  return fm.boundingRect(init_rect, flags, text);
+}
+
+static QString ndaSafetyLabel(int cam_type) {
+  switch (cam_type) {
+    case 1: case 8: return "단속카메라";
+    case 2: case 3: case 4: return "구간단속";
+    case 6: return "신호단속";
+    case 7: return "이동식카메라";
+    case 9: return "버스전용";
+    case 11: return "갓길감시";
+    case 12: return "끼어들기";
+    case 13: return "교통정보수집";
+    case 15: return "과적단속";
+    case 16: return "적재불량";
+    case 17: return "주차단속";
+    case 19: return "철길건널목";
+    case 20: return "스쿨존";
+    case 22: return "방지턱";
+    case 25: return "휴게소";
+    case 26: return "톨게이트";
+    case 27: return "안개주의";
+    case 29: return "사고다발";
+    case 30: return "급커브";
+    case 32: return "급경사";
+    case 33: return "야생동물";
+    case 90: return "사고발생";
+    case 91: return "공사중";
+    case 92: return "재난발생";
+    default: return "안전정보";
+  }
+}
+
+// Speed bump warning sign, vectors in a 1920 x 1695 design box fitted into area.
+static void drawSpeedBumpSign(QPainter &p, const QRectF &area) {
+  const qreal DW = 1920.0, DH = 1695.0;
+  const qreal s = std::min(area.width() / DW, area.height() / DH);
+  const QPointF o(area.center().x() - DW * s / 2, area.center().y() - DH * s / 2);
+  auto P = [&](qreal px, qreal py) { return QPointF(o.x() + px * s, o.y() + py * s); };
+
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing, true);
+
+  const QPolygonF red_tri(QVector<QPointF>{P(960, 147), P(120, 1600), P(1800, 1600)});
+  auto rounded = [&](const QColor &fill, qreal pen_w) {
+    QPen pen(fill, pen_w * s, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    p.setPen(pen);
+    p.setBrush(fill);
+    p.drawPolygon(red_tri);
+  };
+  rounded(Qt::white, 230);
+  rounded(QColor(0xD3, 0x1F, 0x25), 180);
+
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0xF8, 0xA7, 0x0F));
+  p.drawPolygon(QPolygonF(QVector<QPointF>{P(960, 259), P(240, 1505), P(1680, 1505)}));
+
+  QPainterPath bump;
+  bump.moveTo(P(452, 1321));
+  bump.lineTo(P(590, 1321));
+  bump.cubicTo(P(700, 1175), P(830, 1135), P(960, 1135));
+  bump.cubicTo(P(1090, 1135), P(1220, 1175), P(1329, 1321));
+  bump.lineTo(P(1468, 1321));
+  bump.lineTo(P(1468, 1413));
+  bump.lineTo(P(452, 1413));
+  bump.closeSubpath();
+  p.setBrush(Qt::black);
+  p.drawPath(bump);
+
+  p.restore();
+}
+
+// Parking enforcement sign, vectors in a 512 x 512 design box fitted into area.
+static void drawParkingSign(QPainter &p, const QRectF &area) {
+  const qreal D = 512.0;
+  const qreal s = std::min(area.width(), area.height()) / D;
+  const QColor face(0xF8, 0xF8, 0xF8);
+  const QColor red(0xFF, 0x2D, 0x2D);
+
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing, true);
+  p.translate(area.center().x() - D * s / 2, area.center().y() - D * s / 2);
+  p.scale(s, s);
+
+  p.setPen(Qt::NoPen);
+  p.setBrush(face);
+  p.drawEllipse(QPointF(256, 256), 226, 226);
+
+  p.setPen(QPen(red, 36, Qt::SolidLine, Qt::FlatCap));
+  p.drawLine(QPointF(112, 124), QPointF(388, 400));
+
+  QFont font("Inter");
+  font.setPixelSize(300);
+  font.setBold(true);
+  QPainterPath glyph;
+  glyph.addText(0, 0, font, "P");
+  const QRectF g = glyph.boundingRect();
+  const QRectF box(190, 140, 175, 225);
+  QTransform fit;
+  fit.translate(box.left(), box.top());
+  fit.scale(box.width() / g.width(), box.height() / g.height());
+  fit.translate(-g.left(), -g.top());
+  glyph = fit.map(glyph);
+
+  p.setPen(QPen(face, 56, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  p.setBrush(face);
+  p.drawPath(glyph);
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0x1E, 0x1E, 0x1E));
+  p.drawPath(glyph);
+
+  p.setPen(QPen(red, 36));
+  p.setBrush(Qt::NoBrush);
+  p.drawEllipse(QPointF(256, 256), 190, 190);
+
+  p.restore();
+}
+
+EquinoxHud::EquinoxHud() {
+  ic_nda = QPixmap("../../frogpilot/assets/other_images/equinox/equinox_img_nda.png");
+  ic_hda = QPixmap("../../frogpilot/assets/other_images/equinox/equinox_img_hda.png");
+  // 0.85 of the wheel disc less a 7 px rim, as in 0.8.14 (wheel_d below).
+  constexpr int WHEEL_FACE_RING = 7;
+  const int wheel_icon_size = radius * 6 / 5 * 11 / 10 - 2 * WHEEL_FACE_RING;
+  ic_wheel = QPixmap("../../frogpilot/assets/other_images/equinox/equinox_wheel_chevy.png")
+               .scaled(wheel_icon_size, wheel_icon_size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+}
+
+void EquinoxHud::updateState(const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles) {
+  fillEquinoxHudData(data_, s, fs, toggles);
+  updatePedalIcon();
+
+  // Lead readout (0.8.14 drawHud)
+  lead_info_.clear();
+  if (data_.lead_status) {
+    const float d_rel = std::max(data_.lead_d, 0.0f);
+    const float v_lead = std::max(data_.lead_v, 0.0f);
+    if (data_.v_ego > 1.0f) {
+      lead_info_ = QString::asprintf("%.0f meters | %.0f km/h | %.2f s", d_rel, v_lead * MS_TO_KPH, d_rel / data_.v_ego);
+    } else {
+      lead_info_ = QString::asprintf("%.0f meters | %.0f km/h | -- s", d_rel, v_lead * MS_TO_KPH);
+    }
+  }
+
+  // Danger level for the lead box: 0 cyan, 1 orange, 2 red. Time gap under
+  // 1.2 / 0.8 s or time to collision under 4 / 2.5 s; near standstill orange
+  // inside 2 m. A drop to a safer colour holds 0.5 s, a rise shows at once.
+  {
+    int raw = 0;
+    bool have = false;
+    float d = 0.0f, v_lead = 0.0f;
+    if (data_.lead_status) {
+      d = data_.lead_d;
+      v_lead = data_.lead_v;
+      have = true;
+    } else if (data_.model_lead) {
+      d = data_.model_lead_d;
+      v_lead = data_.model_lead_v;
+      have = true;
+    }
+    if (have) {
+      d = std::max(d, 0.0f);
+      const float closing = data_.v_ego - v_lead;
+      const float ttc = closing > 0.5f ? d / closing : 1e3f;
+      if (data_.v_ego > 1.0f) {
+        const float gap = d / data_.v_ego;
+        if (gap < 0.8f || ttc < 2.5f) raw = 2;
+        else if (gap < 1.2f || ttc < 4.0f) raw = 1;
+      } else if (d < 2.0f) {
+        raw = 1;
+      }
+    }
+    const double now = millis_since_boot();
+    if (raw >= lead_shown_level_ || now - lead_hold_since_ >= 500.0) {
+      lead_shown_level_ = raw;
+      lead_hold_since_ = now;
+    }
+    lead_danger_ = lead_shown_level_;
+  }
+
+  if (frogpilot_nvg != nullptr) {
+    // HudRenderer::drawSetSpeed sets these for FrogPilot's CSC box; it does
+    // not run under this HUD.
+    frogpilot_nvg->isCruiseSet = data_.cruise_set;
+    frogpilot_nvg->speed = data_.is_metric ? data_.v_ego_kph : static_cast<float>(data_.v_ego_kph * KM_TO_MILE);
+  }
+}
+
+// 페달 상태: what the car is doing. The driver's brake, the launch assist, the
+// pedal command actually sent (or the driver's gas), otherwise 감속 (coasting).
+// 가속 -> 감속 waits 500 ms so a brief dip does not flash the red arrow.
+// 0.8.14 also showed AUTO HOLD from carState.autoHold, which FrogPilot does not have.
+void EquinoxHud::updatePedalIcon() {
+  constexpr float PEDAL_ON = 0.03f, PEDAL_OFF = 0.015f;
+  constexpr double PEDAL_DECEL_HOLD_MS = 500.;
+  const double now = millis_since_boot();
+  if (data_.pedal_out > PEDAL_OFF) {
+    pedal_low_since_ = -1.;
+  } else if (pedal_low_since_ < 0.) {
+    pedal_low_since_ = now;
+  }
+  if (data_.brake_pressed) {
+    pedal_state_ = PedalIcon::Brake;
+  } else if (data_.launch_active) {
+    pedal_state_ = PedalIcon::Boost;
+  } else if (data_.gas_pressed || data_.pedal_out > PEDAL_ON) {
+    pedal_state_ = PedalIcon::Accel;
+  } else if (pedal_state_ == PedalIcon::Accel || pedal_state_ == PedalIcon::Boost) {
+    if (pedal_low_since_ >= 0. && now - pedal_low_since_ >= PEDAL_DECEL_HOLD_MS) {
+      pedal_state_ = PedalIcon::Decel;
+    }
+  } else {
+    pedal_state_ = PedalIcon::Decel;
+  }
+}
+
+void EquinoxHud::draw(QPainter &p, const QRect &surface_rect) {
+  if (surface_rect.height() <= 0) return;
+  scale_ = surface_rect.height() / static_cast<float>(LOGICAL_H);
+  logical_w_ = static_cast<int>(std::lround(surface_rect.width() / scale_));
+
+  p.save();
+  p.translate(surface_rect.topLeft());
+  p.scale(scale_, scale_);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setPen(Qt::NoPen);
+  p.setOpacity(1.0);
+
+  drawHeader(p);
+  if (data_.started) {
+    // drawSpeed first: drawSpeedLimit and drawBottomIcons place off its panel.
+    drawSpeed(p);
+    drawSpeedLimit(p);
+    drawBottomIcons(p);
+  }
+
+  p.restore();
+}
+
+void EquinoxHud::drawHeader(QPainter &p) {
+  QLinearGradient bg(0, header_h - (header_h / 2.5), 0, header_h);
+  bg.setColorAt(0, QColor::fromRgbF(0, 0, 0, 0.45));
+  bg.setColorAt(1, QColor::fromRgbF(0, 0, 0, 0));
+  p.fillRect(0, 0, width(), header_h, bg);
+
+  // Wall-clock time, fixed at KST, so a screenshot matches its log frame.
+  static QString cached_ts;
+  static qint64 cached_sec = -1;
+  const qint64 sec = QDateTime::currentSecsSinceEpoch();
+  if (sec != cached_sec) {
+    cached_sec = sec;
+    cached_ts = QDateTime::currentDateTimeUtc().toOffsetFromUtc(9 * 3600).toString("yyyy-MM-dd HH:mm:ss");
+  }
+  configFont(p, "Open Sans", 40, "Bold");
+  p.setPen(QColor(255, 255, 255, 220));
+  p.drawText(bdr_s, 55, cached_ts);
+
+  // LatA / Fri / SR right of the clock on its baseline. The per-core CPU part
+  // is gone (D3). Reformatted only when a value changes.
+  static int info_x = -1;
+  if (info_x < 0) {
+    info_x = bdr_s + QFontMetrics(p.font()).horizontalAdvance("8888-88-88 88:88:88") + 30;
+  }
+  constexpr int INFO_FONT_MAX = 40;
+  constexpr int INFO_FONT_MIN = 24;
+  constexpr int INFO_MARGIN = 20;
+  static QString info_text;
+  static int info_font_size = INFO_FONT_MAX;
+  static float last_values[3] = {};
+  static int last_width = -1;
+  const float values[3] = {data_.lat_accel_factor, data_.friction, data_.steer_ratio};
+  if (info_text.isEmpty() || last_width != width() ||
+      !std::equal(std::begin(values), std::end(values), std::begin(last_values))) {
+    std::copy(std::begin(values), std::end(values), std::begin(last_values));
+    last_width = width();
+    info_text = QString::asprintf("(LatA:%.3f,Fri:%.3f) SR(%.2f)", values[0], values[1], values[2]);
+    const int avail = width() - INFO_MARGIN - info_x;
+    info_font_size = INFO_FONT_MAX;
+    while (info_font_size > INFO_FONT_MIN) {
+      configFont(p, "Open Sans", info_font_size, "Regular");
+      if (QFontMetrics(p.font()).horizontalAdvance(info_text) <= avail) break;
+      info_font_size--;
+    }
+  }
+  configFont(p, "Open Sans", info_font_size, "Regular");
+  p.setPen(QColor(0, 255, 0, 255));
+  p.drawText(info_x, 55, info_text);
+}
+
+void EquinoxHud::drawSpeed(QPainter &p) {
+  p.save();
+
+  const float cur_speed = data_.v_ego_kph;
+  const float accel = data_.a_ego;
+
+  QColor speedColor(255, 255, 255, 230);
+  if (accel > 0) {
+    int a = (int)(255.f - (180.f * (accel / 2.f)));
+    a = std::clamp(a, 80, 255);
+    speedColor = QColor(a, a, 255, 230);
+  } else {
+    int a = (int)(255.f - (255.f * (-accel / 3.f)));
+    a = std::clamp(a, 60, 255);
+    speedColor = QColor(255, a, a, 230);
+  }
+
+  // The panel's height comes from the old big-speed text box (templates at
+  // fixed positions), measured once.
+  const int x = (width() - 1) / 2 - 150;
+  const int y_speed = 460 + 400;
+  const int y_unit = 540 + 400;
+  static int bg_for_x = INT_MIN;
+  static QRectF bgBase;
+  if (x != bg_for_x) {
+    bg_for_x = x;
+    configFont(p, "Open Sans", 176, "Bold");
+    QFontMetricsF fmSpeed(p.font());
+    QRectF rSpeedT = fmSpeed.boundingRect("888");
+    QRectF speedRectT(x - rSpeedT.width() / 2.0, y_speed - fmSpeed.ascent(), rSpeedT.width(), fmSpeed.height());
+
+    configFont(p, "Open Sans", 66, "Regular");
+    QFontMetricsF fmUnit(p.font());
+    QRectF rUnitT = fmUnit.boundingRect("km/h");
+    QRectF unitRectT(x - rUnitT.width() / 2.0, y_unit - fmUnit.ascent(), rUnitT.width(), fmUnit.height());
+
+    bgBase = speedRectT.united(unitRectT).adjusted(-28, -18, 28, 18);
+  }
+  const qreal bgW = bgBase.width() * 1.2;
+  const qreal bgH = bgBase.height();
+  const QPointF bgC = bgBase.center();
+  const QRectF bgFixed(bgC.x() - bgW / 2.0, bgC.y() - bgH / 2.0, bgW, bgH);
+
+  const QColor panelBgColor(77, 77, 77, 144);
+
+  // Top: the cruise set speed. Middle: the current speed. Bottom: the target
+  // FrogPilot is actually driving to (vCruise: SLC / CSC applied), 0.8.14's
+  // applyMaxSpeed.
+  const bool is_cruise_set = data_.cruise_set;
+  auto to_display_speed = [](float kph) -> int {
+    if (kph <= 0.f) return 0;
+    return (int)(kph + 0.5f);
+  };
+
+  const qreal panel_bg_w = SPEED_PANEL_W;
+  const qreal panel_content_w = panel_bg_w / 1.2;
+  const qreal group_drop = BOTTOM_ROW_DROP;
+
+  const qreal NDA_BADGE_H = std::lround(54 * SPEED_GROUP_K), NDA_PANEL_CLEAR = std::lround(10 * SPEED_GROUP_K);
+  const qreal panel_bottom = bgFixed.bottom() + group_drop;
+  qreal panel_top = bgFixed.top() + group_drop;
+  if (nda_badge_top_ > 0) {
+    panel_top = std::max(panel_top, nda_badge_top_ + NDA_BADGE_H + NDA_PANEL_CLEAR);
+  }
+  const qreal panel_bg_h = panel_bottom - panel_top;
+
+  const QRectF panelBg(SPEED_GROUP_X, panel_top, panel_bg_w, panel_bg_h);
+  const QRectF panelContent(panelBg.center().x() - panel_content_w / 2.0, panelBg.top(), panel_content_w, panel_bg_h);
+
+  speed_panel_top_ = (int)panelBg.top();
+  speed_panel_right_ = SPEED_BOARD_X + SPEED_BOARD_DRAWN_W;
+  speed_panel_bottom_ = (int)std::lround(panelBg.top() + panelBg.height());
+
+  p.setPen(Qt::NoPen);
+  p.setBrush(panelBgColor);
+  p.drawRoundedRect(panelBg, 22 * SPEED_GROUP_K, 22 * SPEED_GROUP_K);
+
+  const int panel_cx = (int)panelContent.center().x();
+  const int panel_cy = (int)panelContent.center().y();
+  const int lineGap = (int)(panelContent.height() * 0.33);
+
+  const int unifiedFont = (int)std::lround(70 * SPEED_GROUP_K);
+  const int unifiedSpdFont = (int)std::lround(100 * SPEED_GROUP_K);
+
+  // drawTextWithColor takes a baseline: centre each number by the height of "8".
+  static auto *eight_h = new QHash<QString, int>;
+  auto baselineAt = [&](int center_y) {
+    const QString key = p.font().key();
+    auto it = eight_h->find(key);
+    if (it == eight_h->end()) it = eight_h->insert(key, QFontMetrics(p.font()).boundingRect("8").height());
+    return center_y + it.value() / 2;
+  };
+
+  const QColor cruiseGreen(120, 255, 120, 200);
+  const QColor naWhite(255, 255, 255, 180);
+  const QColor applyOrange(255, 127, 0, 200);
+
+  configFont(p, "Inter", unifiedFont, "Bold");
+  const int y_cruise = baselineAt(panel_cy - lineGap);
+  if (is_cruise_set) {
+    drawTextWithColor(p, panel_cx, y_cruise, QString::number(to_display_speed(data_.cruise_kph)), cruiseGreen);
+  } else {
+    drawTextWithColor(p, panel_cx, y_cruise, "N/A", naWhite);
+  }
+
+  configFont(p, "Inter", unifiedSpdFont, "Bold");
+  const int cur_speed_lift = lineGap / 20;
+  drawTextWithColor(p, panel_cx, baselineAt(panel_cy - cur_speed_lift), QString::number((int)(cur_speed + 0.5f)), speedColor);
+
+  const QString strApply = (is_cruise_set && data_.apply_kph > 0.f) ? QString::number(to_display_speed(data_.apply_kph)) : QString("MAX");
+  configFont(p, "Inter", unifiedFont, "Bold");
+  drawTextWithColor(p, panel_cx, baselineAt(panel_cy + lineGap), strApply, applyOrange);
+
+  // Thin dividers midway between the glyphs' ink.
+  {
+    const int base_cruise = y_cruise;
+    const int base_apply = baselineAt(panel_cy + lineGap);
+    const qreal cap_small = QFontMetrics(p.font()).tightBoundingRect("8").height();
+    configFont(p, "Inter", unifiedSpdFont, "Bold");
+    const int base_cur = baselineAt(panel_cy - cur_speed_lift);
+    const qreal cap_big = QFontMetrics(p.font()).tightBoundingRect("8").height();
+    const qreal y_top = (base_cruise + (base_cur - cap_big)) / 2.0;
+    const qreal y_bot = (base_cur + (base_apply - cap_small)) / 2.0;
+    const qreal half_w = panelBg.width() * 0.35;
+    p.setPen(QPen(QColor(255, 255, 255, 110), 2, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(QPointF(panel_cx - half_w, y_top), QPointF(panel_cx + half_w, y_top));
+    p.drawLine(QPointF(panel_cx - half_w, y_bot), QPointF(panel_cx + half_w, y_bot));
+  }
+
+  p.restore();
+}
+
+// One board right of the speed panel: speed bump / parking sign, else camera
+// or section limit, else the road limit; the NDA / HDA badge above the panel
+// while TmapNDA is linked. With no TmapNDA road limit the board shows
+// FrogPilot's speed limit (frogpilotPlan.slcSpeedLimit) instead.
+void EquinoxHud::drawSpeedLimit(QPainter &p) {
+  p.save();
+
+  const int activeNDA = data_.nda_active;
+  const int roadLimit_Speed = data_.road_limit > 0 ? data_.road_limit : data_.slc_limit_kph;
+  const int camType = data_.cam_type;
+  const int camLimitSpeed = data_.cam_limit;
+  const int camLimitSpeedLeftDist = data_.cam_dist;
+  const int sectionLimitSpeed = data_.sec_limit;
+  const int sectionLeftDist = data_.sec_dist;
+
+  int limit_speed = 0;
+  int left_dist = 0;
+  const bool cam_is_bump = camType == SPEED_BUMP_CAM_TYPE;
+  if (!cam_is_bump && camLimitSpeed > 0 && camLimitSpeedLeftDist > 0) {
+    limit_speed = camLimitSpeed;
+    left_dist = camLimitSpeedLeftDist;
+  } else if (sectionLimitSpeed > 0 && sectionLeftDist > 0) {
+    limit_speed = sectionLimitSpeed;
+    left_dist = sectionLeftDist;
+  }
+
+  const bool show_bump = data_.bump_dist > 0;
+  const bool show_parking = !show_bump && activeNDA > 0 && camType == PARKING_CAM_TYPE && camLimitSpeedLeftDist > 0;
+  const bool show_sign = show_bump || show_parking;
+  const int sign_dist = show_bump ? data_.bump_dist : camLimitSpeedLeftDist;
+  const bool show_cam_or_section = !show_sign && (limit_speed > 0 && left_dist > 0);
+  const bool show_road = (roadLimit_Speed > 0 && roadLimit_Speed < 200);
+
+  const qreal k = SPEED_GROUP_K;
+  auto S = [&](int v) -> int { return (int)std::lround(v * k); };
+  auto toGroupBottom = [&](int gy) -> int {
+    return speed_panel_bottom_ > 0 ? (int)std::lround(speed_panel_bottom_ - (speed_panel_bottom_ - gy) * k) : gy;
+  };
+
+  const int x_start = SPEED_BOARD_X;
+  const int base_y_start = 70;
+  const int corner_radius = S(32);
+  const QColor bgColor(0, 0, 0, 166);
+
+  const int desired_shift = (int)std::lround(height() * 0.20f) + 400 + BOTTOM_ROW_DROP;
+
+  // Where the NDA / HDA badge's full-size box sits: the tiles anchor to it.
+  int road_y_start = 0;
+  {
+    const int road_max_shift = std::max(0, height() - (base_y_start + 275) - 20);
+    const int road_y_start_1 = base_y_start + std::clamp(desired_shift, 0, road_max_shift);
+    tile_anchor_top_ = std::max(0, road_y_start_1 - 54 - 10);
+    road_y_start = toGroupBottom(road_y_start_1);
+    nda_badge_top_ = std::max(0, road_y_start - S(54) - S(10));
+    speed_board_top_ = road_y_start;
+  }
+
+  constexpr int NDA_PANEL_GAP = 16;
+  auto ndaDrawTop = [&](int badge_h) {
+    const int panel_top = speed_panel_top_ > 0 ? speed_panel_top_ : nda_badge_top_ + S(54) + S(10);
+    return std::max(0, panel_top - NDA_PANEL_GAP - badge_h);
+  };
+
+  if (!show_sign && !show_cam_or_section && !show_road) {
+    if (activeNDA > 0) {
+      const int w = S(120);
+      const int h = S(54);
+      p.setOpacity(1.f);
+      p.drawPixmap(NDA_BADGE_X + (S(SPEED_BOARD_W) - w) / 2, ndaDrawTop(h), w, h, (activeNDA == 1) ? ic_nda : ic_hda);
+    }
+    p.restore();
+    return;
+  }
+
+  int needed_h = 0;
+  if (show_sign) {
+    needed_h = S(210) + S(110);
+  } else if (show_cam_or_section) {
+    needed_h = S(SPEED_BOARD_W) + S(110);
+  } else {
+    needed_h = S(275);
+  }
+
+  const int max_shift = std::max(0, height() - (base_y_start + needed_h) - S(20));
+  const int y_shift = std::clamp(desired_shift, 0, max_shift);
+  int y_start = base_y_start + y_shift;
+  if (!show_sign && !show_cam_or_section) y_start = road_y_start;
+
+  // A sign or camera board's distance pill ends on the speed panel's bottom edge.
+  if ((show_sign || show_cam_or_section) && speed_panel_bottom_ > 0) {
+    const int board_h = S(SPEED_BOARD_W);
+    const int pill_end = board_h + S(15) + S(55) + S(10) + S(10);
+    y_start = std::clamp(speed_panel_bottom_ - pill_end, base_y_start, std::max(base_y_start, height() - pill_end));
+  }
+  speed_board_top_ = y_start;
+
+  if (activeNDA > 0) {
+    const int w = S(120);
+    const int h = S(54);
+    const int x_icon = NDA_BADGE_X + (S(SPEED_BOARD_W) - w) / 2;
+    p.setOpacity(1.f);
+    p.drawPixmap(x_icon, ndaDrawTop(h), w, h, (activeNDA == 1) ? ic_nda : ic_hda);
+  }
+
+  p.setOpacity(1.f);
+
+  auto draw_dist_pill = [&](int pill_board_w, int pill_board_h, int dist) {
+    const QString s_dist = dist < 1000 ? QString("%1m").arg(dist) : QString::number(dist / 1000.f, 'f', 1) + "km";
+    configFont(p, "Inter", S(55), "Bold");
+    const int w_txt = QFontMetrics(p.font()).horizontalAdvance(s_dist);
+    const int pad = S(10);
+    const int center_x = x_start + pill_board_w / 2;
+    QRect rc(center_x - w_txt / 2, y_start + pill_board_h + S(15), w_txt, S(55) + S(10));
+    rc.adjust(-pad * 2, -pad, pad * 2, pad);
+
+    p.setPen(Qt::NoPen);
+    p.setBrush(bgColor);
+    p.drawRoundedRect(rc, S(20), S(20));
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QColor(255, 255, 255, 230));
+    p.drawText(rc, Qt::AlignCenter | Qt::AlignVCenter, s_dist);
+  };
+
+  if (show_sign) {
+    const int board_width = S(210);
+    const int board_height = board_width;
+    p.setPen(Qt::NoPen);
+    p.setBrush(bgColor);
+    p.drawRoundedRect(QRectF(x_start, y_start, board_width, board_height), corner_radius, corner_radius);
+
+    const int pad = S(14);
+    const QRectF sign_rect(x_start + pad, y_start + pad, board_width - 2 * pad, board_height - 2 * pad);
+    if (show_bump) drawSpeedBumpSign(p, sign_rect);
+    else drawParkingSign(p, sign_rect);
+
+    draw_dist_pill(board_width, board_height, sign_dist);
+  } else if (show_cam_or_section) {
+    const int board_width = S(SPEED_BOARD_W);
+    const int board_height = board_width;
+    p.setPen(Qt::NoPen);
+    p.setBrush(bgColor);
+    p.drawRoundedRect(QRectF(x_start, y_start, board_width, board_height), corner_radius, corner_radius);
+
+    QRect board_rect(x_start, y_start, board_width, board_width);
+    int padding = S(14);
+    board_rect.adjust(padding, padding, -padding, -padding);
+    p.setBrush(QBrush(Qt::white));
+    p.drawEllipse(board_rect);
+
+    padding = S(18);
+    board_rect.adjust(padding, padding, -padding, -padding);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(Qt::red, S(25)));
+    p.drawEllipse(board_rect);
+
+    p.setPen(QPen(Qt::black, padding));
+    const QString str = QString::number(limit_speed);
+    configFont(p, "Inter", S(limit_speed < 100 ? 70 : 58), "Bold");
+    QRect text_rect = getRect(p, Qt::AlignCenter, str);
+    text_rect.moveCenter({board_rect.center().x(), 0});
+    text_rect.moveTop(board_rect.top() + (board_rect.height() - text_rect.height()) / 2);
+    p.drawText(text_rect, Qt::AlignCenter, str);
+
+    draw_dist_pill(board_width, board_height, left_dist);
+  } else if (show_road) {
+    const int board_width = S(210);
+    const int board_height = S(275);
+    p.setPen(Qt::NoPen);
+    p.setBrush(bgColor);
+    p.drawRoundedRect(QRectF(x_start, y_start, board_width, board_height), corner_radius, corner_radius);
+
+    QRectF board_rect(x_start, y_start, board_width, board_height);
+    int padding = S(14);
+    board_rect.adjust(padding, padding, -padding, -padding);
+    p.setBrush(QBrush(Qt::white));
+    p.drawRoundedRect(board_rect, corner_radius - padding / 2, corner_radius - padding / 2);
+
+    padding = S(10);
+    board_rect.adjust(padding, padding, -padding, -padding);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(Qt::black, padding));
+    p.drawRoundedRect(board_rect, corner_radius - S(12), corner_radius - S(12));
+
+    {
+      const QString str = "SPEED\nLIMIT";
+      configFont(p, "Inter", S(35), "Bold");
+      QRect text_rect = getRect(p, Qt::AlignCenter, str);
+      QRect b_rect(board_rect.x(), board_rect.y(), board_rect.width(), board_rect.height() / 2);
+      text_rect.moveCenter({b_rect.center().x(), 0});
+      text_rect.moveTop(b_rect.top() + S(20));
+      p.setPen(QColor(0, 0, 0, 255));
+      p.drawText(text_rect, Qt::AlignCenter, str);
+    }
+    {
+      const QString str = QString::number(roadLimit_Speed);
+      configFont(p, "Inter", S(75), "Bold");
+      QRect text_rect = getRect(p, Qt::AlignCenter, str);
+      QRect b_rect(board_rect.x(), board_rect.y() + board_rect.height() / 2, board_rect.width(), board_rect.height() / 2);
+      text_rect.moveCenter({b_rect.center().x(), 0});
+      text_rect.moveTop(b_rect.top() + S(3));
+      p.setPen(QColor(0, 0, 0, 255));
+      p.drawText(text_rect, Qt::AlignCenter, str);
+    }
+  }
+
+  p.setOpacity(1.f);
+  p.restore();
+}
+
+// 가속 / 감속 / 브레이크 / BOOST as Material Design arrows and the ISO 2575
+// brake tell-tale, fitted to a box s wide centred on c.
+static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColor &color) {
+  static const QPointF ARROW_UP[] = {{4, 12}, {5.41, 13.41}, {11, 7.83}, {11, 20}, {13, 20},
+                                     {13, 7.83}, {18.58, 13.42}, {20, 12}, {12, 4}};
+  static const QPointF ARROW_DOWN[] = {{4, 12}, {5.41, 10.59}, {11, 16.17}, {11, 4}, {13, 4},
+                                       {13, 16.17}, {18.58, 10.58}, {20, 12}, {12, 20}};
+  static const QPointF DOUBLE_UP_LOW[] = {{6, 17.59}, {7.41, 19}, {12, 14.42}, {16.59, 19},
+                                          {18, 17.59}, {12, 11.59}};
+  static const QPointF DOUBLE_UP_HIGH[] = {{6, 11}, {7.41, 12.41}, {12, 7.83}, {16.59, 12.41},
+                                           {18, 11}, {12, 5}};
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setOpacity(1.0);
+  const float cx = c.x(), cy = c.y();
+
+  auto material = [&](const QPointF *pts, int n) {
+    QPolygonF poly;
+    for (int i = 0; i < n; i++) {
+      poly << QPointF(cx + (pts[i].x() - 12) * s / 24, cy + (pts[i].y() - 12) * s / 24);
+    }
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawPolygon(poly);
+  };
+
+  switch (kind) {
+    case 0: material(ARROW_UP, 9); break;
+    case 1: material(ARROW_DOWN, 9); break;
+    case 3:
+      material(DOUBLE_UP_LOW, 6);
+      material(DOUBLE_UP_HIGH, 6);
+      break;
+    case 2:
+    default: {
+      const float h = s * 0.8f, r = h * 0.33f, pen = h * 0.10f;
+      p.setPen(QPen(color, pen, Qt::SolidLine, Qt::RoundCap));
+      p.setBrush(Qt::NoBrush);
+      p.drawEllipse(QPointF(cx, cy), r, r);
+      const float ra = h * 0.50f;
+      const QRectF outer(cx - ra, cy - ra, 2 * ra, 2 * ra);
+      p.drawArc(outer, 135 * 16, 90 * 16);
+      p.drawArc(outer, -45 * 16, 90 * 16);
+      p.setPen(Qt::NoPen);
+      p.setBrush(color);
+      const float bw = h * 0.10f;
+      p.drawRoundedRect(QRectF(cx - bw / 2, cy - r * 0.62f, bw, r * 0.80f), bw / 2, bw / 2);
+      p.drawEllipse(QPointF(cx, cy + r * 0.50f), bw * 0.62f, bw * 0.62f);
+      break;
+    }
+  }
+  p.restore();
+}
+
+void EquinoxHud::drawBottomIcons(QPainter &p) {
+  // Rows of the old icon grid, which the wheel still keys off.
+  const int y1 = (height() - 1) - footer_h / 2 - 10 + BOTTOM_ROW_DROP;
+  const int y2 = y1 - radius - 25;
+  const int wheel_row_cy = y2 + (y1 - y2) * 2 / 5;
+
+  const int wheel_base_d = radius * 6 / 5;
+  const int wheel_d = wheel_base_d * 11 / 10;
+  configFont(p, "Open Sans", 43, "Bold");   // the angle badge's font, below
+  const QFontMetrics angle_fm(p.font());
+  const int angle_ref_w = angle_fm.horizontalAdvance("-888°");
+  const int badge_min_w = angle_ref_w + 38;
+  const int wheel_unit_w = std::max(wheel_d, badge_min_w);
+  const int wheel_cx = speed_panel_right_ + WHEEL_GAP + wheel_unit_w / 2;
+
+  // 페달 신호: the comma pedal command (0..0.85).
+  constexpr float comma_pedal_max = 0.85f;
+  const float comma_pedal = std::clamp(data_.pedal_out, 0.0f, comma_pedal_max);
+  const float comma_pedal_ratio = comma_pedal / comma_pedal_max;
+
+  // 조향 신호: the torque sent to the EPS, 0..300.
+  constexpr int STEER_MAX_COUNTS = 300;
+  const float steer_ratio = data_.steer_out;
+  const int steer_torque = static_cast<int>(std::lround(steer_ratio * STEER_MAX_COUNTS));
+
+  QColor pedalStatusColor;
+  switch (pedal_state_) {
+    case PedalIcon::Accel: pedalStatusColor = QColor(120, 255, 120, 255); break;
+    case PedalIcon::Brake: pedalStatusColor = QColor(255, 185, 15, 255); break;
+    case PedalIcon::Boost: pedalStatusColor = QColor(225, 255, 239, 255); break;
+    case PedalIcon::Decel:
+    default:
+      pedalStatusColor = data_.engaged ? QColor(254, 32, 32, 255) : QColor(200, 200, 200, 200);
+      break;
+  }
+
+  // LKAS: carControl.latActive, the flag the GM controller steers on.
+  const QString lkas_str = data_.lat_active ? "ON" : "OFF";
+  const QColor lkas_color = data_.lat_active ? QColor(120, 255, 120, 200) : QColor(255, 175, 0, 220);
+
+  // 페달 강도: EquinoxPedalLevel; under AUTO the tile reads 페달 AUTO and shows
+  // the level the learner picked.
+  static const char *const LEVEL_NAMES[] = {"LOW", "MID", "HIGH"};
+  const bool pedal_auto = data_.pedal_level_setting == 3;
+  const int pedal_level = std::clamp(pedal_auto ? data_.pedal_level_live : data_.pedal_level_setting, 0, 2);
+  const QString pedal_profile = LEVEL_NAMES[pedal_level];
+  QColor aiProfileColor;
+  if (pedal_level == 2) {
+    aiProfileColor = QColor(254, 32, 32, 220);
+  } else if (pedal_level == 1) {
+    aiProfileColor = QColor(255, 185, 15, 220);
+  } else {
+    aiProfileColor = QColor(255, 255, 255, 200);
+  }
+
+  // TR: FrogPilot's following time, the label the driving personality
+  // (Aggressive / Standard / Relaxed = SHT / MID / LONG, TASK-046).
+  static const char *const GAP_NAMES[] = {"SHT", "MID", "LONG"};
+  const QString tr_label = QString("TR(%1)").arg(QString(GAP_NAMES[std::clamp(data_.personality, 0, 2)]));
+  const QString tr_str = QString::number(data_.t_follow, 'f', 2);
+
+  // WHEEL: the live steering angle as a rotating wheel; green hands-off,
+  // black hands-on, orange at the 300 torque cap.
+  int angle_badge_bottom = 0;
+  {
+    const float steer_angle_deg = data_.steering_angle;
+    const int wheel_cy = wheel_row_cy + (y1 - y2) * 3 / 20;
+
+    p.setPen(Qt::NoPen);
+    p.setBrush(steer_torque >= STEER_MAX_COUNTS ? QColor(255, 140, 0, 230)
+               : data_.steering_pressed ? QColor(0, 0, 0, 220) : QColor(23, 134, 68, 220));
+    p.drawEllipse(wheel_cx - wheel_d / 2, wheel_cy - wheel_d / 2, wheel_d, wheel_d);
+
+    p.save();
+    p.translate(wheel_cx, wheel_cy);
+    p.rotate(-steer_angle_deg);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    p.drawPixmap(-ic_wheel.width() / 2, -ic_wheel.height() / 2, ic_wheel);
+    p.restore();
+
+    // Angle badge centred under the wheel, sized from "-888°" so it never moves.
+    const QString angle_text = QString("%1°").arg(static_cast<int>(std::lround(steer_angle_deg)));
+    configFont(p, "Open Sans", 43, "Bold");
+    const int angle_w = badge_min_w;
+    const int angle_h = angle_fm.height() + 24;
+    int angle_left = wheel_cx - angle_w / 2;
+    angle_left = std::max(angle_left, speed_panel_right_ + 10);
+    angle_left = std::clamp(angle_left, 12, std::max(12, width() - angle_w - 12));
+    const QRect angle_rect(angle_left, wheel_cy + wheel_base_d / 2 + 10, angle_w, angle_h);
+    angle_badge_bottom = angle_rect.top() + angle_rect.height();
+
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 160));
+    p.drawRoundedRect(angle_rect, 10, 10);
+    p.setPen(QColor(0, 255, 0, 255));
+    p.drawText(angle_rect, Qt::AlignCenter, angle_text);
+    p.setPen(Qt::NoPen);
+
+    // NDA badge over the speed-limit board: the event ahead and its distance
+    // in yellow, or the road class in green.
+    if (data_.nda_fresh && data_.nda_active > 0) {
+      auto dist_text = [](int m) {
+        return m < 1000 ? QString("%1m").arg(m) : QString::number(m / 1000.0, 'f', 1) + "km";
+      };
+
+      QString nda_text;
+      bool event = true;
+      if (data_.bump_dist > 0) {
+        nda_text = ndaSafetyLabel(SPEED_BUMP_CAM_TYPE) + " " + dist_text(data_.bump_dist);
+      } else if (data_.cam_dist > 0 && data_.cam_type != SPEED_BUMP_CAM_TYPE && (data_.cam_type != 0 || data_.cam_limit > 0)) {
+        nda_text = ndaSafetyLabel(data_.cam_type == 0 ? 1 : data_.cam_type) + " " + dist_text(data_.cam_dist);
+      } else if (data_.sec_limit > 0 && data_.sec_dist > 0) {
+        nda_text = "구간단속 " + dist_text(data_.sec_dist);
+      } else {
+        nda_text = data_.is_highway ? "고속도로" : "일반도로";
+        event = false;
+      }
+
+      const int nda_w = std::max(badge_min_w, angle_fm.horizontalAdvance(nda_text) + 38);
+      const int board_cx = SPEED_BOARD_X + SPEED_BOARD_DRAWN_W / 2;
+      const int nda_badge_right = NDA_BADGE_X + (SPEED_BOARD_DRAWN_W + (int)std::lround(120 * SPEED_GROUP_K)) / 2;
+      int nda_left = std::max(board_cx - nda_w / 2, nda_badge_right + 10);
+      nda_left = std::clamp(nda_left, 12, std::max(12, width() - nda_w - 12));
+      const int board_top = speed_board_top_ > 0 ? speed_board_top_ : wheel_cy - wheel_d / 2;
+      const QRect nda_rect(nda_left, board_top - 10 - angle_h, nda_w, angle_h);
+
+      p.setBrush(QColor(0, 0, 0, 160));
+      p.drawRoundedRect(nda_rect, 10, 10);
+      p.setPen(event ? QColor(255, 200, 0, 255) : QColor(0, 255, 0, 255));
+      p.drawText(nda_rect, Qt::AlignCenter, nda_text);
+      p.setPen(Qt::NoPen);
+    }
+  }
+
+  // FrogPilot's CEM box goes right of the wheel unit, its bottom by the angle
+  // badge's; the CSC box sits above it (paintFrogPilotWidgets). Widget pixels.
+  if (frogpilot_nvg != nullptr) {
+    const int cem_left = static_cast<int>(std::lround((wheel_cx + wheel_unit_w / 2 + WHEEL_GAP) * scale_));
+    const int cem_bottom = static_cast<int>(std::lround(angle_badge_bottom * scale_)) - CEM_BADGE_LIFT;
+    frogpilot_nvg->equinoxCemPosition = QPoint(cem_left, cem_bottom - widget_size);
+  }
+
+  // The eight status tiles: one panel of 139 x 136 cells, a blue title band
+  // across each row, values as large as their cell allows.
+  constexpr int CELL_W = 139;
+  constexpr int CELL_H = 136;
+  constexpr int HEAD_H = 48;
+  constexpr int PANEL_R = 12;
+  const QColor TITLE_BAND(25, 75, 165, 250);
+  const QColor TITLE_COLOR(255, 255, 255);
+  const QString TITLE_FONT = "Noto Sans KR";
+
+  auto fitPt = [&](const QString &text, int ceiling, int max_w) {
+    static auto *fit_cache = new QHash<QString, int>;
+    const QString fit_key = text + QChar(0x1f) + QString::number(ceiling) + QChar(0x1f) + QString::number(max_w);
+    const auto fit_it = fit_cache->constFind(fit_key);
+    if (fit_it != fit_cache->constEnd()) return *fit_it;
+    int fit_pt = ceiling;
+    for (; fit_pt > 12; fit_pt--) {
+      configFont(p, "Open Sans", fit_pt, "Bold");
+      if (QFontMetrics(p.font()).horizontalAdvance(text) <= max_w) break;
+    }
+    fit_cache->insert(fit_key, fit_pt);
+    return fit_pt;
+  };
+  constexpr int VALUE_PAD = 8;
+  constexpr int BAR_ROOM = 19;
+  struct ValueFit { int pt; int ink_h; };
+  auto valueFit = [&](const QString &widest, int max_ink_h) -> ValueFit {
+    static auto *value_cache = new QHash<QString, ValueFit>;
+    const QString value_key = widest + QChar(0x1f) + QString::number(max_ink_h);
+    const auto value_it = value_cache->constFind(value_key);
+    if (value_it != value_cache->constEnd()) return *value_it;
+    int value_pt = fitPt(widest, 140, CELL_W - 2 * VALUE_PAD);
+    int value_ink_h = 0;
+    for (; value_pt > 12; value_pt--) {
+      configFont(p, "Open Sans", value_pt, "Bold");
+      value_ink_h = QFontMetrics(p.font()).tightBoundingRect("8").height();
+      if (value_ink_h <= max_ink_h) break;
+    }
+    const ValueFit vf{value_pt, value_ink_h};
+    value_cache->insert(value_key, vf);
+    return vf;
+  };
+
+  // Titles filled from cached glyph paths (no stroke, which blotted the Hangul).
+  auto cellTitle = [&](const QRect &cell_rect, const QString &label) {
+    static auto *title_fit = new QHash<QString, int>;
+    if (!title_fit->contains(label)) {
+      int title_pt = 33;
+      for (; title_pt > 12; title_pt--) {
+        configFont(p, TITLE_FONT, title_pt, "Bold");
+        if (QFontMetrics(p.font()).horizontalAdvance(label) <= CELL_W - 6) break;
+      }
+      title_fit->insert(label, title_pt);
+    }
+    const int pt = title_fit->value(label);
+    configFont(p, TITLE_FONT, pt, "Bold");
+    static auto *title_ink = new QHash<int, QRect>;
+    if (!title_ink->contains(pt)) {
+      title_ink->insert(pt, QFontMetrics(p.font()).tightBoundingRect("페AM"));
+    }
+    const QRect ink = title_ink->value(pt);
+    struct TitlePath { QPainterPath path; int advance; };
+    static auto *title_paths = new QHash<QString, TitlePath>;
+    const QString path_key = label + QChar(0x1f) + QString::number(pt);
+    auto path_it = title_paths->constFind(path_key);
+    if (path_it == title_paths->constEnd()) {
+      QPainterPath path;
+      path.addText(0, 0, p.font(), label);
+      path_it = title_paths->insert(path_key, TitlePath{path, QFontMetrics(p.font()).horizontalAdvance(label)});
+    }
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(cell_rect.center().x() - path_it->advance / 2.0, cell_rect.top() + HEAD_H / 2 - (ink.top() + ink.height() / 2));
+    p.setPen(Qt::NoPen);
+    p.setBrush(TITLE_COLOR);
+    p.drawPath(path_it->path);
+    p.restore();
+  };
+  auto cellValue = [&](const QRect &cell_rect, const QString &value, const QColor &color, const QString &widest, bool bar = false) {
+    const int top = cell_rect.top() + HEAD_H + VALUE_PAD;
+    const int bottom = cell_rect.top() + cell_rect.height() - VALUE_PAD - (bar ? BAR_ROOM : 0);
+    const ValueFit vf = valueFit(widest, bottom - top);
+    configFont(p, "Open Sans", vf.pt, "Bold");
+    drawTextWithColor(p, cell_rect.center().x(), (top + bottom) / 2 + vf.ink_h / 2, value, color);
+  };
+  auto cellBar = [&](const QRect &cell_rect, float ratio) {
+    const QRectF track(cell_rect.left() + 16, cell_rect.bottom() - 19, cell_rect.width() - 32, 8);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(118, 126, 139, 200));
+    p.drawRoundedRect(track, 4, 4);
+    p.setBrush(QColor(255, 0, 0, 255));
+    p.drawRoundedRect(QRectF(track.left(), track.top(), track.width() * std::clamp(ratio, 0.0f, 1.0f), track.height()), 4, 4);
+  };
+
+  if (tile_anchor_top_ <= 0) return;
+
+  // Panel above the NDA / HDA badge's full-size box, at the left margin.
+  constexpr int EDGE_MARGIN = 30;
+  const int tp_bottom = tile_anchor_top_ - TILE_BADGE_GAP + (2 * 126 * 13 + 50) / 100;
+  const int tp_top = tp_bottom - 2 * CELL_H;
+  const int tp_left = EDGE_MARGIN;
+  auto cell = [&](int col, int row) { return QRect(tp_left + col * CELL_W, tp_top + row * CELL_H, CELL_W, CELL_H); };
+  const QRect panel(tp_left, tp_top, 4 * CELL_W, 2 * CELL_H);
+
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing);
+  QPainterPath panel_path;
+  panel_path.addRoundedRect(QRectF(panel), PANEL_R, PANEL_R);
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0, 0, 0, 200));
+  p.drawPath(panel_path);
+  p.setClipPath(panel_path);
+  for (int band = 0; band < 2; band++) {
+    p.fillRect(QRect(tp_left, tp_top + band * CELL_H, 4 * CELL_W, HEAD_H), TITLE_BAND);
+  }
+  p.setPen(QPen(QColor(255, 255, 255, 45), 2));
+  for (int line_row = 0; line_row < 2; line_row++) {
+    for (int line_col = 1; line_col < 4; line_col++) {
+      const int line_x = tp_left + line_col * CELL_W;
+      p.drawLine(line_x, tp_top + line_row * CELL_H + 6, line_x, tp_top + (line_row + 1) * CELL_H - 6);
+    }
+  }
+  p.setClipping(false);
+  p.restore();
+
+  // Row 1: 페달 신호, 페달 상태, 조향 신호, ACC.
+  const QRect c_pedal_sig = cell(0, 0);
+  cellTitle(c_pedal_sig, "페달 신호");
+  cellValue(c_pedal_sig, QString::number(comma_pedal * 100.0f, 'f', 0), QColor(255, 255, 255, 245), "100", true);
+  cellBar(c_pedal_sig, comma_pedal_ratio);
+
+  const QRect c_state = cell(1, 0);
+  cellTitle(c_state, "페달 상태");
+  {
+    constexpr int ICON_PAD = 8;
+    const float icon_ink_h = (CELL_H - HEAD_H) - 2 * ICON_PAD;
+    float box = icon_ink_h * 24.f / 16.f;
+    if (pedal_state_ == PedalIcon::Boost) box = icon_ink_h * 24.f / 14.f;
+    else if (pedal_state_ == PedalIcon::Brake) box = icon_ink_h / 0.65f;
+    const int kind = pedal_state_ == PedalIcon::Accel ? 0 : pedal_state_ == PedalIcon::Decel ? 1
+                     : pedal_state_ == PedalIcon::Brake ? 2 : 3;
+    drawPedalIcon(p, QPointF(c_state.center().x(), c_state.top() + HEAD_H + (CELL_H - HEAD_H) / 2.0), box, kind, pedalStatusColor);
+  }
+
+  const QRect c_steer = cell(2, 0);
+  if (steer_torque >= STEER_MAX_COUNTS) {
+    p.fillRect(QRect(c_steer.left() + 1, c_steer.top() + HEAD_H, c_steer.width() - 2, c_steer.height() - HEAD_H),
+               QColor(255, 140, 0, 230));
+  }
+  cellTitle(c_steer, "조향 신호");
+  cellValue(c_steer, QString::number(steer_torque), QColor(255, 255, 255, 245), "300", true);
+  cellBar(c_steer, steer_ratio);
+
+  const QRect c_acc = cell(3, 0);
+  cellTitle(c_acc, "ACC");
+  cellValue(c_acc, data_.long_active ? "ON" : "OFF",
+            data_.long_active ? QColor(120, 255, 120, 200) : QColor(254, 32, 32, 200), "OFF");
+
+  // Row 2: TR, 페달 강도, 자동 출발, LKAS. Taps come with U4.
+  const QRect c_tr = cell(0, 1);
+  cellTitle(c_tr, tr_label);
+  cellValue(c_tr, tr_str, QColor(120, 255, 120, 200), "8.88");
+
+  const QRect c_profile = cell(1, 1);
+  cellTitle(c_profile, pedal_auto ? "페달 AUTO" : "페달 강도");
+  cellValue(c_profile, pedal_profile, aiProfileColor, "HIGH");
+
+  const QRect c_launch = cell(2, 1);
+  cellTitle(c_launch, "자동 출발");
+  cellValue(c_launch, data_.launch_boost ? "ON" : "OFF",
+            data_.launch_boost ? QColor(120, 255, 120, 220) : QColor(254, 32, 32, 220), "OFF");
+
+  const QRect c_lkas = cell(3, 1);
+  cellTitle(c_lkas, "LKAS");
+  cellValue(c_lkas, lkas_str, lkas_color, "OFF");
+
+  p.setPen(Qt::NoPen);
+  p.setBrush(Qt::NoBrush);
+}
+
+// The lead as a rectangle outline in its danger colour, with the distance /
+// speed / gap pill in the middle (0.8.14 drawLead). Widget pixels.
+void EquinoxHud::drawLeadBox(QPainter &p, const QPointF &vd, float px_per_m, const QRect &surface_rect, bool primary) const {
+  const float bw = std::clamp(px_per_m * 2.4f, 90.0f, 760.0f);
+  const float bh = std::clamp(px_per_m * 1.9f, 70.0f, 600.0f);
+  const float cx = std::clamp(static_cast<float>(vd.x()), bw / 2, std::max(bw / 2, surface_rect.width() - bw / 2));
+  // vd is the lead's rear on the road: the box's bottom edge.
+  const float bottom = std::fmin(surface_rect.height() - 8.0f, static_cast<float>(vd.y()));
+  const float top = bottom - bh;
+  const float left = cx - bw / 2;
+
+  static const QColor kColors[3] = {QColor(0, 220, 230), QColor(255, 150, 0), QColor(255, 45, 45)};
+  static const int kWidths[3] = {9, 10, 13};
+  const int danger = primary ? std::clamp(lead_danger_, 0, 2) : 0;
+
+  p.save();
+  p.setBrush(Qt::NoBrush);
+  p.setPen(QPen(kColors[danger], kWidths[danger], Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  p.drawRoundedRect(QRectF(left, top, bw, bh), 6, 6);
+
+  if (primary && !lead_info_.isEmpty()) {
+    configFont(p, "Open Sans", 40, "Bold");
+    const QFontMetrics metrics(p.font());
+    const int pill_w = metrics.horizontalAdvance(lead_info_) + 47;
+    const int pill_h = metrics.height() + 17;
+    QRect pill(static_cast<int>(cx - pill_w / 2.0f), static_cast<int>((top + bottom) / 2.0f - pill_h / 2.0f), pill_w, pill_h);
+    pill.moveLeft(std::clamp(pill.left(), 12, std::max(12, surface_rect.width() - pill.width() - 12)));
+
+    p.setPen(QPen(QColor(255, 255, 255, 200), 2));
+    p.setBrush(QColor(0, 125, 60, 235));
+    p.drawRoundedRect(pill, pill_h / 2.0, pill_h / 2.0);
+    p.setPen(QColor(255, 255, 255));
+    p.drawText(pill, Qt::AlignCenter, lead_info_);
+  }
+  p.restore();
+}

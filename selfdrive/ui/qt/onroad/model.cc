@@ -50,13 +50,17 @@ void ModelRenderer::draw(QPainter &painter, const QRect &surface_rect) {
     // FrogPilot variables
     frogpilot_nvg->leadTextRects.clear();
 
-    if (lead_one.getStatus()) {
+    if (lead_one.getStatus() && equinox_hud != nullptr) {
+      drawEquinoxLead(painter, lead_one, lead_vertices[0], surface_rect, true);
+    } else if (lead_one.getStatus()) {
       // FrogPilot variables
       QColor lead_color = lead_one.getModelProb() >= frogpilot_toggles.value(QLatin1String("lead_detection_probability")).toDouble() ? QColor(frogpilot_toggles.value(QLatin1String("lead_marker_color")).toString()) : frogpilot_nvg->whiteColor();
 
       drawLead(painter, lead_one.getDRel(), lead_one.getVRel(), lead_one.getVLead(), lead_vertices[0], surface_rect, lead_color);
     }
-    if (lead_two.getStatus() && (std::abs(lead_one.getDRel() - lead_two.getDRel()) > 3.0)) {
+    if (lead_two.getStatus() && (std::abs(lead_one.getDRel() - lead_two.getDRel()) > 3.0) && equinox_hud != nullptr) {
+      drawEquinoxLead(painter, lead_two, lead_vertices[1], surface_rect, false);
+    } else if (lead_two.getStatus() && (std::abs(lead_one.getDRel() - lead_two.getDRel()) > 3.0)) {
       drawLead(painter, lead_two.getDRel(), lead_two.getVRel(), lead_two.getVLead(), lead_vertices[1], surface_rect, QColor(frogpilot_toggles.value(QLatin1String("lead_marker_color")).toString()));
     }
 
@@ -332,6 +336,19 @@ void ModelRenderer::drawLead(QPainter &painter, float d_rel, float v_rel, float 
   if (frogpilot_toggles.value(QLatin1String("lead_info")).toBool()) {
     frogpilot_nvg->paintLeadMetrics(painter, adjacent, chevron, d_rel, v_lead);
   }
+}
+
+// Equinox custom: the 0.8.14 lead box (EquinoxHud::drawLeadBox), sized from this
+// projection's pixels per metre at the lead's distance.
+void ModelRenderer::drawEquinoxLead(QPainter &painter, const cereal::RadarState::LeadData::Reader &lead, const QPointF &vd,
+                                    const QRect &surface_rect, bool primary) {
+  const float d = std::max(lead.getDRel(), 1.0f);
+  const float y = -lead.getYRel();
+  QPointF left, right;
+  mapToScreen(d, y - 1.0f, path_offset_z, &left);
+  mapToScreen(d, y + 1.0f, path_offset_z, &right);
+  const float px_per_m = std::abs(right.x() - left.x()) / 2.0f;
+  equinox_hud->drawLeadBox(painter, vd, px_per_m, surface_rect, primary);
 }
 
 // Projects a point in car to space to the corresponding point in full frame image space.

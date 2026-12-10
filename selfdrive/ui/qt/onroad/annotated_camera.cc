@@ -147,13 +147,26 @@ void AnnotatedCameraWidget::paintGL() {
   hud.frogpilot_toggles = frogpilot_toggles;
   model.frogpilot_toggles = frogpilot_toggles;
 
+  // Equinox custom: the 0.8.14 HUD (frogpilot/ui/qt/onroad/equinox_hud.cc) in place of the stock one.
+  // Updated before the model draws, which takes its lead box from it.
+  const bool equinox_hud_on = frogpilot_toggles.value(QLatin1String("equinox_hud")).toBool();
+  equinox_hud.frogpilot_nvg = frogpilot_nvg;
+  model.equinox_hud = equinox_hud_on ? &equinox_hud : nullptr;
+  if (equinox_hud_on) {
+    equinox_hud.updateState(*s, *frogpilotUIState(), frogpilot_toggles);
+  }
+
   if (!frogpilot_nvg->driverView) {
     model.draw(painter, rect());
   }
 
   dmon.draw(painter, rect());
   hud.updateState(*s);
-  hud.draw(painter, rect());
+  if (equinox_hud_on) {
+    equinox_hud.draw(painter, rect());
+  } else {
+    hud.draw(painter, rect());
+  }
 
   // FrogPilot variables
   frogpilot_nvg->paintFrogPilotWidgets(painter);

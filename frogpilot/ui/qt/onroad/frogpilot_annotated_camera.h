@@ -25,6 +25,7 @@ public:
   void updateState(const UIState &s, const FrogPilotUIState &fs);
 
   bool driverView = false;
+  bool equinoxHud = false;  // Equinox custom: EquinoxHud draws in place of the widgets it replaces
   bool hideBottomIcons = false;
   bool isCruiseSet = false;
   bool rightHandDM = false;
@@ -47,6 +48,7 @@ public:
   QJsonObject frogpilot_toggles;
 
   QPoint dmIconPosition;
+  QPoint equinoxCemPosition;  // Equinox custom: set by EquinoxHud, right of its wheel
   QPoint experimentalButtonPosition;
 
   QPolygonF track_adjacent_vertices[2];
@@ -68,6 +70,7 @@ private:
   void paintCEMStatus(QPainter &p, const QPoint &position);
   void paintCompass(QPainter &p, const QPoint &position);
   void paintCurveSpeedControl(QPainter &p);
+  void paintEquinoxCurveSpeed(QPainter &p);
   void paintPausedIcon(QPainter &p, const QPoint &position, const QPixmap &icon);
   void paintPedalIcons(QPainter &p);
   void paintPendingSpeedLimit(QPainter &p);
