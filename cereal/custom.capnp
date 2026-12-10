@@ -158,6 +158,9 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     vCruise69 @36;
     yourFrogTriedToKillMe @37;
     youveGotMail @38;
+
+    # Equinox custom: steerTempUnavailableSilent with the 0.8.14 voice (핸들을 잡아주세요)
+    equinoxSteerRequired @39;
   }
 }
 
@@ -324,6 +327,20 @@ struct FrogPilotSelfdriveState @0xf416ec09499d9d19 {
     startup @20;
     thisIsFine @21;
     uwu @22;
+
+    # Equinox custom: the 0.8.14 Korean voices (docs/equinox/hud_port_design.md §8.3), played
+    # once each from selfdrive/assets/sounds/equinox_*.wav (48 kHz copies of the 0.8.14 files).
+    equinoxSteerRequired @23;  # 핸들을 잡아주세요
+    equinoxAtcTurnLeft @24;  # 좌회전 깜빡이 변경
+    equinoxAtcTurnRight @25;  # 우회전 깜빡이 변경
+    equinoxAtcSlowLeft @26;  # 좌회전 감속
+    equinoxAtcSlowRight @27;  # 우회전 감속
+    equinoxAtcSlowRotary @28;  # 회전교차로 감속
+    equinoxAtcSlowFork @29;  # 갈림길 감속
+    equinoxAtcSlowToll @30;  # 톨게이트 감속
+    equinoxAtcSlowUturn @31;  # 유턴 감속
+    equinoxAtcSlowArrive @32;  # 목적지 도착 감속
+    equinoxPrompt @33;  # 0.8.14 prompt chime, for the lane-move guide
   }
 }
 

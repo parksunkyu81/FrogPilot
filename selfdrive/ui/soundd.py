@@ -64,6 +64,20 @@ sound_list: dict[int, tuple[str, int | None, float]] = {
   FrogPilotAudibleAlert.startup: ("startup.wav", 1, MAX_VOLUME),
   FrogPilotAudibleAlert.thisIsFine: ("this_is_fine.wav", 1, MAX_VOLUME),
   FrogPilotAudibleAlert.uwu: ("uwu.wav", 1, MAX_VOLUME),
+
+  # Equinox custom: the 0.8.14 Korean voices, once each. The equinox_ prefix keeps a theme's
+  # sounds folder from replacing them, so they always load from selfdrive/assets/sounds.
+  FrogPilotAudibleAlert.equinoxSteerRequired: ("equinox_steer_required_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxAtcTurnLeft: ("equinox_atc_turn_left_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxAtcTurnRight: ("equinox_atc_turn_right_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxAtcSlowLeft: ("equinox_atc_slow_left_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxAtcSlowRight: ("equinox_atc_slow_right_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxAtcSlowRotary: ("equinox_atc_slow_rotary_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxAtcSlowFork: ("equinox_atc_slow_fork_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxAtcSlowToll: ("equinox_atc_slow_toll_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxAtcSlowUturn: ("equinox_atc_slow_uturn_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxAtcSlowArrive: ("equinox_atc_slow_arrive_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxPrompt: ("equinox_prompt.wav", 1, MAX_VOLUME),
 }
 if HARDWARE.get_device_type() in ("tici", "tizi"):
   sound_list.update({

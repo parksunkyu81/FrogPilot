@@ -66,6 +66,7 @@ class SelfdriveD:
       self.CP = CP
 
     self.car_events = CarSpecificEvents(self.CP)
+    self.equinox_car = self.CP.carFingerprint == "CHEVROLET_EQUINOX_CC"  # Equinox custom
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -235,6 +236,12 @@ class SelfdriveD:
       self.shown_events |= active_events
 
       self.events.events = [event for event in self.events.events if event not in self.hidden_events]
+
+      # Equinox custom: the quiet steering warning speaks the 0.8.14 "핸들을 잡아주세요" voice.
+      # Only the warning-only Silent event is swapped; steerTempUnavailable (soft disable) stays.
+      if self.equinox_car and EventName.steerTempUnavailableSilent in self.events.events:
+        self.events.events = [event for event in self.events.events if event != EventName.steerTempUnavailableSilent]
+        self.frogpilot_events.add(FrogPilotEventName.equinoxSteerRequired)
 
       if self.CP.notCar:
         # wait for everything to init first

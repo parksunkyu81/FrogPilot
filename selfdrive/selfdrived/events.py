@@ -1277,6 +1277,16 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.NO_ENTRY: NoEntryAlert("Speed Sensors Disagree"),
   },
 
+  # Equinox custom: stands in for steerTempUnavailableSilent (same text, priority and
+  # duration, warning only), speaking the 0.8.14 "핸들을 잡아주세요" voice in place of the chime
+  FrogPilotEventName.equinoxSteerRequired: {
+    ET.WARNING: Alert(
+      "Steering Assist Temporarily Unavailable",
+      "",
+      AlertStatus.userPrompt, AlertSize.small,
+      Priority.LOW, VisualAlert.steerRequired, FrogPilotAudibleAlert.equinoxSteerRequired, 1.8),
+  },
+
   FrogPilotEventName.trafficModeActive: {
     ET.WARNING: Alert(
       "Traffic Mode Enabled",

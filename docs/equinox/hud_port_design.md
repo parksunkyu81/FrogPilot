@@ -186,7 +186,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | 단계 | 내용 |
 |---|---|
 | U3 | 깜빡이 띠·단계 라벨·사각지대(8.1), HUD 문구(8.2 첫 줄) |
-| S0 | 음성 파일 48kHz 변환·등록, steer_required_ko 연결 |
+| S0 (코드 완료, TASK-103) | 0.8.14 음성 10개 + 안내 띠 음(prompt)을 48kHz로 변환해 `selfdrive/assets/sounds/equinox_*.wav`로 넣고, `FrogPilotSelfdriveState.AudibleAlert`에 `equinox*` @23~33으로 등록(soundd가 한 번씩 재생, 테마 소리 폴더가 덮어쓰지 않게 `equinox_` 접두어). 핸들 음성: 사용자 결정으로 FrogPilot의 조용한 조향 경고(`steerTempUnavailableSilent`, 경고만)일 때만 띵 대신 "핸들을 잡아주세요". 이퀴녹스에서 selfdrived가 그 이벤트를 FrogPilot 이벤트 `equinoxSteerRequired`(@39, 같은 영어 문구·우선순위·시간)로 바꿈. 해제되는 `steerTempUnavailable`(soft disable)은 FrogPilot 그대로. 회전·감속 음성 9개와 prompt는 등록만, ATC(P2)·안내 상자에서 연결 |
 | N1 | ATC 이식(P2·P3)과 함께 가운데 안내 상자·안내 음성(8.2 둘째 줄, 8.3 ATC 음성) |
 | 제외 | corner_entry_ko(코너 진입): 사용자 결정으로 이식하지 않음(2026-12-10, TASK-081) |
 
