@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "common/swaglog.h"
+#include "frogpilot/ui/qt/onroad/equinox_paint_profile.h"
 #include "selfdrive/ui/qt/util.h"
 
 // Window that shows camera view and variety of info drawn on top
@@ -91,6 +92,7 @@ void AnnotatedCameraWidget::paintGL() {
   UIState *s = uiState();
   SubMaster &sm = *(s->sm);
   const double start_draw_t = millis_since_boot();
+  equinox_paint_profile::begin();  // Equinox custom: draw time per step, logged only with the HUD on
 
   // draw camera frame
   {
@@ -131,6 +133,8 @@ void AnnotatedCameraWidget::paintGL() {
     CameraWidget::paintGL();
   }
 
+  equinox_paint_profile::mark(equinox_paint_profile::CAMERA);
+
   QPainter painter(this);
   painter.setRenderHint(QPainter::Antialiasing);
   painter.setPen(Qt::NoPen);
@@ -155,21 +159,29 @@ void AnnotatedCameraWidget::paintGL() {
   if (equinox_hud_on) {
     equinox_hud.updateState(*s, *frogpilotUIState(), frogpilot_toggles);
   }
+  equinox_paint_profile::mark(equinox_paint_profile::HUD_STATE);
 
   if (!frogpilot_nvg->driverView) {
     model.draw(painter, rect());
   }
+  equinox_paint_profile::mark(equinox_paint_profile::MODEL);
 
   dmon.draw(painter, rect());
+  equinox_paint_profile::mark(equinox_paint_profile::DMON);
   hud.updateState(*s);
   if (equinox_hud_on) {
     equinox_hud.draw(painter, rect());
   } else {
     hud.draw(painter, rect());
   }
+  equinox_paint_profile::mark(equinox_paint_profile::HUD);
 
   // FrogPilot variables
   frogpilot_nvg->paintFrogPilotWidgets(painter);
+  equinox_paint_profile::mark(equinox_paint_profile::FROGPILOT_WIDGETS);
+  if (equinox_hud_on) {
+    equinox_paint_profile::paint_done();
+  }
 
   double cur_draw_t = millis_since_boot();
   double dt = cur_draw_t - prev_draw_t;

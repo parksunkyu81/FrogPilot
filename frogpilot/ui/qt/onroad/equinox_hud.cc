@@ -11,8 +11,10 @@
 #include <QHash>
 #include <QLinearGradient>
 #include <QPainterPath>
+#include <QTransform>
 
 #include "common/timing.h"
+#include "frogpilot/ui/qt/onroad/equinox_paint_profile.h"
 
 // Ported from the 0.8.14 EON fork's selfdrive/ui/qt/onroad.cc (NvgWindow::
 // drawHud, drawSpeed, drawSpeedLimit, drawBottomIcons, drawLead). The layout
@@ -325,23 +327,34 @@ void EquinoxHud::draw(QPainter &p, const QRect &surface_rect) {
   logical_w_ = static_cast<int>(std::lround(surface_rect.width() / scale_));
 
   p.save();
-  p.translate(surface_rect.topLeft());
+  origin_ = surface_rect.topLeft();
+  p.translate(origin_);
   p.scale(scale_, scale_);
   p.setRenderHint(QPainter::Antialiasing);
   p.setPen(Qt::NoPen);
   p.setOpacity(1.0);
 
+  namespace pp = equinox_paint_profile;
+  pp::sub_begin();
   drawHeader(p);
+  pp::sub_mark(pp::H_HEADER);
   if (data_.started) {
     // 0.8.14 drawHud order. drawSpeed first: drawSpeedLimit and drawBottomIcons place off its panel.
     drawSpeed(p);
+    pp::sub_mark(pp::H_SPEED);
     drawSpeedLimit(p);
+    pp::sub_mark(pp::H_SPEED_LIMIT);
     drawTurnSignalLabel(p);
+    pp::sub_mark(pp::H_TURN_LABEL);
     drawTurnInfo(p);
+    pp::sub_mark(pp::H_TURN_INFO);
     drawBottomIcons(p);
+    pp::sub_mark(pp::H_BOTTOM_ICONS);
     drawRouteMap(p);
+    pp::sub_mark(pp::H_ROUTE_MAP);
     // Last, over everything: under the turn box and the map the glow barely showed
     drawBlindSpot(p);
+    pp::sub_mark(pp::H_BLIND_SPOT);
   }
 
   p.restore();
@@ -1092,7 +1105,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   cellValue(c_acc, data_.long_active ? "ON" : "OFF",
             data_.long_active ? QColor(120, 255, 120, 200) : QColor(254, 32, 32, 200), "OFF");
 
-  // Row 2: TR, 페달 강도, 자동 출발, LKAS. Taps come with U4.
+  // Row 2: TR, 페달 강도, 자동 출발, LKAS. The first three take a tap (FrogPilotAnnotatedCameraWidget).
   const QRect c_tr = cell(0, 1);
   cellTitle(c_tr, tr_label);
   cellValue(c_tr, tr_str, QColor(120, 255, 120, 200), "8.88");
@@ -1109,6 +1122,17 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   const QRect c_lkas = cell(3, 1);
   cellTitle(c_lkas, "LKAS");
   cellValue(c_lkas, lkas_str, lkas_color, "OFF");
+
+  // Where the tappable tiles are, in widget pixels, for FrogPilotAnnotatedCameraWidget::mousePressEvent
+  if (frogpilot_nvg != nullptr) {
+    QTransform to_widget;
+    to_widget.translate(origin_.x(), origin_.y());
+    to_widget.scale(scale_, scale_);
+    frogpilot_nvg->equinoxTileRects[0] = to_widget.mapRect(c_tr);
+    frogpilot_nvg->equinoxTileRects[1] = to_widget.mapRect(c_profile);
+    frogpilot_nvg->equinoxTileRects[2] = to_widget.mapRect(c_launch);
+    frogpilot_nvg->equinoxTilesDrawnMs = millis_since_boot();
+  }
 
   p.setPen(Qt::NoPen);
   p.setBrush(Qt::NoBrush);

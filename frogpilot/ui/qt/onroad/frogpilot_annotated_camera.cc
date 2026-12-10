@@ -333,6 +333,21 @@ void FrogPilotAnnotatedCameraWidget::updateState(const UIState &s, const FrogPil
 }
 
 void FrogPilotAnnotatedCameraWidget::mousePressEvent(QMouseEvent *mouseEvent) {
+  // Equinox custom: a tap on one of the HUD's tiles changes its setting and goes no further (0.8.14
+  // OnroadWindow::mouseReleaseEvent). The tiles count only while drawn (within the last 0.5 s). The
+  // rects are in the camera widget's pixels, the buttons' parent, so the tap is mapped there from
+  // the screen whichever widget passed it on.
+  if (equinoxHud && millis_since_boot() - equinoxTilesDrawnMs < 500.0 && personalityButton->parentWidget() != nullptr) {
+    const QPoint pos = personalityButton->parentWidget()->mapFromGlobal(mouseEvent->globalPos());
+    for (int tile = 0; tile < 3; ++tile) {
+      if (equinoxTileRects[tile].contains(pos)) {
+        equinoxTileTapped(tile);
+        mouseEvent->accept();
+        return;
+      }
+    }
+  }
+
   if (speedLimitChanged && newSpeedLimitRect.contains(mapFromParent(mouseEvent->pos()))) {
     frogpilotUIState()->speedLimitAccepted();
     mouseEvent->accept();
@@ -663,6 +678,25 @@ void FrogPilotAnnotatedCameraWidget::paintCurveSpeedControl(QPainter &p) {
 // Equinox custom: the CSC box as large as the CEM box and right above it, 12 px
 // apart (TASK-091~093): the curve icon in its upper part, the target speed or
 // "Training..." under it.
+// Equinox custom: 0 TR steps the driving personality SHT -> MID -> LONG (selfdrived re-reads it every
+// 0.1 s), 1 페달 강도 steps EquinoxPedalLevel HIGH -> MID -> LOW -> AUTO in the 0.8.14 order, 2 자동 출발
+// flips EquinoxLaunchBoost. The last two are toggles, so frogpilot_process is asked to reload them.
+void FrogPilotAnnotatedCameraWidget::equinoxTileTapped(int tile) {
+  Params params;
+  if (tile == 0) {
+    const int personality = std::clamp(params.getInt("LongitudinalPersonality"), 0, 2);
+    params.putInt("LongitudinalPersonality", (personality + 1) % 3);
+  } else if (tile == 1) {
+    static constexpr int NEXT_LEVEL[4] = {3, 0, 1, 2};  // LOW -> AUTO, MID -> LOW, HIGH -> MID, AUTO -> HIGH
+    const int level = std::clamp(params.getInt("EquinoxPedalLevel"), 0, 3);
+    params.putInt("EquinoxPedalLevel", NEXT_LEVEL[level]);
+    frogpilotUIState()->updateToggles();
+  } else if (tile == 2) {
+    params.putBool("EquinoxLaunchBoost", !params.getBool("EquinoxLaunchBoost"));
+    frogpilotUIState()->updateToggles();
+  }
+}
+
 void FrogPilotAnnotatedCameraWidget::paintEquinoxCurveSpeed(QPainter &p) {
   constexpr int CSC_CEM_GAP = 12;
   QRect boxRect(equinoxCemPosition - QPoint(0, widget_size + CSC_CEM_GAP), QSize(widget_size, widget_size));

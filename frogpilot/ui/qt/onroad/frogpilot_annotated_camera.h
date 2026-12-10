@@ -51,6 +51,9 @@ public:
   QPoint dmIconPosition;
   QPoint equinoxCemPosition;  // Equinox custom: set by EquinoxHud, right of its wheel
   EquinoxBlink equinoxBlink;  // Equinox custom: the blinker border strip and its label (EquinoxHud on)
+  // Equinox custom: the HUD's TR, 페달 강도 and 자동 출발 tiles (camera widget pixels) and when they were drawn
+  QRect equinoxTileRects[3];
+  double equinoxTilesDrawnMs = 0.0;
   QPoint experimentalButtonPosition;
 
   QPolygonF track_adjacent_vertices[2];
@@ -72,6 +75,7 @@ private:
   void paintCEMStatus(QPainter &p, const QPoint &position);
   void paintCompass(QPainter &p, const QPoint &position);
   void paintCurveSpeedControl(QPainter &p);
+  void equinoxTileTapped(int tile);
   void paintEquinoxCurveSpeed(QPainter &p);
 
   EquinoxLaneStage equinoxLaneStage;

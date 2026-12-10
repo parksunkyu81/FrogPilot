@@ -61,6 +61,7 @@ private:
   RouteMapView route_map_;
   int logical_w_ = 2141;
   float scale_ = 1.0f;
+  QPoint origin_;   // surface_rect.topLeft(), widget pixels
 
   // Lead box readout and colour, worked out in updateState
   QString lead_info_;
