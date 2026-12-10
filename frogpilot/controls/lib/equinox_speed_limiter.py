@@ -14,8 +14,10 @@ The caps are cluster speeds [km/h] as in 0.8.14; the planner takes them to its t
 way the speed limit controller does (cap - (vEgoCluster - vEgo)).
 
 What differs (each marked "FrogPilot:"):
-  - the camera slope is the "Speed Camera Slowdown Rate" setting (0.17-0.20 m/s^2): 0.8.14 took
-    0.6 x its learned coast decel clamped to that band, and FrogPilot has no such learner;
+  - the camera slope is the "Speed Camera Slowdown Rate" setting: "Auto" (the default, 0.8.14's
+    only behaviour) is 0.6 x the learned coast decel at 30-60 km/h clamped to 0.17-0.20 m/s^2
+    (equinox_coast_learner.py, the planner's own copy, so no wait for its minute save), 0.17 before
+    anything is learned; or a fixed 0.17-0.20;
   - equinoxNavi comes at 10 Hz and is dropped after ATC_MSG_TIMEOUT_S (0.5 s), 0.8.14 3 s;
   - the units are always km/h (0.8.14's is_metric branch: this car is metric).
 """
@@ -27,6 +29,7 @@ import threading
 from openpilot.common.constants import CV
 
 from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
+from openpilot.frogpilot.controls.lib.equinox_auto_turn_control import auto_decel_rate
 from openpilot.frogpilot.controls.lib.equinox_speed_bump import SPEED_BUMP_CAM_TYPE, SpeedBumpPlanner
 
 # ── road_speed_limiter.py constants, as in 0.8.14 ────────────────────────────────────────────
@@ -34,6 +37,9 @@ CAMERA_SPEED_FACTOR = 0.95
 CAMERA_TARGET_FLOOR = 20.
 CAM_DECEL_MS2 = 0.17           # FrogPilot: the setting's default (0.8.14 before it had learned)
 CAM_DECEL_LIMITS = (0.17, 0.20)
+CAM_DECEL_AUTO_FACTOR = 0.6
+CAM_DECEL_INTERVAL_S = 60.
+CAM_DECEL_AUTO = 16            # FrogPilot: the setting's "Auto" step (0, 0.8.14's value, too)
 CAM_REACH_S = 6.
 CAM_START_MARGIN_KPH = 3.
 CAM_RELEASE_MARGIN_KPH = 10.
@@ -58,14 +64,23 @@ BUMP_LOG_INTERVAL_S = 0.5
 BUMP_LOG_MAX_BYTES = 2 * 1024 * 1024
 
 
-def cam_decel_rate(setting):
-  """The "Speed Camera Slowdown Rate" setting [0.01 m/s^2] in m/s^2, inside CAM_DECEL_LIMITS."""
+def cam_auto_decel(learn_json):
+  """road_speed_limiter._update_cam_decel: 0.6 x the learned coast decel, inside CAM_DECEL_LIMITS."""
+  try:
+    return auto_decel_rate(learn_json, CAM_DECEL_AUTO_FACTOR, CAM_DECEL_LIMITS, CAM_DECEL_MS2)
+  except Exception:
+    return CAM_DECEL_MS2
+
+
+def cam_decel_rate(setting, auto_rate=CAM_DECEL_MS2):
+  """The "Speed Camera Slowdown Rate" setting [0.01 m/s^2] in m/s^2: a fixed 0.17-0.20, else
+  (Auto, 0 or anything out of range) auto_rate."""
   try:
     rate = int(setting) / 100.
   except (TypeError, ValueError):
-    return CAM_DECEL_MS2
+    return auto_rate
   if not CAM_DECEL_LIMITS[0] - 1e-6 <= rate <= CAM_DECEL_LIMITS[1] + 1e-6:
-    return CAM_DECEL_MS2
+    return auto_rate
   return rate
 
 
@@ -127,6 +142,8 @@ class EquinoxSpeedLimiter:
     self.speed_bump_active = False
     self.bump_log = BumpLog(bump_log_path)
     self.cam_decel = CAM_DECEL_MS2
+    self.cam_auto_decel = CAM_DECEL_MS2
+    self.cam_auto_t = -1e9
     self.now = 0.
     self.reset_outputs()
 
@@ -145,9 +162,11 @@ class EquinoxSpeedLimiter:
     self.bump_planner.reset()
     self.reset_outputs()
 
-  def update(self, sm, now, v_ego, v_ego_diff, frogpilot_toggles, atc_cap_kph=0., atc_target_kph=0., atc_dist=0.):
+  def update(self, sm, now, v_ego, v_ego_diff, frogpilot_toggles, atc_cap_kph=0., atc_target_kph=0., atc_dist=0.,
+             coast_learner=None):
     """atc_cap_kph / atc_target_kph / atc_dist: EquinoxAtc's floored cap (0 none), its target and
-    distance, as _atc_limit returned them. Without equinoxNavi only the ATC cap is left (none)."""
+    distance, as _atc_limit returned them. Without equinoxNavi only the ATC cap is left (none).
+    coast_learner: the planner's EquinoxCoastLearner for the Auto camera slope (None: 0.17)."""
     self.now = now
     self.reset_outputs()
     camera_on = bool(getattr(frogpilot_toggles, "equinox_camera", False))
@@ -155,7 +174,11 @@ class EquinoxSpeedLimiter:
       # 0.8.14 recv(): a dead receiver's last camera or bump must not stay in force.
       self.reset()
       return
-    self.cam_decel = cam_decel_rate(getattr(frogpilot_toggles, "equinox_cam_decel_rate", 17))
+    # 0.8.14 re-read the learned slope once a minute.
+    if now - self.cam_auto_t >= CAM_DECEL_INTERVAL_S:
+      self.cam_auto_t = now
+      self.cam_auto_decel = cam_auto_decel(coast_learner.to_json() if coast_learner is not None else None)
+    self.cam_decel = cam_decel_rate(getattr(frogpilot_toggles, "equinox_cam_decel_rate", CAM_DECEL_AUTO), self.cam_auto_decel)
     navi = sm["equinoxNavi"]
     cluster_speed = max(0., (v_ego + v_ego_diff) * CV.MS_TO_KPH)
 

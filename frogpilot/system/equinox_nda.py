@@ -31,8 +31,8 @@ import cereal.messaging as messaging
 from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 
-from openpilot.frogpilot.controls.lib.equinox_auto_turn_control import AutoTurnControl, DEFAULT_DECEL_RATE, DEFAULT_MODE, \
-  DEFAULT_SPEED_TURN, DEFAULT_TURN_END, NO_LIMIT_KPH, STALE_S as ATC_STALE_S
+from openpilot.frogpilot.controls.lib.equinox_auto_turn_control import AUTO_DECEL_FALLBACK, AutoTurnControl, DEFAULT_MODE, \
+  DEFAULT_SPEED_TURN, DEFAULT_TURN_END, NO_LIMIT_KPH, STALE_S as ATC_STALE_S, auto_decel_rate
 
 try:
   import fcntl
@@ -614,8 +614,13 @@ ATC_LOG_PATH = os.getenv("AUTO_TURN_LOG_PATH", os.path.join(LOG_DIR, "auto_turn.
 ATC_LOG_INTERVAL_S = 1.0
 ATC_LOG_MAX_BYTES = 2 * 1024 * 1024
 ATC_PARAMS_INTERVAL_S = 1.0
-# EquinoxAtcDecelRate [0.01 m/s^2] choices; anything else reads as the default 20.
+# EquinoxAtcDecelRate [0.01 m/s^2] choices. ATC_DECEL_AUTO (the setting's first step, "Auto") and
+# 0 (0.8.14's value) are 자동: the slope from the learned coast decel (EquinoxCoastLearn).
+# Anything else reads as 자동.
+ATC_DECEL_AUTO = 10
 ATC_DECEL_RATE_CHOICES = (15, 20, 25, 30, 35)
+ATC_AUTO_DECEL_INTERVAL_S = 60.   # the coast learner saves once a minute
+COAST_LEARN_PARAM = "EquinoxCoastLearn"
 
 
 class AtcRunner:
@@ -624,8 +629,8 @@ class AtcRunner:
   and one a second while a turn is pending).
 
   FrogPilot: carState comes from main() (one SubMaster for the process); the settings are the
-  Equinox params; the decel rate is EquinoxAtcDecelRate, not 0.8.14's learned 자동 (0), whose
-  coast learner (CommaFollowLearn) FrogPilot does not have.
+  Equinox params; the decel rate is EquinoxAtcDecelRate, whose 자동 reads the coast learner's
+  EquinoxCoastLearn (equinox_coast_learner.py) as 0.8.14 read CommaFollowLearn.
   """
 
   def __init__(self, params=None, log_path=ATC_LOG_PATH):
@@ -636,6 +641,8 @@ class AtcRunner:
     self.steering_torque = 0.
     self.last_t = None
     self.params_t = -1e9
+    self.auto_decel = AUTO_DECEL_FALLBACK
+    self.auto_decel_t = -1e9
     self.log_path = log_path
     self.log_t = -1e9
     self.prev_key = None
@@ -656,10 +663,18 @@ class AtcRunner:
     mode = get_int("EquinoxAtc", DEFAULT_MODE)
     if mode not in (0, 1, 2, 3):
       mode = DEFAULT_MODE
-    decel = get_int("EquinoxAtcDecelRate", DEFAULT_DECEL_RATE)
+    decel = get_int("EquinoxAtcDecelRate", ATC_DECEL_AUTO)
     if decel not in ATC_DECEL_RATE_CHOICES:
-      decel = DEFAULT_DECEL_RATE
-    self.atc.set_params(mode, get_int("EquinoxAtcTurnSpeed", DEFAULT_SPEED_TURN), DEFAULT_TURN_END, decel)
+      decel = 0   # 자동
+    # 자동 감속 세기: the coast learner saves once a minute.
+    if now - self.auto_decel_t >= ATC_AUTO_DECEL_INTERVAL_S:
+      self.auto_decel_t = now
+      try:
+        self.auto_decel = auto_decel_rate(self.params.get(COAST_LEARN_PARAM))
+      except Exception:
+        self.auto_decel = AUTO_DECEL_FALLBACK
+    self.atc.set_params(mode, get_int("EquinoxAtcTurnSpeed", DEFAULT_SPEED_TURN), DEFAULT_TURN_END, decel,
+                        self.auto_decel)
 
   def update(self, now, apilot, v_ego, steering_pressed=False, steering_torque=0.):
     self._read_params(now)

@@ -96,7 +96,8 @@ class FrogPilotVCruise:
     atc = self.equinox_atc
     navi = sm["equinoxNavi"]
     self.equinox_speed.update(sm, now_mono, v_ego, v_ego_diff, frogpilot_toggles, atc.cap_kph,
-                              float(navi.atcTargetSpeed) if atc.cap_kph > 0 else 0., float(navi.atcTargetDist) if atc.cap_kph > 0 else 0.)
+                              float(navi.atcTargetSpeed) if atc.cap_kph > 0 else 0., float(navi.atcTargetDist) if atc.cap_kph > 0 else 0.,
+                              getattr(self.frogpilot_planner, "equinox_coast", None))
     atc.finish_slowdown(self.equinox_speed.atc_applied)
     if self.equinox_speed.target is not None:
       targets.append(self.equinox_speed.target)

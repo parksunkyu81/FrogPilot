@@ -15,6 +15,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import A_CHA
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.conditional_experimental_mode import ConditionalExperimentalMode
+from openpilot.frogpilot.controls.lib.equinox_coast_learner import PARAM_KEY as EQUINOX_COAST_PARAM, EquinoxCoastLearner
 from openpilot.frogpilot.controls.lib.equinox_pedal_level import LEVEL_IDS
 from openpilot.frogpilot.controls.lib.frogpilot_acceleration import FrogPilotAcceleration
 from openpilot.frogpilot.controls.lib.frogpilot_events import FrogPilotEvents
@@ -73,6 +74,9 @@ class FrogPilotPlanner:
     self.lane_width_filter = FirstOrderFilter(np.zeros(2), 0.15, DT_MDL)
     self.road_edge_filter = FirstOrderFilter(np.zeros(2), 0.15, DT_MDL)
 
+    # Equinox custom: the 0.8.14 coast decel learner, for the 자동 (Auto) turn and camera slopes
+    self.equinox_coast = EquinoxCoastLearner(self.params.get(EQUINOX_COAST_PARAM), self.params.put_nonblocking)
+
   def update(self, now, time_validated, sm, frogpilot_toggles):
     self.accel_pressed = sm["frogpilotCarState"].accelPressCount > self.accel_press_count
     self.decel_pressed = sm["frogpilotCarState"].decelPressCount > self.decel_press_count
@@ -116,6 +120,14 @@ class FrogPilotPlanner:
     self.frogpilot_events.update(long_control_active, sm, frogpilot_toggles)
 
     self.frogpilot_following.update(long_control_active, v_ego, sm, frogpilot_toggles)
+
+    # Equinox custom: learn how hard the car coasts with the comma pedal at zero (0.8.14 follow_learner).
+    # The pedal command is what card sent (carOutput); without it nothing is learned. Lateral accel from
+    # the measured curvature: carState.yawRate reads 0 for whole segments on this car.
+    if frogpilot_toggles.equinox_pedal and sm.alive["carOutput"] and sm.valid["carOutput"]:
+      self.equinox_coast.update(time.monotonic(), DT_MDL, v_ego, sm["carState"].aEgo, sm["carOutput"].actuatorsOutput.gas,
+                                sm["carState"].gasPressed, sm["carState"].brakePressed, long_control_active,
+                                v_ego ** 2 * sm["controlsState"].curvature)
 
     gps_location = sm[self.gps_location_service]
     self.gps_valid = frogpilot_utilities.is_gps_location_valid(self.gps_location_service, sm)

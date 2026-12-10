@@ -367,7 +367,7 @@ def update_toggles(variables, started, model_manager, theme_manager, thread_mana
 
 def frogpilot_thread():
   pm = messaging.PubMaster(["frogpilotAccountState", "frogpilotPlan", "frogpilotProcessState"])
-  sm = messaging.SubMaster(["carControl", "carState", "controlsState", "deviceState",
+  sm = messaging.SubMaster(["carControl", "carOutput", "carState", "controlsState", "deviceState",
                             "frogpilotCarParams", "frogpilotCarState", "frogpilotDeviceState", "frogpilotModelV2",
                             "frogpilotSelfdriveState", "frogpilotSignReading", "gpsLocation", "gpsLocationExternal",
                             "liveParameters", "longitudinalPlan", "mapdOut", "modelV2", "radarState", "selfdriveState",

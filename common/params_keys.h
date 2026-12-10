@@ -232,9 +232,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxTurnDesire", {PERSISTENT, INT, "0", "0", 0}},  // Equinox custom: 0.8.14 turn desire, 0 shadow (log only), 1 on
     {"EquinoxAtc", {PERSISTENT, INT, "0", "0", 0}},  // Equinox custom: 0.8.14 AutoTurnControl, 0 off, 1 lane/turn, 2 lane/turn + slowdown, 3 slowdown
     {"EquinoxAtcTurnSpeed", {PERSISTENT, INT, "15", "15", 0}},  // Equinox custom: 0.8.14 AutoTurnControlSpeedTurn [km/h], intersection turn target
-    {"EquinoxAtcDecelRate", {PERSISTENT, INT, "20", "20", 0}},  // Equinox custom: ATC slowdown slope [0.01 m/s^2], 15-35
+    {"EquinoxAtcDecelRate", {PERSISTENT, INT, "10", "10", 0}},  // Equinox custom: ATC slowdown slope [0.01 m/s^2], 15-35; 10 = Auto (learned coast)
     {"EquinoxCamera", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 TmapNDA speed camera / section / speed bump slowdown
-    {"EquinoxCamDecelRate", {PERSISTENT, INT, "17", "17", 0}},  // Equinox custom: camera slowdown slope [0.01 m/s^2], 17-20
+    {"EquinoxCamDecelRate", {PERSISTENT, INT, "16", "16", 0}},  // Equinox custom: camera slowdown slope [0.01 m/s^2], 17-20; 16 = Auto (learned coast)
+    {"EquinoxCoastLearn", {PERSISTENT, STRING}},  // Equinox custom: learned coast decel per speed (JSON, 0.8.14 CommaFollowLearn format)
     {"EquinoxLaunchBoost", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 ActiveStopAccelBoost
     {"EquinoxStandstillLaunch", {PERSISTENT, INT, "1", "1", 0}},  // Equinox custom: 0.8.14 StandstillAutoLaunch, 0 off, 1 shadow (log only)
     {"Fahrenheit", {PERSISTENT, BOOL, "0", "0", 3}},

@@ -162,10 +162,11 @@ def auto_decel_rate(learn_json, factor=AUTO_DECEL_FACTOR, limits=AUTO_DECEL_LIMI
   with none learned at all, fallback. Also used for the camera curve
   (road_speed_limiter.CAM_DECEL_*), with its own factor and limits.
   """
-  from selfdrive.controls.lib.follow_accel_cap import COAST_BINS_KPH, default_coast_curve, read_follow_learn
+  # FrogPilot: the coast learner is equinox_coast_learner.py (EquinoxCoastLearn, the same format).
+  from openpilot.frogpilot.controls.lib.equinox_coast_learner import COAST_BINS_KPH, default_coast_curve, read_coast_curve
   if not learn_json:
     return fallback
-  curve, _ = read_follow_learn(learn_json)
+  curve = read_coast_curve(learn_json)
   if curve == default_coast_curve():
     return fallback   # nothing learned yet; the default curve is a guess
   vals = [m for b, m in zip(COAST_BINS_KPH, curve)
