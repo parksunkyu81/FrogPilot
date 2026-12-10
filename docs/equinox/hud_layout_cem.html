@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>이퀴녹스 주행 화면 배치도</title>
+<style>
+body{background:#1b1b1a;color:#fff;font-family:"Malgun Gothic",sans-serif;margin:20px}
+h1{font-size:20px;font-weight:500;margin:0 0 6px}
+p{font-size:13px;color:#D3D1C7;margin:4px 0}
+.wrap{width:100%;max-width:1080px;aspect-ratio:2/1;position:relative;margin-top:12px}
+.screen{width:2160px;height:1080px;position:absolute;left:0;top:0;transform-origin:0 0;
+  background:linear-gradient(#3a3f4a 0,#3a3f4a 46%,#4d4d4b 46%);border:30px solid #178644;box-sizing:border-box;overflow:hidden}
+.e{position:absolute;box-sizing:border-box;border-radius:14px;display:flex;align-items:center;justify-content:center;
+  text-align:center;font-size:30px;line-height:1.25;color:#fff;background:rgba(20,20,20,.88);border:2px solid #777}
+.road{position:absolute;left:760px;top:540px;width:0;height:0;border-left:260px solid transparent;border-right:260px solid transparent;border-bottom:480px solid rgba(55,138,221,.55)}
+.edge{position:absolute;top:540px;width:10px;height:520px;background:#1D9E75;transform-origin:top}
+.cand{position:absolute;box-sizing:border-box;width:159px;height:159px;border:8px dashed #FFD400;border-radius:18px;
+  background:rgba(255,212,0,.18);display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:700;color:#FFD400}
+.fp{border:3px solid #DA6F25;background:rgba(218,111,37,.25)}
+.csc{border:3px dashed #85B7EB;background:rgba(24,95,165,.45)}
+.legend{display:flex;gap:18px;font-size:13px;margin-top:10px;flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:18px;height:14px;border-radius:3px;display:inline-block}
+table{border-collapse:collapse;margin-top:12px;font-size:13px}
+td,th{border:1px solid #555;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#2C2C2A;font-weight:500}
+</style></head><body>
+<h1>이퀴녹스 주행 화면(콤마3 2160×1080) 배치도</h1>
+<p>0.8.14 최종 화면을 FrogPilot 위에 옮긴 모습(설계 D1~D4 반영, 온도·신호등 칸·조향 바·신뢰도 표시 삭제). 위치는 0.8.14 스크린샷 기준 대략값이고, 오른쪽 열은 콤마3 화면이 넓어진 만큼 오른쪽으로 붙음.</p>
+<p>실험 모드 칸은 핸들 아이콘 오른쪽(조향 바가 있던 자리)에 둠.</p>
+<div class="wrap"><div class="screen">
+  <div class="road"></div>
+  <div class="edge" style="left:770px;transform:rotate(-28deg)"></div>
+  <div class="edge" style="left:1280px;transform:rotate(28deg)"></div>
+
+  <div class="e" style="left:10px;top:10px;width:1400px;height:60px;justify-content:flex-start;padding-left:10px;background:none;border:none;font-size:34px">2026-12-10 22:48:28&nbsp;&nbsp;<span style="color:#3f3">(LatA:1.600,Fri:0.100) SR(15.20)</span></div>
+      <div class="e" style="left:20px;top:370px;width:555px;height:270px;background:rgba(24,95,165,.55)">상태 타일 8칸<br>페달 신호 · 페달 상태 · 조향 신호 · ACC<br>TR · 페달 강도 · 자동 출발 · LKAS</div>
+  <div class="e" style="left:43px;top:692px;width:102px;height:46px;background:#7F77DD;font-size:26px">NDA</div>
+  <div class="e" style="left:156px;top:663px;width:360px;height:75px;color:#FAC775">단속카메라 450m</div>
+  <div class="e" style="left:5px;top:755px;width:195px;height:255px;font-size:48px;flex-direction:column">100<span>58</span><span style="color:#EF9F27">80</span><span style="font-size:22px">속도 패널</span></div>
+  <div class="e" style="left:217px;top:750px;width:178px;height:175px;background:#fff;color:#000;border:14px solid #E24B4A;border-radius:90px;font-size:56px">80</div>
+  <div class="e" style="left:220px;top:935px;width:172px;height:70px">450m</div>
+  <div class="e" style="left:420px;top:780px;width:155px;height:155px;border-radius:80px;background:#1f5a35">핸들</div>
+  <div class="e" style="left:418px;top:937px;width:162px;height:76px;color:#3f3">-3°</div>
+  <div class="e csc" style="left:598px;top:680px;width:159px;height:159px;border-radius:18px;font-size:26px">커브 감속<br>(CSC)<br>예정 자리</div>
+  <div class="e" style="left:635px;top:520px;width:590px;height:68px;background:#0b6e3a;border-radius:34px">32 meters | 53 km/h | 1.99 s</div>
+  <div class="e" style="left:848px;top:600px;width:166px;height:132px;background:none;border:6px solid #0dd;align-items:flex-end;font-size:24px">앞차</div>
+  <div class="e fp" style="left:1908px;top:0px;width:192px;height:192px;border-radius:96px">실험 모드<br>버튼</div>
+  <div class="e fp" style="left:1735px;top:20px;width:150px;height:70px;font-size:24px">화면 녹화</div>
+  <div class="e fp" style="left:1735px;top:100px;width:150px;height:70px;font-size:24px">리플레이</div>
+  <div class="e" style="left:1455px;top:320px;width:645px;height:440px;background:#11141a">경로 지도<br><span style="color:#FAC775">◀ 왼쪽 차로로</span></div>
+  <div class="e" style="left:1455px;top:772px;width:645px;height:240px;background:#11141a">회전 안내 박스<br><span style="font-size:26px">초량2동 방면 좌회전 · 120 m · 도착 15분</span></div>
+  <div class="e" style="left:640px;top:380px;width:800px;height:90px;background:rgba(255,196,0,.85);color:#111;border:none">가운데 안내 상자(내비 안내·차선변경, 나올 때만)</div>
+
+  <div class="e cem" style="left:598px;top:851px;width:159px;height:159px;border:8px solid #DA6F25;border-radius:18px;background:#000;font-size:24px">실험 모드 칸<br>(이유 아이콘)</div>
+</div></div>
+<div class="legend">
+  <span><i class="sw" style="background:rgba(20,20,20,.88);border:1px solid #777"></i>0.8.14에서 옮겨 오는 요소</span>
+  <span><i class="sw" style="background:rgba(218,111,37,.5)"></i>FrogPilot 버튼(그대로 유지)</span>
+  <span><i class="sw" style="background:rgba(24,95,165,.6)"></i>커브 감속 표시(D4, 예정 자리)</span>
+  <span><i class="sw" style="background:#000;border:2px solid #DA6F25"></i>실험 모드 칸</span>
+</div>
+<table><tr><th>바뀐 점(TASK-089)</th></tr><tr><td>조향 바(가로)와 신뢰도 표시(세로)를 뺌</td></tr><tr><td>실험 모드 칸(159×159, FrogPilot 원래 크기)을 핸들 아이콘 오른쪽, 조향 바가 있던 자리에 둠. 평소 검은 테두리, 실험 모드 때 주황 테두리 + 이유 아이콘</td></tr><tr><td>커브 감속(CSC) 표시는 실험 모드 칸 바로 위, 같은 크기(159×159)·같은 왼쪽 끝·간격 12px로 맞춤</td></tr></table>
+<script>function fit(){var w=document.querySelector(".wrap"),sc=document.querySelector(".screen");sc.style.transform="scale("+(w.clientWidth/2160)+")";}window.addEventListener("resize",fit);fit();</script></body></html>

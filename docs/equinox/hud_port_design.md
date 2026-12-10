@@ -1,0 +1,194 @@
+# 0.8.14 주행 화면(HUD) + TmapNDA → FrogPilot 이식 설계 (TASK-076)
+
+작성 2026-12-10. 구현 전 설계서. 기준 코드: 0.8.14 `c52a761f`(equinox-0.8.14-origin), FrogPilot `7565f89c`(equinox-custom).
+
+## 0. 결론
+
+- **가능하고, 0.8.14 화면 코드를 거의 줄 단위로 옮길 수 있다.** 다만 그대로 붙이면 깨지는 곳이 9군데 있어(§1) 그 부분만 어댑터로 바꾼다.
+- 구조: TmapNDA 수신은 **새 프로세스 `equinox_nda`** → **새 메시지 `equinoxNavi`**(예약 슬롯 `customReserved14` 재사용) → **새 화면 클래스 `EquinoxHud`**가 그림.
+  FrogPilot 순정 HUD와 FrogPilot 위젯 중 겹치는 것은 **이퀴녹스 HUD가 켜졌을 때만 그리지 않음**(코드 삭제 없음 → FrogAi 업데이트 충돌 최소).
+- 설정 `EquinoxHud`(기본 켬, 이퀴녹스+콤마 페달에서만 보임)를 끄면 지금 FrogPilot 화면 그대로. 문제가 생겨도 설정 하나로 원복.
+- 화면만 바꾸는 단계(U1~U4)와 과속카메라 **감속 제어**(P2)는 분리한다. 화면 단계에서는 차 동작이 하나도 바뀌지 않는다.
+
+## 1. 그대로 옮기면 깨지는 곳 (확인한 사실)
+
+| # | 문제 | 근거 | 대응 |
+|---|---|---|---|
+| 1 | 화면 크기가 다름. 0.8.14는 EON 1920×1080, 테두리 20 → HUD 1880×1040 기준 픽셀 좌표 하드코딩. 콤마3는 2160×1080, 테두리 30 → 2100×1020 | 0.8.14 `ui.h:18 bdr_s=20`, 주석 "1880 x 1040 HUD"; FrogPilot `ui.h:20 UI_BORDER_SIZE=30` | §4.2 논리 좌표계: 세로 1040에 맞춰 균일 축소(0.981배), 논리 폭 2141. 왼쪽 기준 요소는 그대로, 오른쪽 열은 `width()` 기준이라 오른쪽에 붙음 |
+| 2 | 폰트 없음. 0.8.14는 "Open Sans"(파일 동봉)와 "Noto Sans KR"(EON 안드로이드 시스템 폰트)을 씀. FrogPilot에는 Inter만 있음 → 대체 폰트로 그려져 글자 폭이 바뀌고 박스 밖으로 넘침 | 0.8.14 `window.cc:51-53`, `onroad.cc:2384`; FrogPilot `window.cc:12-20`, `selfdrive/assets/fonts` | opensans 3종을 0.8.14에서 복사, Noto Sans KR Regular/Bold 동봉(OFL, 한글 2,350자+영숫자 서브셋), `window.cc`에서 등록. 콤마3 시스템에 한글 폰트가 있는지는 기기에서 확인 필요(§6 V1) |
+| 3 | 페달 신호 타일 값이 틀려짐. 0.8.14는 `actuatorsOutput.gas`=콤마 페달 명령(0~0.85). FrogPilot은 `apply_gas`(GM 가스 표 값)를 넣고 페달 명령은 안 보냄 | FrogPilot `gm/carcontroller.py:425 new_actuators.gas = self.apply_gas` | 이퀴녹스+페달일 때만 `new_actuators.gas = interceptor_gas_cmd`. 이 값을 읽는 곳은 저장소에 없음(검색 확인) |
+| 4 | 메시지 이름이 다름. 0.8.14 화면이 읽는 `controlsState`의 커스텀 필드(trafficState, applyMaxSpeed, curvSpeed, dynamicTRValue, stopAccelBoostActive, speedBump*), `lateralPlan`(FrogPilot에 없음), `carControl.actuatorsOutput`(FrogPilot은 `carOutput`) | §3 매핑표 | `EquinoxHudData` 어댑터 한 곳에서 FrogPilot 값으로 바꿔 채우고, 그리는 코드는 어댑터만 봄 |
+| 5 | 배터리·외기 온도 없음. 콤마3는 배터리가 없고 `batteryPercent`/`ambientTempC`는 DEPRECATED | FrogPilot `log.capnp:567,572` | 온도 칸 전체 삭제(D2 결정) |
+| 6 | 신호등: 0.8.14는 빨강/초록(trafficState 1/2). FrogPilot은 `frogpilotPlan.redLight`(빨강만) | `custom.capnp:181` | 신호등 칸 삭제(TASK-088). 같은 값이 실험 모드 칸의 신호등 아이콘으로 나옴 |
+| 7 | 그리는 위치 겹침: FrogPilot 순정 MAX/속도, 제한속도 표지, 도로 이름, 앞차 정보, 깜빡이(개구리), 테두리 색, 페달 아이콘, 나침반·날씨·CEM 등 | `annotated_camera.cc:155-159`, `frogpilot_annotated_camera.cc:358-433`, `frogpilot_onroad.cc` | §4.3 숨김 표 |
+| 8 | 0.8.14 수신기의 EON 전용 코드: `wpa_cli -p /data/misc/wifi/sockets`(안드로이드), 포트 843 바인드(루트 필요) | `road_speed_limiter.py:195, 1005` | 와이파이 복구 기능 제거(AGNOS는 NetworkManager), 2843만 바인드 |
+| 9 | 주행 화면 타일을 눌러 설정을 바꾸면 FrogPilot은 다시 읽지 않음(설정값은 `frogpilot_process`가 요청받을 때만 갱신) | `frogpilot_ui.cc:286 updateToggles()` | 타일 탭 = `params.putNonBlocking` + `frogpilotUIState()->updateToggles()` |
+
+추가 확인 사항: 포트 2843/2899/7713은 FrogPilot 어디에서도 쓰지 않음(The Pond 8082만 사용). `customReserved14`(@140, `0xb057204d7deadf3f`)는 비어 있고 `services.py`에 아직 없음. FrogPilot 주행 화면에는 지도 위젯이 없어 지도 영역 충돌 없음.
+
+## 2. TmapNDA 데이터 경로
+
+```
+TmapNDA(폰) --UDP 2843 JSON(road_limit, apilot)--> equinox_nda ──equinoxNavi 10Hz──> UI(EquinoxHud)
+            <--UDP 2899 브로드캐스트 'EON:ROAD_LIMIT_SERVICE:v1', echo, GPS 응답--          └─(P2) frogpilot_planner 감속
+TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/route_map.bin(원자적 교체)--> UI 경로 지도
+```
+
+### 2.1 프로세스 `equinox_nda` (신규 `frogpilot/system/equinox_nda.py`)
+- 0.8.14 `road_speed_limiter.py`의 `RoadLimitSpeedServer`, `normalize_road_limit`, `NaviInfo`, `NdaLinkLog`, `SectionLog`, `BumpLog`와 `route_map.py`(`RouteMap`, HTTP 7713)를 **그대로 복사**. 통신 규약을 바꾸지 않으므로 **TmapNDA 앱은 수정 불필요**.
+- 바꾸는 것만: ① `wifi_recover`/`wpa_cli` 제거 ② 843 바인드 시도 제거 ③ GPS 요청 응답은 콤마3 GPS(`gpsLocationExternal`, 없으면 `gpsLocation`)를 씀 ④ 발행 메시지를 `roadLimitSpeed` → `equinoxNavi` ⑤ `AtcRunner`(ATC)는 이 단계에서 빼고 P2에서 붙임.
+- 등록: `process_config.py`에 `PythonProcess("equinox_nda", "frogpilot.system.equinox_nda", equinox_nda_enabled)`. 조건 = 설정 `EquinoxNda` 켬(기본 켬). 폰이 시동 전에 연결되도록 오프로드에서도 실행(가벼움: 1초 블로킹 소켓 + 10Hz 발행).
+- 예외 처리: 수신·파싱 오류는 그 패킷만 버림(0.8.14 동작 유지). 스레드 예외는 로그 후 재시작. 프로세스가 죽어도 manager가 재시작하고, 주행 제어에는 영향 없음(U 단계에서는 아무도 제어에 쓰지 않음).
+
+### 2.2 메시지 `equinoxNavi` (custom.capnp)
+`CustomReserved14` 구조체를 **같은 ID 그대로** `EquinoxNavi`로 이름만 바꾸고, `log.capnp`의 `customReserved14 @140` → `equinoxNavi @140`. `services.py`: `"equinoxNavi": (True, 10.)`.
+필드(0.8.14 `RoadLimitSpeed`에서 화면이 실제로 쓰는 것 + 신선도):
+
+| 필드 | 형 | 0.8.14 이름 |
+|---|---|---|
+| active, roadLimitSpeed, isHighway, camType, camLimitSpeed, camLimitSpeedLeftDist, sectionLimitSpeed, sectionLeftDist, camSpeedFactor, bumpLeftDist | Int16/Bool/Float32 | 같음 |
+| xTurnInfo, xDistToTurn, tbtMainText, goPosDist, goPosTime, sdiDescr, posRoadName | | 같음 |
+| routeMapVersion, routeMapLength, routeMapProgress, miniMapValid, carLat, carLon, carHeading | | 같음 |
+| atcType, atcDesiredSpeed, atcTargetSpeed, atcTargetDist, atcTargetTurnInfo | | 같음(P2 전까지 비움) |
+| lastPacketAgeS | Float32 | **신규**: 마지막 패킷 이후 초. UI 신선도 판단 |
+
+빼는 것: `routeLat/routeLon/restArea` 목록(화면이 안 씀, 확인함) → 10Hz 로그 크기 증가 방지. 경로 좌표는 `/dev/shm/route_map.bin`만 사용(0.8.14와 같이 `tmp` 작성 후 `os.replace`로 원자적 교체 → UI가 반쯤 쓴 파일을 읽을 일 없음).
+
+## 3. 화면 요소 매핑 (스크린샷 기준)
+
+| 화면 요소 | 0.8.14 함수 / 값 | FrogPilot 값 | 비고 |
+|---|---|---|---|
+| 날짜·시각(KST) | drawHud | 같음(QDateTime) | |
+| CPU·LatA·Fri·SR 줄 | deviceState.cpuUsagePercent, controlsState.latAccelFactor/friction/steerRatio | CPU 표시 삭제(D3), liveTorqueParameters.latAccelFactorFiltered / frictionCoefficientFiltered, liveParameters.steerRatio | D3 결정: 코어 표시 없음 |
+| BAT / CPU / AMB 온도 | batteryPercent, cpuTempC, ambientTempC | 없음 | D2 결정: 온도 칸 전체 삭제(drawThermal 옮기지 않음) |
+| 신호등 | controlsState.trafficState | 없음 | 삭제(TASK-088): redLight는 실제 빨간불이 아니라 '앞차 없이 모델이 멈추려 함'이고 실험 모드 칸 신호등 아이콘과 같은 값 |
+| 페달 신호 | carControl.actuatorsOutput.gas(0~0.85) | carOutput.actuatorsOutput.gas | §1-3 수정 필요 |
+| 페달 상태(화살표) | carState gas/brake, 명령 증감 | carState, carOutput | |
+| 조향 신호 | actuatorsOutput.steer ×300 | carOutput.actuatorsOutput.torque ×300(STEER_MAX 300) | |
+| ACC / LKAS | carControl.enabled/longActive, latActive | 같음(carControl) | |
+| TR(SHT/MID/LONG) 값 | controlsState.dynamicTRValue, FollowGapLevel | frogpilotPlan.tFollow, LongitudinalPersonality | 탭: 성향 순환 |
+| 페달 강도 | CommaPedalResistance | frogpilotPlan.equinoxPedalLevel, 설정 EquinoxPedalLevel | 탭: LOW/MID/HIGH/AUTO 순환 |
+| 자동 출발 | ActiveStopAccelBoost, stopAccelBoostActive | 설정 EquinoxLaunchBoost, frogpilotPlan.equinoxLaunchActive | 탭: 켬/끔 |
+| NDA/HDA 배지, "단속카메라 450m" | roadLimitSpeed.isHighway, camType, sdiDescr | equinoxNavi | |
+| 속도 패널 100/58/80 | cruiseMaxSpeed / vEgo / applyMaxSpeed | carState.vCruiseCluster / vEgoCluster / frogpilotPlan.vCruise | 맨 아래 = 실제 목표(SLC·CSC·P2 감속 반영) |
+| 제한속도 표지 + 거리 | camLimitSpeed, camLimitSpeedLeftDist, section*, roadLimitSpeed | equinoxNavi. NDA가 없으면 frogpilotPlan.slcSpeedLimit | 표지는 하나만 그림 |
+| 핸들 아이콘 + 각도 | steeringAngleDeg | carState.steeringAngleDeg | 쉐보레 로고 이미지 복사 |
+| 앞차 박스 "32 meters / 53 km/h / 1.99 s" | radarState.leadOne, modelV2.leadsV3 | 같음 | FrogPilot 앞차 정보는 숨김 |
+| 차선·경로 | drawLaneLines | **FrogPilot model.cc 유지** | 결정 D1 |
+| 조향 바(가로) / 신뢰도 공(세로) | drawSteerGauge, drawConfidenceGauge(lateralPlan.dProb) | 없음 | 삭제(TASK-089). 그 자리에 실험 모드 칸 |
+| 경로 지도(오른쪽 위) + "왼쪽 차로로" | route_map.cc, route_zoom.h | /dev/shm/route_map.bin, equinoxNavi, 차선변경 상태 = modelV2.meta.laneChangeState/Direction + frogpilotModelV2.equinox* | lateralPlan 대신 |
+| 회전 안내 박스(아이콘·남은 거리·도착·도로명) | drawTurnInfo | equinoxNavi | 아이콘 PNG 7개 복사 |
+| 깜빡이 띠·차선변경 단계 색, 사각지대 | drawTurnSignals, drawBlindSpot, laneChangeStage | carState blinker/blindspot, frogpilotModelV2.equinoxLaneChangeHoldReason, equinoxAutoLaneChangePending | |
+| 경고 배너 | 0.8.14 중앙 경고 | **FrogPilot OnroadAlerts 유지** | 안전 경고는 이식하지 않음 |
+
+## 4. 화면 구조
+
+### 4.1 파일
+- 신규 `frogpilot/ui/qt/onroad/equinox_hud.cc/.h`: 0.8.14 `NvgWindow::draw*`를 `EquinoxHud` 클래스 멤버로 옮김(위젯이 아니라 그리기 담당 객체, FrogPilot `HudRenderer`와 같은 방식).
+- 신규 `equinox_hud_data.h/.cc`: §3 어댑터. 프레임마다 한 번 채우고 그리기 함수는 이것만 읽음.
+- 신규 `equinox_route_map.cc/.h`: 0.8.14 `route_map.cc/.h`, `route_zoom.h`, `paint_profile.h` 복사.
+- 자산: `selfdrive/assets/fonts/`(opensans 3종, NotoSansKR 2종), `frogpilot/assets/other_images/equinox/`(img_nda, ic_nav_* 7종, ic_wheel 등). 이름 앞에 `equinox_`를 붙여 FrogPilot 테마 파일과 충돌 방지.
+- 수정(조건문만 추가): `annotated_camera.cc`(그리기 분기), `frogpilot_annotated_camera.cc`(숨김), `frogpilot_onroad.cc`(테두리), `model.cc`(앞차 쉐브론), `window.cc`(폰트), `frogpilot_ui.cc`(구독 `equinoxNavi`), `SConscript`.
+
+### 4.2 그리기와 좌표계
+- `AnnotatedCameraWidget::paintGL`에서 `frogpilot_toggles["equinox_hud"]`가 참이면: `model.draw`(경로) → **`hud.draw` 대신 `equinoxHud.draw`** → `paintFrogPilotWidgets`(숨김 표 적용) 순서.
+- `equinoxHud.draw` 안에서 `p.save(); p.translate(border); p.scale(k,k)`, k = 높이/1040(콤마3 0.981). 그리기 코드는 `width()/height()` 대신 논리 크기 `W()/H()`(2141×1040)를 씀 → 0.8.14 좌표 그대로 유효.
+- 타일 탭: 화면 좌표를 같은 변환의 역으로 바꿔 판정(0.8.14 `hitPedalTile` 등 그대로).
+- 정적 캐시(텍스트 셰이핑, 폰트 표)는 0.8.14 것 유지. 메시지 값이 안 바뀌면 문자열을 다시 만들지 않음.
+
+### 4.3 이퀴녹스 HUD가 켜졌을 때 숨기는 FrogPilot 요소
+
+| 숨김 | 이유 | 유지 |
+|---|---|---|
+| 순정 MAX·현재 속도(hud.cc) | 속도 패널과 중복 | 경고 배너(OnroadAlerts) |
+| FrogPilot 제한속도 표지·출처·대기 제한속도 | 표지 하나만 | 실험 모드 버튼, 화면 녹화·즉시 리플레이 버튼 |
+| 도로 이름 | 회전 박스에 있음 | 경로·차선 그리기(model.cc) |
+| 앞차 정보·쉐브론 | 앞차 박스와 중복 | 사각지대 경로 색(model.cc) |
+| 개구리 깜빡이, 깜빡이·조향 토크 테두리 | 0.8.14 깜빡이 띠 사용 | 정지 지점·CSC 표시(결정 D4) |
+| 페달 아이콘, 나침반, 날씨, 일시정지 아이콘, 정차 타이머, 성향 버튼 | 타일과 자리·뜻 중복 | |
+
+### 4.4 성능
+- FrogPilot은 그리기 시간을 이미 기록함(`uiDebug.drawTimeMillis`). 목표: 이퀴녹스 HUD 켜고 프레임당 15ms 이하, UI CPU 코어 100% 지속 없음(0.8.14 스크린샷은 CPU4 100%).
+- 0.8.14 `paint_profile` 계측을 같이 옮겨 요소별 시간 확인.
+
+## 5. 충돌·오류 방지 체크리스트
+1. capnp: 구조체 ID와 `@140` 유지, 새 필드는 순서대로 @0부터. `frogpilotPlan` 등 기존 구조체는 건드리지 않음 → 기존 로그·도구 호환.
+2. `services.py`에 `equinoxNavi` 하나만 추가. UI는 `frogpilot_ui.cc`의 SubMaster 한 곳에서만 구독(두 곳 구독 시 메시지 소비 꼬임 방지).
+3. 신선도: `equinoxNavi`가 2초 넘게 안 오거나 `lastPacketAgeS > 3`이면 NDA 요소(배지·표지·회전 박스·지도) 숨김 → 폰 연결이 끊겨도 옛 정보가 남지 않음.
+4. 경로 파일: 버전이 바뀔 때만 읽고, 크기·헤더 검사 실패 시 지도 숨김(UI 크래시 방지). 파일이 없으면 지도만 안 보임.
+5. 문자열: TmapNDA 텍스트는 UTF-8로 받아 길이 제한(예: 64자) 후 capnp Text로. QString::fromStdString으로 변환.
+6. Qt: 콤마3 FrogPilot도 Qt5라 0.8.14 API(`QString::sprintf` 등) 그대로 컴파일됨. 빌드는 `-Werror`라 경고 없게 옮김(TASK-062에서 FrogPilot UI가 -Werror로 빌드되는 것 확인).
+7. 메모리: 폰트 서브셋으로 수 MB 이내. 이미지 캐시는 시작 시 1회 로드.
+8. 설정 키: `EquinoxHud`, `EquinoxNda`를 `params_keys.h`에 추가(기존 키 이름과 겹치지 않음). 키가 없으면 기본값 사용.
+9. 이퀴녹스+페달이 아닐 때는 설정이 숨겨지고 `equinox_hud`가 거짓 → 다른 차·다른 기기 영향 0.
+10. 업데이트 충돌: FrogPilot 파일은 조건문 몇 줄만 추가하고 나머지는 새 파일 → FrogAi 업데이트 rebase 때 충돌 범위가 작음.
+11. 기기 정리: 벤치 후 기기 복사본은 같은 턴에 원복(TASK-038/047 재발 방지).
+
+## 6. 구현 순서와 검증
+
+| 단계 | 내용 | 검증 |
+|---|---|---|
+| U0 | 폰트·이미지 자산, `equinoxNavi` 스키마, `EquinoxHud`/`EquinoxNda` 설정 | PC: capnp 로드, `services.py` |
+| U1 | `equinox_nda` 수신기 | PC: 0.8.14 `nda_link.jsonl`·패킷 재생 스크립트로 같은 값 발행 확인. 기기: 폰 TmapNDA 연결, 2899 응답 |
+| U2 | `EquinoxHud` 왼쪽(시간·정보줄·타일·속도·표지·핸들·실험 모드 칸·앞차) + 숨김 표 | 기기 벤치(TASK-029) + 가짜 NDA 송신기 |
+| U3 | 오른쪽(경로 지도·회전 박스·깜빡이 띠·차선변경 단계) | 벤치에서 0.8.14 녹화 경로 재생 |
+| U4 | 타일 탭(페달 레벨·자동 출발·성향), 성능 계측 | 벤치: 탭 후 설정 반영, 그리기 시간 |
+| P2(별도 TASK) | 과속카메라·구간단속·과속방지턱 감속 → frogpilot_vcruise 목표 속도. NDA가 살아 있을 때 FrogPilot SLC 지도 출처와 중복 감속하지 않게 조정 | 주행 로그 |
+
+- V1: 기기에서 `fc-list | grep -i -E "noto|kr"`로 한글 폰트 유무 확인(있으면 동봉 생략 가능).
+- 화면 비교: 같은 입력으로 0.8.14 스크린샷과 나란히 놓고 위치·크기 확인.
+- 이 PC는 C 컴파일러가 없어 UI는 콤마3에서 빌드해야 함(-j1, 스왑 파일 금지).
+
+## 8. 깜빡이·TmapNDA 안내 문구·음성 (2026-12-10 추가, TASK-080)
+
+사용자 요구: 깜빡이 좌·우는 0.8.14 표시 기준, TmapNDA 안내 문구도 같이 표시, 음성 메시지는 0.8.14와 동일.
+
+### 8.1 깜빡이 좌·우 (0.8.14 기준)
+- 0.8.14 `drawTurnSignals`(화면 테두리 30px 띠, 차선변경 단계별 색), `laneChangeStage`(단계 라벨: 직접 변경, 자동 대기, 옆 차 대기, 공간 없음 등), `drawBlindSpot`을 그대로 옮김.
+- 입력: carState.leftBlinker/rightBlinker/leftBlindspot/rightBlindspot, modelV2.meta.laneChangeState/Direction, frogpilotModelV2.equinoxLaneChangeHoldReason / equinoxAutoLaneChangePending / equinoxTurnLatched(TASK-064에서 이미 발행 중).
+- 이퀴녹스 HUD가 켜지면 숨김: FrogPilot 개구리 깜빡이, 깜빡이 테두리, 조향 토크 테두리, 영어 알림 "Turning Left/Right"(FrogPilot turningLeft/Right 이벤트).
+
+### 8.2 TmapNDA 안내 문구
+두 종류로 나뉨.
+
+| 종류 | 0.8.14 문구(예) | 데이터 | 단계 |
+|---|---|---|---|
+| 항상 보이는 HUD 문구 | 회전 박스 "초량2동 방면 좌회전", 도착 "15분(23:03) 9.6km", 도로명 "구일로", 배지 "단속카메라 450m", 지도 위 "왼쪽 차로로" | equinoxNavi(tbtMainText, goPosTime/Dist, posRoadName, sdiDescr, camType, xTurnInfo) | U2·U3 (ATC 없이 가능) |
+| 가운데 안내 상자(알림) | "좌측 차선으로 이동하세요" + 둘째 줄(깜빡이를 톡 치면 차가 옮깁니다 / 내비 안내 · 직접 옮겨 주세요 / 곧 차가 옮깁니다 / 옆 차가 있어요 · 기다려 주세요 / 옮길 공간이 없어요 / 핸들을 밀면 옮깁니다), "좌회전 준비 / 내비 안내 · 깜빡이를 켜 주세요", "좌회전 중 / 핸들을 잡아 주세요·직접 돌려 주세요", "ATC 회전 감속중 / 목표 속도 N km/h", "좌회전 감속 / 목표 속도 N km/h" | ATC 판단(auto_turn_control.py, atc_desire.py의 AtcLaneGuide·prompt_line2 — 아직 미이식) | N1 (P2·P3 ATC 이후) |
+
+- 가운데 상자: 0.8.14 `OnroadAlerts::paintEvent`의 상자(화면 가운데, 좌우 깜빡이 띠 사이, 내비 안내 = 주황 바탕 검은 글씨, 회전·차선변경 = 초록 바탕 흰 글씨, 옆 차 대기 = 빨강)를 옮겨, 위 알림 종류일 때만 그 모양으로 그림. 나머지 안전 경고는 FrogPilot 배너 그대로.
+- 알림 정의: FrogPilotEventName 끝에 0.8.14와 같은 이름(atcBlinkerLeft, atcBlinkerRight, turningIndicatorOn, atcTurnSlowdown, atcSlowdownVoice)으로 추가(기존 이름과 겹치지 않음 확인). 가운데 상자는 알림 종류 문자열("atcBlinkerLeft/…")로 구분하므로 이름을 같게 유지.
+- **주의(0.8.14 그대로면 오류):** 0.8.14 알림 함수는 controlsd 안의 전역 변수(PROMPT_STATE, TURN_STATE, SLOWDOWN_STATE, SLOW_VOICE_STATE)를 읽음. FrogPilot은 판단하는 프로세스와 알림을 만드는 selfdrived가 달라 전역 변수가 비어 있게 됨 → 빈 문구·0 km/h. 그래서 이 값들(안내 종류, 둘째 줄, 음성 여부, 회전 보조 문구, 감속 목표·대상)을 메시지 필드로 보내고 알림 함수는 메시지에서 읽도록 바꿈.
+
+### 8.3 음성 (0.8.14와 동일)
+0.8.14 한국어 음성 파일과 나오는 때:
+
+| 파일 | 말 | 나오는 때 | 의존 |
+|---|---|---|---|
+| atc_turn_left_ko / atc_turn_right_ko | 좌회전 / 우회전 깜빡이 변경 | 회전 안내가 뜰 때(약 55m 전) 1번 | ATC(N1) |
+| atc_slow_left / right / fork / rotary / toll / uturn / arrive _ko | 좌회전·우회전·갈림길·회전교차로·톨게이트·유턴·목적지 도착 감속 | ATC가 그 안내로 감속을 시작할 때 안내마다 1번 | ATC(N1) |
+| steer_required_ko | 핸들을 잡아주세요 (조향제어 일시적으로 사용불가) | 조향 일시 불가 | FrogPilot 같은 이벤트에 연결만 |
+| prompt.wav(0.8.14 파일) | 띵 | 차선 이동 안내가 뜰 때 1번(둘째 줄만 바뀌면 다시 안 울림) | ATC(N1) |
+
+- 옮기지 않음: corner_entry_ko(사용자 결정, 0.8.14 코너 판단 로직이 FrogPilot에 없음), 0.8.14에서도 쓰지 않던 brake_ready_ko, lane_lost_ko, slowing_down_speed(이벤트가 없거나 주석 처리됨, 확인).
+- **주의(그대로면 오류):** 0.8.14 wav는 전부 44,100Hz인데 FrogPilot soundd는 48,000Hz·모노·16비트가 아니면 assert로 죽음 → 모든 경고음이 안 나옴. 전부 48kHz 모노로 변환해 넣고, PC에서 soundd 로더로 전부 열어 보는 시험을 둠.
+- 등록: FrogPilotAudibleAlert에 @23부터 추가(soundd는 순정·FrogPilot 소리를 한 표에서 번호로 찾음. 순정 0~8, FrogPilot 9~22라 23부터 겹치지 않음). 파일 이름은 `equinox_` 접두어로 테마 소리 폴더와 겹치지 않게 함.
+- 재생 규칙: soundd는 순정 알림 소리가 없거나 FrogPilot 알림이 우선일 때만 FrogPilot 소리를 냄 → 위 음성 알림은 우선 표시(hasPriorityAlert)로 보내 다른 소리에 묻히지 않게 함.
+- 시동·해제 같은 기본 효과음은 FrogPilot 그대로(요청 시 0.8.14 파일로 교체 가능).
+
+### 8.4 단계 추가
+| 단계 | 내용 |
+|---|---|
+| U3 | 깜빡이 띠·단계 라벨·사각지대(8.1), HUD 문구(8.2 첫 줄) |
+| S0 | 음성 파일 48kHz 변환·등록, steer_required_ko 연결 |
+| N1 | ATC 이식(P2·P3)과 함께 가운데 안내 상자·안내 음성(8.2 둘째 줄, 8.3 ATC 음성) |
+| 제외 | corner_entry_ko(코너 진입): 사용자 결정으로 이식하지 않음(2026-12-10, TASK-081) |
+
+## 7. 사용자 결정 (2026-12-10, TASK-082)
+- **D1 경로 그리기: 결정** FrogPilot 경로 유지(model.cc). 0.8.14 drawLaneLines는 옮기지 않음. 경로 가장자리 색(실험 모드 등)도 그대로 남음.
+- **D2 BAT·AMB 자리**: 콤마3에는 배터리·외기 온도 값이 없음. 후보: 차 12V 전압(pandaStates.voltage) / 메모리 사용률 / 그 칸 삭제. **결정(TASK-086에서 정정): 온도 칸 전체 삭제(BAT·CPU·AMB 모두).** 0.8.14 drawThermal은 옮기지 않음. 0.8.14에서는 신호등 칸과 녹화 버튼 자리가 온도 칸 기준으로 계산되지만 둘 다 이식하지 않으므로(신호등 칸 삭제, 녹화는 FrogPilot 버튼) 영향 없음.
+- **D3 CPU 줄: 결정** 코어별 CPU 사용률 표시 삭제. 위쪽 정보줄은 날짜·시각과 `(LatA:…,Fri:…) SR(…)`만 남음(deviceState.cpuUsagePercent 읽지 않음).
+- **D4 FrogPilot 전용 표시**: 정지 지점, 커브 감속(CSC) 표시, 실험 모드 상태를 이퀴녹스 HUD에서도 보일지.
+  - 정지 지점: **결정** FrogPilot 정지 표지판 숨김. 0.8.14 신호등 칸도 쓰지 않음(TASK-079 결정을 TASK-088에서 변경). 멈추려 하는 상황은 실험 모드 칸의 신호등 아이콘으로 확인.
+  - 커브 감속(CSC): **결정** 유지하되 왼쪽 아래 속도 패널 옆으로 옮김(0.8.14 화면에는 FrogPilot이 기준으로 삼는 MAX 칸이 없음). 학습 중 "Training..." 표시도 같이.
+  - 실험 모드 상태 칸: **변경(TASK-085)** 숨기지 않고 다른 위치에 유지(이유 아이콘 9종: docs/equinox/cem_icons.html). **위치 결정(TASK-089)**: 핸들 아이콘 오른쪽, 조향 바가 있던 자리(배치도 docs/equinox/hud_layout_cem.html). FrogPilot paintCEMStatus를 그대로 쓰되 위치만 EquinoxHud가 정함(핸들 아이콘 오른쪽 끝 + 간격). 커브 감속 표시는 그 바로 위에 같은 크기(159×159)로, 왼쪽 끝을 맞추고 12px 간격.
