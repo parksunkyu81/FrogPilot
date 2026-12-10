@@ -322,13 +322,13 @@ class SelfdriveD:
       else:
         if direction == LaneChangeDirection.left:
           # FrogPilot variables
-          if self.sm['frogpilotPlan'].laneWidthLeft >= self.frogpilot_toggles.lane_detection_width or not self.frogpilot_toggles.nudgeless:
+          if self.sm['frogpilotPlan'].laneWidthLeft >= self.frogpilot_toggles.lane_detection_width or not self.frogpilot_toggles.nudgeless or              self.frogpilot_toggles.equinox_lane_change:  # Equinox custom: the 0.8.14 helper checks room itself
             self.events.add(EventName.preLaneChangeLeft)
           else:
             self.frogpilot_events.add(FrogPilotEventName.noLaneAvailable)
         else:
           # FrogPilot variables
-          if self.sm['frogpilotPlan'].laneWidthRight >= self.frogpilot_toggles.lane_detection_width or not self.frogpilot_toggles.nudgeless:
+          if self.sm['frogpilotPlan'].laneWidthRight >= self.frogpilot_toggles.lane_detection_width or not self.frogpilot_toggles.nudgeless or              self.frogpilot_toggles.equinox_lane_change:  # Equinox custom: the 0.8.14 helper checks room itself
             self.events.add(EventName.preLaneChangeRight)
           else:
             self.frogpilot_events.add(FrogPilotEventName.noLaneAvailable)

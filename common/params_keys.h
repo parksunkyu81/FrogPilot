@@ -225,6 +225,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EngageVolume", {PERSISTENT, INT, "101", "101", 2}},
     {"EquinoxPedalLevel", {PERSISTENT, INT, "1", "1", 0}},  // Equinox custom: 0 LOW, 1 MID, 2 HIGH, 3 AUTO
     {"EquinoxFollowLearn", {PERSISTENT, STRING}},  // Equinox custom: learned following-gap scale (JSON)
+    {"EquinoxLaneChange", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 lane change / turn desire (equinox_desire.py)
+    {"EquinoxLaneChangeLowSpeed", {PERSISTENT, INT, "30", "30", 0}},  // Equinox custom: 0.8.14 LaneChangeLowSpeed [km/h], 30/40/50/60
+    {"EquinoxTurnDesire", {PERSISTENT, INT, "0", "0", 0}},  // Equinox custom: 0.8.14 turn desire, 0 shadow (log only), 1 on
     {"EquinoxLaunchBoost", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 ActiveStopAccelBoost
     {"EquinoxStandstillLaunch", {PERSISTENT, INT, "1", "1", 0}},  // Equinox custom: 0.8.14 StandstillAutoLaunch, 0 off, 1 shadow (log only)
     {"Fahrenheit", {PERSISTENT, BOOL, "0", "0", 3}},

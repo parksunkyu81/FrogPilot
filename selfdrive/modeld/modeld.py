@@ -32,6 +32,7 @@ from openpilot.selfdrive.modeld.models.commonmodel_pyx import DrivingModelFrame,
 from openpilot.selfdrive.modeld.runners.tinygrad_helpers import qcom_tensor_from_opencl_address
 
 from openpilot.frogpilot.common import frogpilot_model_utilities, frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_desire import EquinoxDesireHelper
 
 
 PROCESS_NAME = "selfdrive.modeld.modeld"
@@ -345,6 +346,11 @@ def main(demo=False):
 
   DH = DesireHelper()
 
+  # Equinox custom: the 0.8.14 lane change / turn desire on this car (EquinoxLaneChange).
+  # Any error in it hands the drive back to FrogPilot's DesireHelper.
+  EDH = EquinoxDesireHelper() if CP.carFingerprint == "CHEVROLET_EQUINOX_CC" else None
+  LCH = DH   # whichever helper made the last desire
+
   # FrogPilot variables
   sm = sm.extend(['frogpilotPlan', 'frogpilotProcessState'])
 
@@ -390,7 +396,7 @@ def main(demo=False):
       meta_extra = meta_main
 
     sm.update(0)
-    desire = DH.desire
+    desire = LCH.desire
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["roadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
@@ -466,11 +472,20 @@ def main(demo=False):
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, sm['frogpilotPlan'], frogpilot_toggles)
-      modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
-      modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
-      drivingdata_send.drivingModelData.meta.laneChangeState = DH.lane_change_state
-      drivingdata_send.drivingModelData.meta.laneChangeDirection = DH.lane_change_direction
+      LCH = DH
+      if EDH is not None and frogpilot_toggles.equinox_lane_change:
+        try:
+          EDH.update_frogpilot(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, frogpilot_toggles)
+          LCH = EDH
+        except Exception:
+          cloudlog.exception("equinox_desire failed, back to FrogPilot's DesireHelper for this drive")
+          EDH = None
+      if LCH is DH:
+        DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, sm['frogpilotPlan'], frogpilot_toggles)
+      modelv2_send.modelV2.meta.laneChangeState = LCH.lane_change_state
+      modelv2_send.modelV2.meta.laneChangeDirection = LCH.lane_change_direction
+      drivingdata_send.drivingModelData.meta.laneChangeState = LCH.lane_change_state
+      drivingdata_send.drivingModelData.meta.laneChangeDirection = LCH.lane_change_direction
 
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, live_calib_seen)
       pm.send('modelV2', modelv2_send)
@@ -480,7 +495,9 @@ def main(demo=False):
       # FrogPilot variables
       frogpilot_modelv2_send = messaging.new_message('frogpilotModelV2')
       frogpilot_modelv2_send.valid = modelv2_send.valid
-      frogpilot_modelv2_send.frogpilotModelV2.turnDirection = DH.turn_direction
+      frogpilot_modelv2_send.frogpilotModelV2.turnDirection = EDH.turn_direction_out if LCH is EDH else LCH.turn_direction
+      if LCH is EDH:
+        EDH.fill(frogpilot_modelv2_send.frogpilotModelV2)
 
       pm.send('frogpilotModelV2', frogpilot_modelv2_send)
     last_vipc_frame_id = meta_main.frame_id

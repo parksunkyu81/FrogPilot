@@ -24,7 +24,7 @@ private:
 
   QSet<QString> advancedLateralTuneKeys = {"ForceAutoTune", "ForceAutoTuneOff", "ForceTorqueController", "SteerDelay", "SteerFriction", "SteerKP", "SteerLatAccel", "SteerRatio"};
   QSet<QString> aolKeys = {"AlwaysOnLateralLKASButton", "PauseAOLOnBrake"};
-  QSet<QString> laneChangeKeys = {"LaneChangeTime", "LaneDetectionWidth", "MinimumLaneChangeSpeed", "NudgelessLaneChange", "OneLaneChange"};
+  QSet<QString> laneChangeKeys = {"EquinoxLaneChange", "EquinoxLaneChangeLowSpeed", "EquinoxTurnDesire", "LaneChangeTime", "LaneDetectionWidth", "MinimumLaneChangeSpeed", "NudgelessLaneChange", "OneLaneChange"};
   QSet<QString> lateralTuneKeys = {"NNFF", "NNFFLite", "TurnDesires"};
   QSet<QString> qolKeys = {"PauseLateralSpeed"};
 

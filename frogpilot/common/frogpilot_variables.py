@@ -883,6 +883,9 @@ SETTING_LABELS = {
   "DynamicPathWidth": {"name": "Dynamic Path Width"},
   "DynamicPedalsOnUI": {"name": "Gas / Brake Pedal Indicators (Dynamic)"},
   "EngageVolume": {"name": "Engage Volume", "unit": "%", "values": {0: "Muted", 101: "Auto"}},
+  "EquinoxLaneChange": {"name": "Smart Lane Changes and Turns"},
+  "EquinoxLaneChangeLowSpeed": {"name": "Nudge-Only Lane Changes Below", "unit": " km/h"},
+  "EquinoxTurnDesire": {"name": "Turn Steering", "values": {0: "Shadow", 1: "On"}},
   "EquinoxLaunchBoost": {"name": "Comma Pedal Launch Assist"},
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
   "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "Shadow"}},
@@ -1663,6 +1666,13 @@ class FrogPilotVariables:
     toggle.nudgeless = self.get_value("NudgelessLaneChange", condition=toggle.lane_changes)
     toggle.lane_detection_width = self.get_value("LaneDetectionWidth", cast=float, condition=toggle.nudgeless or toggle.conditional_signal_lane_detection, conversion=distance_conversion)
     toggle.one_lane_change = self.get_value("OneLaneChange", condition=toggle.lane_changes)
+
+    # Equinox custom: the 0.8.14 lane change / turn desire replaces FrogPilot's on this car
+    # (frogpilot/controls/lib/equinox_desire.py). Lane Change Delay, Minimum Lane Width,
+    # Minimum Lane Change Speed, One Lane Change and Turn Desires do not apply then.
+    toggle.equinox_lane_change = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.get_value("EquinoxLaneChange")
+    toggle.equinox_lane_change_low_speed = self.get_value("EquinoxLaneChangeLowSpeed", cast=int, condition=toggle.equinox_lane_change)
+    toggle.equinox_turn_desire = self.get_value("EquinoxTurnDesire", cast=int, condition=toggle.equinox_lane_change)
 
     lateral_tuning = self.get_value("LateralTune")
     toggle.nnff_selected = self.get_value("NNFF", condition=lateral_tuning)

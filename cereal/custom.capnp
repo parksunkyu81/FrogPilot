@@ -68,6 +68,29 @@ struct FrogPilotDeviceState @0xda96579883444c35 {
 struct FrogPilotModelDataV2 @0x80ae746ee2596b11 {
   turnDirection @0 :TurnDirection;
 
+  # Equinox custom: the 0.8.14 lane change / turn desire (equinox_desire.py), when it runs.
+  equinoxLaneChangeActive @1 :Bool;
+  # The desire handed to the model this frame (log.Desire). A turn desire blinks to
+  # none for a frame or two when it is re-pulsed.
+  equinoxDesire @2 :UInt8;
+  # A waiting lane change the car will still start by itself (0.8.14 autoLaneChangePending).
+  equinoxAutoLaneChangePending @3 :Bool;
+  # Why that waiting change cannot start now: 0 nothing, 1 a car in the blind zone
+  # (or within 2 s after), 2 no lane or room on that side, or a wall right beyond our line.
+  equinoxLaneChangeHoldReason @4 :UInt8;
+  # The latched turn (log.Desire turnLeft / turnRight, 0 none), how far the car has
+  # turned toward it [deg], and why the last one ended ("done", "cancel", "speed", ...).
+  equinoxTurnLatched @5 :UInt8;
+  equinoxTurnHeadingDeg @6 :Float32;
+  equinoxTurnEndReason @7 :Text;
+  # The turn came from the driver's blinker alone (no navigation).
+  equinoxTurnByDriver @8 :Bool;
+  # Turn shadow (EquinoxTurnDesire Shadow): the turn desire is worked out but not handed
+  # to the model. equinoxDesireComputed is the desire before that (equinoxDesire is what
+  # the model got).
+  equinoxTurnShadow @9 :Bool;
+  equinoxDesireComputed @10 :UInt8;
+
   enum TurnDirection {
     none @0;
     turnLeft @1;

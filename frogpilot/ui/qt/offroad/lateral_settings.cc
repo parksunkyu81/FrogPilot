@@ -46,6 +46,9 @@ FrogPilotLateralPanel::FrogPilotLateralPanel(FrogPilotSettingsWindow *parent, bo
     {"PauseAOLOnBrake", tr("Pause on Brake Press Below"), tr("<b>Pause \"Always On Lateral\" while you hold the brake below the speed you set, except at a full stop.</b><br><br>Steering picks back up as soon as you let go of the brake. With this off, it keeps steering while you brake."), ""},
 
     {"LaneChanges", tr("Lane Changes"), tr("<b>Allow openpilot to change lanes.</b>"), "../../frogpilot/assets/toggle_icons/icon_lane.svg"},
+    {"EquinoxLaneChange", tr("Smart Lane Changes and Turns"), tr("<b>Lane change and turn logic tuned for this Equinox.</b><br><br>Lane changes from 10 km/h. Below \"Nudge-Only Lane Changes Below\" a change waits for your push on the wheel and needs a lane or room on that side. A wall, guardrail or kerb right beyond the line, or a car in the blind zone (held 2 s after it leaves), holds the change, and a change that has just started goes back to the lane if a car comes into the blind zone. Between 5 and 30 km/h your turn signal starts a turn once the road opens on that side, held until the car has turned or you push the wheel back; whether it steers is set by \"Turn Steering\". Replaces \"Lane Change Delay\", \"Minimum Lane Width\", \"Minimum Lane Change Speed\", \"One Lane Change Per Signal\" and \"Steer Into Turns Below Lane Change Speed\" on this car."), ""},
+    {"EquinoxTurnDesire", tr("Turn Steering"), tr("<b>Whether openpilot steers into the turns that \"Smart Lane Changes and Turns\" starts.</b><br><br>\"Shadow\" works out when it would have started and ended each turn and logs it, but does not steer: you turn the wheel yourself. Lane changes are not affected. \"On\" lets it steer into the turn."), ""},
+    {"EquinoxLaneChangeLowSpeed", tr("Nudge-Only Lane Changes Below"), tr("<b>Below this speed a lane change starts only when you push the wheel toward it, never by itself, and only with a lane or room on that side.</b><br><br>Under 30 km/h a turn signal is as often a turn or a merge in a queue as a lane change."), ""},
     {"NudgelessLaneChange", tr("Automatic Lane Changes"), tr("<b>With your turn signal on, openpilot starts the lane change on its own instead of waiting for a small push on the wheel from you.</b><br><br>It waits out \"Lane Change Delay\" before moving over, skips the move below the minimum lane change speed, and stays out of lanes narrower than any \"Minimum Lane Width\" you set. It only holds off for a car beside you if your car came with factory blind spot monitoring, so without that hardware there is no blind spot check at all. Check that the lane is clear yourself before you signal."), ""},
     {"LaneChangeTime", tr("Lane Change Delay"), tr("<b>Delay between turn signal activation and the start of an automatic lane change.</b>"), ""},
     {"MinimumLaneChangeSpeed", tr("Minimum Lane Change Speed"), tr("<b>The slowest speed at which openpilot will change lanes for you.</b><br><br>Below this speed you steer into the lane change yourself. Set it to \"Any speed\" to let openpilot change lanes at any speed, but that also switches off \"Steer Into Turns Below Lane Change Speed\", which only ever runs below this number."), ""},
@@ -109,6 +112,11 @@ FrogPilotLateralPanel::FrogPilotLateralPanel(FrogPilotSettingsWindow *parent, bo
       lateralToggle = new FrogPilotParamValueControl(param, title, desc, icon, 0, 5, QString(), laneChangeTimeLabels, 0.1);
     } else if (param == "LaneDetectionWidth") {
       lateralToggle = new FrogPilotParamValueControl(param, title, desc, icon, 0, 15, QString(), std::map<float, QString>(), 0.1, true);
+    } else if (param == "EquinoxTurnDesire") {
+      std::vector<QString> equinoxTurnModes{tr("Shadow"), tr("On")};
+      lateralToggle = new ButtonParamControl(param, title, desc, icon, equinoxTurnModes);
+    } else if (param == "EquinoxLaneChangeLowSpeed") {
+      lateralToggle = new FrogPilotParamValueControl(param, title, desc, icon, 30, 60, tr(" km/h"), std::map<float, QString>(), 10);
     } else if (param == "MinimumLaneChangeSpeed") {
       lateralToggle = new FrogPilotParamValueControl(param, title, desc, icon, 0, 99, QString(), std::map<float, QString>(), 1, true);
 
@@ -160,7 +168,7 @@ FrogPilotLateralPanel::FrogPilotLateralPanel(FrogPilotSettingsWindow *parent, bo
     }
   }
 
-  QSet<QString> forceUpdateKeys = {"ForceAutoTune", "ForceAutoTuneOff", "ForceTorqueController", "LateralTune", "NNFF", "NudgelessLaneChange"};
+  QSet<QString> forceUpdateKeys = {"EquinoxLaneChange", "ForceAutoTune", "ForceAutoTuneOff", "ForceTorqueController", "LateralTune", "NNFF", "NudgelessLaneChange"};
   for (const QString &key : forceUpdateKeys) {
     QObject::connect(static_cast<ToggleControl*>(toggles[key]), &ToggleControl::toggleFlipped, this, &FrogPilotLateralPanel::updateToggles);
   }
@@ -317,6 +325,9 @@ void FrogPilotLateralPanel::updateToggles() {
   bool forcingAutoTuneOff = parent->hasAutoTune && params.getBool("ForceAutoTuneOff");
   bool forcingTorqueController = !parent->isAngleCar && params.getBool("ForceTorqueController");
   bool nudgelessLaneChange = params.getBool("NudgelessLaneChange");
+  // Equinox custom: the 0.8.14 lane change logic replaces these on this car
+  bool isEquinox = parent->carFingerprint == "CHEVROLET_EQUINOX_CC";
+  bool equinoxLaneChange = isEquinox && params.getBool("EquinoxLaneChange");
   bool usingNNFF = parent->hasNNFFLog && params.getBool("LateralTune") && params.getBool("NNFF");
   bool forcingAutoTune = !parent->hasAutoTune && !parent->isAngleCar && (parent->isTorqueCar || forcingTorqueController || usingNNFF) && params.getBool("ForceAutoTune");
 
@@ -348,12 +359,24 @@ void FrogPilotLateralPanel::updateToggles() {
       setVisible &= !parent->isTorqueCar || forcingTorqueController;
     }
 
+    else if (key == "EquinoxLaneChange") {
+      setVisible &= isEquinox;
+    }
+
+    else if (key == "EquinoxLaneChangeLowSpeed" || key == "EquinoxTurnDesire") {
+      setVisible &= equinoxLaneChange;
+    }
+
     else if (key == "LaneChangeTime") {
-      setVisible &= nudgelessLaneChange;
+      setVisible &= nudgelessLaneChange && !equinoxLaneChange;
     }
 
     else if (key == "LaneDetectionWidth") {
-      setVisible &= nudgelessLaneChange || frogpilotUIState()->frogpilot_scene.frogpilot_toggles.value("conditional_signal_lane_detection").toBool();
+      setVisible &= (nudgelessLaneChange && !equinoxLaneChange) || frogpilotUIState()->frogpilot_scene.frogpilot_toggles.value("conditional_signal_lane_detection").toBool();
+    }
+
+    else if (key == "MinimumLaneChangeSpeed" || key == "OneLaneChange" || key == "TurnDesires") {
+      setVisible &= !equinoxLaneChange;
     }
 
     else if (key == "NNFF") {
