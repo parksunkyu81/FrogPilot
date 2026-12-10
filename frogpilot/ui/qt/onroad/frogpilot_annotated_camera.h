@@ -1,5 +1,6 @@
 #pragma once
 
+#include "frogpilot/ui/qt/onroad/equinox_hud_data.h"
 #include "frogpilot/ui/qt/onroad/frogpilot_buttons.h"
 #include "selfdrive/ui/qt/widgets/cameraview.h"
 
@@ -49,6 +50,7 @@ public:
 
   QPoint dmIconPosition;
   QPoint equinoxCemPosition;  // Equinox custom: set by EquinoxHud, right of its wheel
+  EquinoxBlink equinoxBlink;  // Equinox custom: the blinker border strip and its label (EquinoxHud on)
   QPoint experimentalButtonPosition;
 
   QPolygonF track_adjacent_vertices[2];
@@ -71,6 +73,8 @@ private:
   void paintCompass(QPainter &p, const QPoint &position);
   void paintCurveSpeedControl(QPainter &p);
   void paintEquinoxCurveSpeed(QPainter &p);
+
+  EquinoxLaneStage equinoxLaneStage;
   void paintPausedIcon(QPainter &p, const QPoint &position, const QPixmap &icon);
   void paintPedalIcons(QPainter &p);
   void paintPendingSpeedLimit(QPainter &p);

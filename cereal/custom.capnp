@@ -90,6 +90,9 @@ struct FrogPilotModelDataV2 @0x80ae746ee2596b11 {
   # the model got).
   equinoxTurnShadow @9 :Bool;
   equinoxDesireComputed @10 :UInt8;
+  # The driver's blinker is on a navigation turn's side and the car will start that turn
+  # by itself (0.8.14 lateralPlan.turnAutoReady): the HUD's 회전 자동 시작.
+  equinoxTurnAutoReady @11 :Bool;
 
   enum TurnDirection {
     none @0;

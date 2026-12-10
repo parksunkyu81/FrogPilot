@@ -28,15 +28,19 @@ void FrogPilotOnroadWindow::updateState(const UIState &s, const FrogPilotUIState
   bool blindspotRight = carState.getRightBlindspot();
   bool blinkerLeft = carState.getLeftBlinker();
   bool blinkerRight = carState.getRightBlinker();
-  bool wasShown = showBlindspot || showFPS || showSignal || showSteering;
+  bool wasShown = showBlindspot || showEquinoxBlink || showFPS || showSignal || showSteering;
+  // Equinox custom: with the 0.8.14 HUD the blinker blinks on the border's side in its lane-change
+  // stage colour (0.8.14 OnroadWindow); FrogPilot's blinker and blind spot borders stay off.
+  const bool equinoxHud = frogpilot_toggles.value(QLatin1String("equinox_hud")).toBool();
+  showEquinoxBlink = equinoxHud && equinoxBlink.side != 0;
 
   torque = -carControl.getActuators().getTorque();
 
-  showBlindspot = (blindspotLeft || blindspotRight) && frogpilot_toggles.value(QLatin1String("blind_spot_metrics")).toBool();
+  showBlindspot = (blindspotLeft || blindspotRight) && frogpilot_toggles.value(QLatin1String("blind_spot_metrics")).toBool() && !equinoxHud;
   showFPS = frogpilot_toggles.value(QLatin1String("show_fps")).toBool();
-  showSignal = (blinkerLeft || blinkerRight) && frogpilot_toggles.value(QLatin1String("signal_metrics")).toBool();
+  showSignal = (blinkerLeft || blinkerRight) && frogpilot_toggles.value(QLatin1String("signal_metrics")).toBool() && !equinoxHud;
   // Equinox custom: the HUD's 조향 신호 tile shows the steering torque instead
-  showSteering = frogpilot_toggles.value(QLatin1String("steering_metrics")).toBool() && !frogpilot_toggles.value(QLatin1String("equinox_hud")).toBool();
+  showSteering = frogpilot_toggles.value(QLatin1String("steering_metrics")).toBool() && !equinoxHud;
 
   if (showSteering) {
     float absTorque = std::abs(torque);
@@ -92,13 +96,13 @@ void FrogPilotOnroadWindow::updateState(const UIState &s, const FrogPilotUIState
                           .arg(qRound(avgFPS));
   }
 
-  if (showBlindspot || showFPS || showSignal || showSteering || wasShown) {
+  if (showBlindspot || showEquinoxBlink || showFPS || showSignal || showSteering || wasShown) {
     update();
   }
 }
 
 void FrogPilotOnroadWindow::paintEvent(QPaintEvent *event) {
-  if (!showSteering && !showBlindspot && !showSignal && !showFPS) {
+  if (!showSteering && !showBlindspot && !showEquinoxBlink && !showSignal && !showFPS) {
     return;
   }
 
@@ -115,8 +119,27 @@ void FrogPilotOnroadWindow::paintEvent(QPaintEvent *event) {
     paintSteeringTorqueBorder(p);
   }
 
+  if (showEquinoxBlink) {
+    paintEquinoxBlinkBorder(p);
+  }
+
   if (showFPS) {
     paintFPS(p);
+  }
+}
+
+// Equinox custom: 0.8.14's 30 px blinker strip is FrogPilot's whole 30 px side border
+void FrogPilotOnroadWindow::paintEquinoxBlinkBorder(QPainter &p) {
+  if (!equinoxBlink.lit) {
+    return;
+  }
+
+  const QColor color = equinoxLaneStageColor(equinoxBlink.stage);
+  if (equinoxBlink.side & 1) {
+    p.fillRect(QRect(rect.x(), rect.y(), UI_BORDER_SIZE, rect.height()), color);
+  }
+  if (equinoxBlink.side & 2) {
+    p.fillRect(QRect(rect.x() + rect.width() - UI_BORDER_SIZE, rect.y(), UI_BORDER_SIZE, rect.height()), color);
   }
 }
 

@@ -48,6 +48,20 @@ static constexpr int WHEEL_GAP = 22;
 // as in the approved layout (docs/equinox/hud_layout_cem.html, TASK-093).
 static constexpr int CEM_BADGE_LIFT = 3;
 
+// Right column (0.8.14 onroad.h): the turn-info box and the route map above it,
+// RIGHT_COLUMN_W wide, everything in the box scaled by RIGHT_COLUMN_K.
+static constexpr float RIGHT_COLUMN_K = 1.15f;
+static constexpr int RIGHT_COLUMN_W = 634;   // 551 * 1.15
+static constexpr int RIGHT_COLUMN_MARGIN = 21;
+static constexpr int TURN_ICON = (int)(140 * RIGHT_COLUMN_K + 0.5f);   // 161
+// The blinker label's height on the old turn arrow (0.8.14 TURN_ARROW_H)
+static constexpr int TURN_ARROW_H = 64;
+// Route map: 510 tall over the turn box, 12 px clear, and kept RECORDER_GAP
+// clear under FrogPilot's experimental mode button (0.8.14: its record button)
+static constexpr int ROUTE_MAP_H = 510;
+static constexpr int ROUTE_MAP_BOX_GAP = 12;
+static constexpr int RECORDER_GAP = 19;
+
 // 0.8.14 util.cc configFont: each (family, size, style) built once.
 static void configFont(QPainter &p, const QString &family, int size, const QString &style) {
   static auto *cache = new QHash<QString, QFont>;
@@ -204,10 +218,21 @@ EquinoxHud::EquinoxHud() {
   const int wheel_icon_size = radius * 6 / 5 * 11 / 10 - 2 * WHEEL_FACE_RING;
   ic_wheel = QPixmap("../../frogpilot/assets/other_images/equinox/equinox_wheel_chevy.png")
                .scaled(wheel_icon_size, wheel_icon_size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+
+  // Turn-info box icons, xTurnInfo 1..7 (0.8.14 ic_nav_*)
+  static const char *const NAV_ICONS[7] = {
+    "direction_turn_left", "direction_turn_right", "direction_fork_slight_left", "direction_fork_slight_right",
+    "direction_rotary", "direction_tollgate", "direction_turn_uturn",
+  };
+  for (int i = 0; i < 7; i++) {
+    ic_nav_[i] = QPixmap(QString("../../frogpilot/assets/other_images/equinox/equinox_%1.png").arg(NAV_ICONS[i]))
+                   .scaled(TURN_ICON, TURN_ICON, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+  }
 }
 
 void EquinoxHud::updateState(const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles) {
   fillEquinoxHudData(data_, s, fs, toggles);
+  fpsm_ = fs.sm.get();
   updatePedalIcon();
 
   // Lead readout (0.8.14 drawHud)
@@ -308,10 +333,15 @@ void EquinoxHud::draw(QPainter &p, const QRect &surface_rect) {
 
   drawHeader(p);
   if (data_.started) {
-    // drawSpeed first: drawSpeedLimit and drawBottomIcons place off its panel.
+    // 0.8.14 drawHud order. drawSpeed first: drawSpeedLimit and drawBottomIcons place off its panel.
     drawSpeed(p);
     drawSpeedLimit(p);
+    drawTurnSignalLabel(p);
+    drawTurnInfo(p);
     drawBottomIcons(p);
+    drawRouteMap(p);
+    // Last, over everything: under the turn box and the map the glow barely showed
+    drawBlindSpot(p);
   }
 
   p.restore();
@@ -1117,6 +1147,320 @@ void EquinoxHud::drawLeadBox(QPainter &p, const QPointF &vd, float px_per_m, con
     p.drawRoundedRect(pill, pill_h / 2.0, pill_h / 2.0);
     p.setPen(QColor(255, 255, 255));
     p.drawText(pill, Qt::AlignCenter, lead_info_);
+  }
+  p.restore();
+}
+
+// ***** U3: right side *****
+
+// 0.8.14 rightColumnLayout: the turn-info box, bottom right
+QRect EquinoxHud::turnBox() const {
+  constexpr int BOX_H = (int)(210 * RIGHT_COLUMN_K + 0.5f);   // 242
+  constexpr int INFO_CLEAR = 50 - BOTTOM_ROW_DROP;
+  return QRect(width() - RIGHT_COLUMN_MARGIN - RIGHT_COLUMN_W, height() - 10 - BOX_H - INFO_CLEAR,
+               RIGHT_COLUMN_W, BOX_H);
+}
+
+// 0.8.14 drawTurnSignals: the blinker's lane-change stage as a label in a dark
+// box edged in the stage colour, centred on the screen. The blinking strip is
+// FrogPilot's border (FrogPilotOnroadWindow::paintEquinoxBlinkBorder).
+void EquinoxHud::drawTurnSignalLabel(QPainter &p) {
+  if (frogpilot_nvg == nullptr) return;
+  const EquinoxBlink &blink = frogpilot_nvg->equinoxBlink;
+  if (blink.label.isEmpty()) return;
+  const QString &label = blink.label;
+  const QColor color = equinoxLaneStageColor(blink.stage);
+  const int cy = height() / 2;
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setOpacity(1.0);
+
+  constexpr qreal PAD_X = 40, PAD_Y = 22;
+  configFont(p, "Open Sans", 80, "Bold");
+  // A long label (회전 자동 시작) gets a smaller font rather than a box that
+  // reaches the tile group on the left
+  const qreal max_w = width() - 2. * 650;
+  const qreal tw80 = QFontMetricsF(p.font()).horizontalAdvance(label);
+  if (tw80 + 2 * PAD_X > max_w && tw80 > 0) {
+    configFont(p, "Open Sans", std::max(40, int(80 * (max_w - 2 * PAD_X) / tw80)), "Bold");
+  }
+  const QFontMetricsF fm(p.font());
+  const qreal ink = fm.tightBoundingRect("차선변경").height();
+  const qreal tw = fm.horizontalAdvance(label);
+  const qreal mid_y = cy - TURN_ARROW_H - 30 - 30;
+  const QRectF box(width() / 2. - tw / 2 - PAD_X, mid_y - ink / 2 - PAD_Y, tw + 2 * PAD_X, ink + 2 * PAD_Y);
+  p.setPen(QPen(color, 5));
+  p.setBrush(QColor(0, 0, 0, 190));
+  p.drawRoundedRect(box, 18, 18);
+  p.setPen(color);
+  p.drawText(QPointF(width() / 2. - tw / 2, mid_y + ink / 2 - 2), label);
+  p.restore();
+}
+
+// Text with a dark drop shadow. y is the baseline; centre = true centres it on x.
+static void drawShadowText(QPainter &p, qreal x, qreal y, const QString &text, const QColor &color, bool centre) {
+  if (text.isEmpty()) return;
+  const qreal w = centre ? QFontMetricsF(p.font()).horizontalAdvance(text) : 0.;
+  const QPointF pos(x - w / 2., y);
+  p.setPen(QColor(0, 0, 0, 200));
+  p.drawText(pos + QPointF(3, 3), text);
+  p.setPen(color);
+  p.drawText(pos, text);
+}
+
+// At most two lines no wider than avail, broken at a space or before '(' in
+// reach, else anywhere; the second line elided if it still does not fit.
+static QStringList wrapTwoLines(const QFontMetricsF &fm, const QString &text, qreal avail) {
+  if (fm.horizontalAdvance(text) <= avail) return {text};
+  int fit = 1;
+  while (fit < text.size() && fm.horizontalAdvance(text.left(fit + 1)) <= avail) fit++;
+  int cut = fit;
+  for (int i = fit; i > fit / 2; i--) {
+    if (i < text.size() && (text[i] == ' ' || text[i] == '(')) { cut = i; break; }
+  }
+  const QString first = text.left(cut).trimmed();
+  const QString rest = text.mid(cut).trimmed();
+  return {first, fm.elidedText(rest, Qt::ElideRight, avail)};
+}
+
+// 0.8.14 drawTurnInfo: shown only while a route is guided. Left column the
+// turn icon (ATC backdrop) and its distance; beside it three rows:
+//   1  the guidance text as a 방면, then the turn in words ("초량2동 방면 좌회전")
+//   2  "도착: 75분(13:19)" and the distance to the destination
+//   3  the camera description (green tag), else the road name
+void EquinoxHud::drawTurnInfo(QPainter &p) {
+  if (!data_.nda_fresh) return;
+  const int go_dist = data_.go_pos_dist;
+  const int go_time = data_.go_pos_time;
+  if (!(go_dist > 0 && go_time > 0)) return;
+  if (width() < 1200) return;
+
+  auto K = [](qreal v) { return v * RIGHT_COLUMN_K; };
+  auto KF = [](int px) { return (int)std::lround(px * RIGHT_COLUMN_K); };
+  const QRect box = turnBox();
+  const qreal x0 = box.left(), y0 = box.top();
+  const qreal box_w = box.width(), box_h = box.height();
+
+  const qreal COL_PAD = K(8), COL_W = K(160);
+  const qreal col_cx = x0 + COL_PAD + COL_W / 2;
+  const qreal icon_cy = y0 + K(6) + K(70);
+  const qreal dist_base = y0 + box_h - K(16);
+  const qreal tx = x0 + COL_PAD + COL_W + K(16);
+  const qreal tr = x0 + box_w - K(18);
+  const qreal avail = tr - tx;
+  const qreal row1_base = y0 + K(54);
+  const qreal row2_base = y0 + K(118);
+  const qreal row3_base = y0 + box_h - K(20);
+
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setOpacity(1.0);
+
+  p.setPen(QPen(QColor(255, 255, 255), 2));
+  p.setBrush(QColor(0, 0, 0, 120));
+  p.drawRoundedRect(QRectF(x0, y0, box_w, box_h), K(30), K(30));
+
+  const QColor white(255, 255, 255);
+
+  const int turn_info = data_.turn_info;
+  if (turn_info > 0) {
+    const QString &atc = data_.atc_type;
+    if (!atc.isEmpty() && !atc.startsWith("none")) {
+      QColor fill(0, 228, 48);                                       // acting
+      if (atc.contains("prepare")) fill = QColor(20, 110, 230);     // not yet in range
+      else if (atc.contains("canceled")) fill = QColor(150, 150, 150, 170);
+      p.setPen(QPen(QColor(0, 0, 0), 1));
+      p.setBrush(fill);
+      p.drawRoundedRect(QRectF(x0 + COL_PAD, y0 + K(6), COL_W, box_h - K(12)), K(15), K(15));
+    }
+
+    const QPixmap *icon = turn_info >= 1 && turn_info <= 7 ? &ic_nav_[turn_info - 1] : nullptr;
+    if (icon != nullptr && !icon->isNull()) {
+      p.drawPixmap(QPointF(col_cx - icon->width() / 2., icon_cy - icon->height() / 2.), *icon);
+    } else {
+      const QString t = turn_info == 6 ? QString("TG")
+                      : turn_info == 8 ? QString("목적지")
+                      : QString("감속:%1").arg(turn_info);
+      configFont(p, "Open Sans", KF(42), "Bold");
+      drawShadowText(p, col_cx, icon_cy + K(14), t, white, true);
+    }
+
+    const int dist = (int)data_.dist_to_turn;
+    if (dist > 0) {
+      const QString d = dist < 1000 ? QString("%1 m").arg(dist)
+                                    : QString("%1 km").arg(dist / 1000.0, 0, 'f', 1);
+      int dist_px = KF(52);
+      for (; dist_px > KF(34); dist_px -= 2) {
+        configFont(p, "Open Sans", dist_px, "Bold");
+        if (QFontMetricsF(p.font()).horizontalAdvance(d) <= COL_W - K(10)) break;
+      }
+      configFont(p, "Open Sans", dist_px, "Bold");
+      drawShadowText(p, col_cx, dist_base, d, white, true);
+    }
+  }
+
+  constexpr float TEXT_K = 0.85f;
+  auto TF = [&](int px) { return (int)std::lround(px * RIGHT_COLUMN_K * TEXT_K); };
+  constexpr qreal PAIR_GAP = 16;
+
+  // `left` from tx and `right` ending at tr, both at the largest size from
+  // `from` down to `floor` that keeps them PAIR_GAP apart; left elided if even
+  // the floor does not fit.
+  auto pairRow = [&](qreal base, const QString &left, const QString &right, int from, int floor) {
+    int px = from;
+    for (; px > floor; px--) {
+      configFont(p, "Open Sans", px, "Bold");
+      const QFontMetricsF fm(p.font());
+      if (fm.horizontalAdvance(left) + PAIR_GAP + fm.horizontalAdvance(right) <= avail) break;
+    }
+    configFont(p, "Open Sans", px, "Bold");
+    const QFontMetricsF fm(p.font());
+    const qreal right_w = right.isEmpty() ? 0 : fm.horizontalAdvance(right);
+    if (!right.isEmpty()) drawShadowText(p, tr - right_w, base, right, white, false);
+    const qreal left_w = avail - (right.isEmpty() ? 0 : right_w + PAIR_GAP);
+    drawShadowText(p, tx, base, fm.elidedText(left, Qt::ElideRight, left_w), white, false);
+  };
+
+  const QDateTime eta = QDateTime::currentDateTimeUtc().toOffsetFromUtc(9 * 3600).addSecs(go_time);
+  const QString km = go_dist < 10000 ? QString("%1km").arg(go_dist / 1000.0, 0, 'f', 1)
+                                     : QString("%1km").arg(go_dist / 1000);
+  const QString dur = QString("%1분").arg((go_time + 59) / 60);
+  QString tbt = data_.tbt_text;
+  const QString BANGMYEON = QString::fromUtf8("방면");
+  if (!tbt.isEmpty() && turn_info != 8 && !tbt.endsWith(BANGMYEON)) tbt += " " + BANGMYEON;
+  QString turn_word;
+  switch (turn_info) {
+    case 1: turn_word = "좌회전"; break;
+    case 2: turn_word = "우회전"; break;
+    case 3: turn_word = "왼쪽 분기"; break;
+    case 4: turn_word = "오른쪽 분기"; break;
+    case 5: turn_word = "회전교차로"; break;
+    case 6: turn_word = "톨게이트"; break;
+    case 7: turn_word = "유턴"; break;
+    default: break;   // 8, the destination: the icon column already says 목적지
+  }
+  // Row 1: the 방면 (elided if need be) and the turn word right after it, one
+  // size from TF(52) down to TF(40) until they fit
+  auto row1 = [&]() {
+    const qreal GAP = 14;
+    int px = TF(52);
+    for (; px > TF(40); px--) {
+      configFont(p, "Open Sans", px, "Bold");
+      const QFontMetricsF fm(p.font());
+      qreal need = fm.horizontalAdvance(tbt);
+      if (!turn_word.isEmpty()) need += (tbt.isEmpty() ? 0 : GAP) + fm.horizontalAdvance(turn_word);
+      if (need <= avail) break;
+    }
+    configFont(p, "Open Sans", px, "Bold");
+    const QFontMetricsF fm(p.font());
+    const qreal turn_w = turn_word.isEmpty() ? 0 : fm.horizontalAdvance(turn_word) + (tbt.isEmpty() ? 0 : GAP);
+    const QString shown = fm.elidedText(tbt, Qt::ElideRight, std::max<qreal>(0, tr - tx - turn_w));
+    if (!shown.isEmpty()) drawShadowText(p, tx, row1_base, shown, white, false);
+    if (!turn_word.isEmpty()) {
+      const qreal x = tx + (shown.isEmpty() ? 0 : fm.horizontalAdvance(shown) + GAP);
+      drawShadowText(p, x, row1_base, turn_word, white, false);
+    }
+  };
+  const QString &sdi = data_.sdi_descr;
+  const QString &road = data_.road_name;
+
+  // Row 3: the road name, or the camera tag in its place. A tag that does not
+  // fit one line down to TF(40) wraps onto rows 2-3 at TF(50), hiding row 2.
+  bool tag_two_lines = false;
+  if (sdi.isEmpty()) {
+    pairRow(row3_base, road, QString(), TF(50), TF(40));
+  } else {
+    const qreal tag_avail = avail - K(10);
+    int px = TF(50);
+    for (; px > TF(40); px--) {
+      configFont(p, "Open Sans", px, "Bold");
+      if (QFontMetricsF(p.font()).horizontalAdvance(sdi) <= tag_avail) break;
+    }
+    configFont(p, "Open Sans", px, "Bold");
+    QStringList lines{sdi};
+    if (QFontMetricsF(p.font()).horizontalAdvance(sdi) > tag_avail) {
+      configFont(p, "Open Sans", TF(50), "Bold");
+      lines = wrapTwoLines(QFontMetricsF(p.font()), sdi, tag_avail);
+    }
+    tag_two_lines = lines.size() > 1;
+    const QFontMetricsF fm(p.font());
+    const qreal LINE = row3_base - row2_base;
+    const qreal INK_UP = K(48) * TEXT_K, INK_DOWN = K(12) * TEXT_K;
+    const qreal first_base = row3_base - LINE * (lines.size() - 1);
+    qreal tw = 0;
+    for (const auto &l : lines) tw = std::max(tw, fm.horizontalAdvance(l));
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 228, 48));
+    p.drawRoundedRect(QRectF(tx - K(10), first_base - INK_UP, tw + K(20), row3_base + INK_DOWN - (first_base - INK_UP)), K(10), K(10));
+    for (int i = 0; i < lines.size(); i++) drawShadowText(p, tx, first_base + LINE * i, lines[i], white, false);
+  }
+  // A 방면 too long to share row 1 with the turn word even at TF(40) gets row 1
+  // to itself and the turn word takes row 2 (the 도착 row hidden meanwhile).
+  bool split_turn = false;
+  if (!tag_two_lines && !tbt.isEmpty() && !turn_word.isEmpty()) {
+    configFont(p, "Open Sans", TF(40), "Bold");
+    const QFontMetricsF fm(p.font());
+    split_turn = fm.horizontalAdvance(tbt) + 14 + fm.horizontalAdvance(turn_word) > avail;
+  }
+  if (split_turn) {
+    pairRow(row1_base, tbt, QString(), TF(52), TF(34));
+    pairRow(row2_base, turn_word, QString(), TF(52), TF(40));
+  } else {
+    row1();
+    if (!tag_two_lines) {
+      pairRow(row2_base, QString("도착: %1(%2)").arg(dur, eta.toString("HH:mm")), km, TF(52), TF(34));
+    }
+  }
+
+  p.restore();
+}
+
+// 0.8.14 drawRouteMap: the whole route (or the zoomed lane change) right on
+// top of the turn-info box, same edges, 12 px clear, never above RECORDER_GAP
+// under FrogPilot's experimental mode button.
+void EquinoxHud::drawRouteMap(QPainter &p) {
+  if (!data_.nda_fresh || fpsm_ == nullptr) return;
+  const QRect turn_box = turnBox();
+  int min_top = 10;
+  if (frogpilot_nvg != nullptr && scale_ > 0.0f) {
+    const int btn_bottom = static_cast<int>(std::ceil((frogpilot_nvg->experimentalButtonPosition.y() + btn_size) / scale_));
+    min_top = std::max(min_top, btn_bottom + RECORDER_GAP);
+  }
+  const int bottom = turn_box.top() - ROUTE_MAP_BOX_GAP;
+  const int top = std::max(min_top, bottom - ROUTE_MAP_H);
+  route_map_.draw(p, QRect(turn_box.left(), top, turn_box.width(), bottom - top),
+                  (*fpsm_)["equinoxNavi"].getEquinoxNavi(), data_.lc_state, data_.lc_dir);
+}
+
+// 0.8.14 drawBlindSpot: Side Blind Zone Alert (carState.left/rightBlindspot)
+// as a red glow fading in from that screen edge and a small car marker low on
+// that edge.
+void EquinoxHud::drawBlindSpot(QPainter &p) {
+  const bool sides[2] = {data_.blindspot_left, data_.blindspot_right};
+  if (!sides[0] && !sides[1]) return;
+  constexpr int GLOW_W = 150;
+  constexpr int CAR_W = 44, CAR_H = 70, CAR_MARGIN = 26;
+  const int top = header_h;
+  const int h = height() - top;
+  p.save();
+  p.setPen(Qt::NoPen);
+  for (int i = 0; i < 2; i++) {
+    if (!sides[i]) continue;
+    const bool left = i == 0;
+    const int x0 = left ? 0 : width() - GLOW_W;
+    QLinearGradient glow(left ? 0 : width(), 0, left ? GLOW_W : width() - GLOW_W, 0);
+    glow.setColorAt(0.0, QColor(235, 30, 30, 200));
+    glow.setColorAt(1.0, QColor(235, 30, 30, 0));
+    p.setBrush(glow);
+    p.drawRect(x0, top, GLOW_W, h);
+
+    const int cx = left ? CAR_MARGIN : width() - CAR_MARGIN - CAR_W;
+    const int cy = height() * 2 / 3 - CAR_H / 2;
+    p.setBrush(QColor(255, 255, 255, 235));
+    p.drawRoundedRect(cx, cy, CAR_W, CAR_H, 12, 12);
+    p.setBrush(QColor(235, 30, 30, 235));
+    p.drawRoundedRect(cx + 7, cy + 10, CAR_W - 14, 18, 5, 5);           // windscreen
+    p.drawRoundedRect(cx + 7, cy + CAR_H - 22, CAR_W - 14, 12, 4, 4);   // rear window
   }
   p.restore();
 }

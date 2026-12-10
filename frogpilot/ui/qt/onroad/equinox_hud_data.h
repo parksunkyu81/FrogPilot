@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QColor>
 #include <QJsonObject>
+#include <QString>
 
 #include "selfdrive/ui/ui.h"
 #include "frogpilot/ui/frogpilot_ui.h"
@@ -57,6 +59,24 @@ struct EquinoxHudData {
   int sec_dist = 0;
   int bump_dist = 0;
 
+  // Turn-info box and route map (U3), from equinoxNavi while nda_fresh
+  int turn_info = 0;          // xTurnInfo: 1 left, 2 right, 3/4 fork, 5 rotary, 6 toll, 7 U-turn, 8 destination
+  float dist_to_turn = 0.0f;  // xDistToTurn [m]
+  int go_pos_dist = 0;        // metres to the destination, 0 without a route
+  int go_pos_time = 0;        // seconds to the destination
+  QString tbt_text;
+  QString sdi_descr;
+  QString road_name;
+  QString atc_type;           // "none" until ATC (P2)
+
+  // Lane change state / direction (modelV2.meta), for the route map's zoomed view
+  int lc_state = 0;
+  int lc_dir = 0;
+
+  // Blind Zone Alert (carState)
+  bool blindspot_left = false;
+  bool blindspot_right = false;
+
   // FrogPilot's speed limit, shown on the board when TmapNDA has none (km/h)
   int slc_limit_kph = 0;
 
@@ -70,3 +90,29 @@ struct EquinoxHudData {
 };
 
 void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles);
+
+// Equinox custom: the blinker on the screen border and its lane-change label
+// (0.8.14 OnroadWindow::updateState, drawTurnSignals, laneChangeStage). One
+// stage per frame, worked out by FrogPilotAnnotatedCameraWidget::updateState:
+// FrogPilotOnroadWindow paints the border strip, EquinoxHud the label.
+struct EquinoxBlink {
+  int side = 0;       // 0 off, 1 left, 2 right, 3 hazards (both)
+  bool lit = false;   // in the lit part of the blink period
+  int stage = 0;      // equinoxLaneStageColor
+  QString label;      // 차선변경 중, 자동 대기, ...; empty with hazards or nothing to say
+};
+
+// 0 sky blue (the driver moves over), 1 / 2 orange (2 blinks faster), 3 red
+// (blocked), 4 green (the car will move over by itself)
+QColor equinoxLaneStageColor(int stage);
+
+class EquinoxLaneStage {
+public:
+  void update(EquinoxBlink &b, const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles);
+
+private:
+  int stage(const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles, QString *label);
+
+  double turn_desire_t_ = -1e9;
+  bool turn_slow_ = false;
+};

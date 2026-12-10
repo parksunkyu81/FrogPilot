@@ -7,6 +7,7 @@
 #include <QString>
 
 #include "frogpilot/ui/qt/onroad/equinox_hud_data.h"
+#include "frogpilot/ui/qt/onroad/equinox_route_map.h"
 #include "frogpilot/ui/qt/onroad/frogpilot_annotated_camera.h"
 
 // Equinox custom: the 0.8.14 onroad HUD (EON fork, selfdrive/ui/qt/onroad.cc)
@@ -22,6 +23,9 @@
 // U2: the left side (clock and info line, status tiles, speed panel, speed
 // limit board, NDA badge, wheel) and the lead box. The CEM and CSC boxes stay
 // FrogPilot's, placed beside the wheel through equinoxCemPosition.
+// U3: the right side (route map, turn-info box), the blinker's lane-change
+// label and the blind zone glow. The blinker strip itself is FrogPilot's
+// border (FrogPilotOnroadWindow, EquinoxBlink).
 class EquinoxHud {
 public:
   EquinoxHud();
@@ -40,6 +44,11 @@ private:
   void drawSpeed(QPainter &p);
   void drawSpeedLimit(QPainter &p);
   void drawBottomIcons(QPainter &p);
+  void drawTurnSignalLabel(QPainter &p);
+  void drawTurnInfo(QPainter &p);
+  void drawRouteMap(QPainter &p);
+  void drawBlindSpot(QPainter &p);
+  QRect turnBox() const;
   void updatePedalIcon();
 
   int width() const { return logical_w_; }
@@ -48,6 +57,8 @@ private:
   static constexpr int LOGICAL_H = 1040;
 
   EquinoxHudData data_;
+  const SubMaster *fpsm_ = nullptr;   // equinoxNavi for the route map
+  RouteMapView route_map_;
   int logical_w_ = 2141;
   float scale_ = 1.0f;
 
@@ -72,4 +83,5 @@ private:
   QPixmap ic_nda;
   QPixmap ic_hda;
   QPixmap ic_wheel;
+  QPixmap ic_nav_[7];   // xTurnInfo 1..7: turn left / right, fork left / right, rotary, tollgate, U-turn
 };

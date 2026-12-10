@@ -246,6 +246,12 @@ void FrogPilotAnnotatedCameraWidget::updateState(const UIState &s, const FrogPil
 
   hideBottomIcons = alertHeight != 0;
   equinoxHud = frogpilot_toggles.value(QLatin1String("equinox_hud")).toBool();
+  // Equinox custom: the 0.8.14 blinker strip and lane-change label replace FrogPilot's turn signals
+  if (equinoxHud) {
+    equinoxLaneStage.update(equinoxBlink, s, fs, frogpilot_toggles);
+  } else {
+    equinoxBlink = EquinoxBlink();
+  }
 
   bool showSpeedLimits = frogpilot_toggles.value(QLatin1String("show_speed_limits")).toBool() || frogpilot_toggles.value(QLatin1String("speed_limit_controller")).toBool();
   speedLimitSignHeight = showSpeedLimits ? (frogpilot_toggles.value(QLatin1String("speed_limit_vienna")).toBool() ? 176 : 186) + 12 : 0;
@@ -299,7 +305,7 @@ void FrogPilotAnnotatedCameraWidget::updateState(const UIState &s, const FrogPil
   }
 
   staticSignalRect = QRect();
-  if ((blinkerLeft || blinkerRight) && signalStyle == "static" && (standstillDuration == 0 || !standstillTimerRect.isNull())) {
+  if (!equinoxHud && (blinkerLeft || blinkerRight) && signalStyle == "static" && (standstillDuration == 0 || !standstillTimerRect.isNull())) {
     int signalXPosition = blinkerLeft ? (rect().center().x() * 0.75) - signalWidth : rect().center().x() * 1.25;
     if (standstillDuration != 0) {
       signalXPosition = blinkerLeft ? standstillTimerRect.left() - UI_BORDER_SIZE - signalWidth : standstillTimerRect.right() + UI_BORDER_SIZE;
@@ -1219,11 +1225,12 @@ void FrogPilotAnnotatedCameraWidget::paintWorldWidgets(QPainter &p) {
   }
 
   roadNameRect = QRect();
-  if (alertHeight == 0 && frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool()) {
+  // Equinox custom: the HUD's turn-info box shows the road name, its border strip the blinker
+  if (alertHeight == 0 && !equinoxHud && frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool()) {
     paintRoadName(p);
   }
 
-  if ((blinkerLeft || blinkerRight) && signalStyle != "None" && signalStyle != "static") {
+  if (!equinoxHud && (blinkerLeft || blinkerRight) && signalStyle != "None" && signalStyle != "static") {
     paintTurnSignals(p);
   }
 }

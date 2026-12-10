@@ -78,6 +78,7 @@ void OnroadWindow::updateState(const UIState &s) {
   frogpilot_onroad->setGeometry(rect());
 
   frogpilot_nvg->updateState(s, fs);
+  frogpilot_onroad->equinoxBlink = frogpilot_nvg->equinoxBlink;  // Equinox custom
   frogpilot_onroad->updateState(s, fs);
 }
 

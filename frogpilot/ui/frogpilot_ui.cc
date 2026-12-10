@@ -53,7 +53,7 @@ FrogPilotUIState::FrogPilotUIState(QObject *parent) : QObject(parent) {
   pm = std::make_unique<PubMaster>(std::vector<const char*>{"frogpilotUIEvent", "frogpilotUIRequest"});
   sm = std::make_unique<SubMaster>(std::vector<const char*>{
     "carControl", "carOutput", "equinoxNavi", "frogpilotAccountState", "frogpilotCarState", "frogpilotDeviceState",
-    "frogpilotPlan", "frogpilotProcessState", "frogpilotRadarState", "frogpilotSelfdriveState", "frogpilotSignReading", "liveDelay",
+    "frogpilotModelV2", "frogpilotPlan", "frogpilotProcessState", "frogpilotRadarState", "frogpilotSelfdriveState", "frogpilotSignReading", "liveDelay",
     "liveParameters", "liveTorqueParameters", "liveTracks", "mapdExtendedOut", "mapdOut"
   });
 

@@ -17,6 +17,8 @@ env.Command(
 
 base_libs = [common, messaging, visionipc, transformations,
              'm', 'OpenCL', 'ssl', 'crypto', 'pthread'] + qt_env["LIBS"]
+# Equinox custom: zlib for the route map's map tiles (frogpilot/ui/qt/onroad/equinox_route_map.cc)
+base_libs += ['z']
 
 if arch == 'larch64':
   base_libs += ['EGL', 'C2D2', 'avformat', 'avutil']
@@ -60,7 +62,7 @@ qt_src += ["../../frogpilot/ui/frogpilot_ui.cc", "../../frogpilot/ui/qt/egl_wayl
            "../../frogpilot/ui/qt/offroad/theme_settings.cc", "../../frogpilot/ui/qt/offroad/utilities.cc",
            "../../frogpilot/ui/qt/offroad/vehicle_settings.cc", "../../frogpilot/ui/qt/offroad/visual_settings.cc",
            "../../frogpilot/ui/qt/offroad/wheel_settings.cc", "../../frogpilot/ui/qt/onroad/frogpilot_annotated_camera.cc",
-           "../../frogpilot/ui/qt/onroad/equinox_hud.cc", "../../frogpilot/ui/qt/onroad/equinox_hud_data.cc",
+           "../../frogpilot/ui/qt/onroad/equinox_hud.cc", "../../frogpilot/ui/qt/onroad/equinox_hud_data.cc", "../../frogpilot/ui/qt/onroad/equinox_route_map.cc",
            "../../frogpilot/ui/qt/onroad/frogpilot_buttons.cc", "../../frogpilot/ui/qt/onroad/frogpilot_onroad.cc",
            "../../frogpilot/ui/qt/onroad/screen_recorder.cc",
            "../../frogpilot/ui/qt/widgets/account_popup.cc", "../../frogpilot/ui/qt/widgets/developer_sidebar.cc",

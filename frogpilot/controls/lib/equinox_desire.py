@@ -1700,3 +1700,4 @@ class EquinoxDesireHelper(DesireHelper):
     fp_model.equinoxTurnHeadingDeg = float(self.turn_heading_deg)
     fp_model.equinoxTurnEndReason = str(self.turn_end_reason)
     fp_model.equinoxTurnByDriver = bool(self.turn_by_driver)
+    fp_model.equinoxTurnAutoReady = bool(self.turn_auto_ready)

@@ -12,6 +12,13 @@
 static constexpr uint64_t NDA_MSG_TIMEOUT_NS = 2000000000ULL;
 static constexpr float NDA_LINK_TIMEOUT_S = 6.0f;
 
+static bool ndaFresh(const SubMaster &fpsm) {
+  const float packet_age = fpsm["equinoxNavi"].getEquinoxNavi().getLastPacketAgeS();
+  return fpsm.rcv_frame("equinoxNavi") > 0 &&
+         nanos_since_boot() - fpsm.rcv_time("equinoxNavi") <= NDA_MSG_TIMEOUT_NS &&
+         packet_age >= 0.0f && packet_age < NDA_LINK_TIMEOUT_S;
+}
+
 // TmapNDA sends a fixed 150 m once a bump's distance reaches 0 (just passed):
 // not a real bump (0.8.14 BUMP_PLACEHOLDER_DIST).
 static constexpr int SPEED_BUMP_CAM_TYPE = 22;
@@ -66,10 +73,7 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
 
   // TmapNDA
   const auto &navi = fpsm["equinoxNavi"].getEquinoxNavi();
-  const float packet_age = navi.getLastPacketAgeS();
-  d.nda_fresh = fpsm.rcv_frame("equinoxNavi") > 0 &&
-                nanos_since_boot() - fpsm.rcv_time("equinoxNavi") <= NDA_MSG_TIMEOUT_NS &&
-                packet_age >= 0.0f && packet_age < NDA_LINK_TIMEOUT_S;
+  d.nda_fresh = ndaFresh(fpsm);
   if (d.nda_fresh) {
     d.nda_active = navi.getActive();
     d.is_highway = navi.getIsHighway();
@@ -85,11 +89,32 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
     int bump = navi.getBumpLeftDist();
     if (bump <= 0 && d.cam_type == SPEED_BUMP_CAM_TYPE) bump = d.cam_dist;
     d.bump_dist = (bump > 0 && bump != BUMP_PLACEHOLDER_DIST) ? bump : 0;
+    d.turn_info = navi.getXTurnInfo();
+    d.dist_to_turn = navi.getXDistToTurn();
+    d.go_pos_dist = navi.getGoPosDist();
+    d.go_pos_time = navi.getGoPosTime();
+    d.tbt_text = QString::fromUtf8(navi.getTbtMainText().cStr()).trimmed();
+    d.sdi_descr = QString::fromUtf8(navi.getSdiDescr().cStr());
+    d.road_name = QString::fromUtf8(navi.getPosRoadName().cStr());
+    d.atc_type = QString::fromUtf8(navi.getAtcType().cStr());
   } else {
     d.nda_active = 0;
     d.is_highway = false;
     d.road_limit = d.cam_type = d.cam_limit = d.cam_dist = d.sec_limit = d.sec_dist = d.bump_dist = 0;
+    d.turn_info = d.go_pos_dist = d.go_pos_time = 0;
+    d.dist_to_turn = 0.0f;
+    d.tbt_text.clear();
+    d.sdi_descr.clear();
+    d.road_name.clear();
+    d.atc_type.clear();
   }
+
+  const auto &meta = sm["modelV2"].getModelV2().getMeta();
+  d.lc_state = static_cast<int>(meta.getLaneChangeState());
+  d.lc_dir = static_cast<int>(meta.getLaneChangeDirection());
+
+  d.blindspot_left = car_state.getLeftBlindspot();
+  d.blindspot_right = car_state.getRightBlindspot();
 
   const float slc_limit = frogpilot_plan.getSlcSpeedLimit();
   d.slc_limit_kph = slc_limit > 0.0f ? static_cast<int>(std::lround(slc_limit * MS_TO_KPH)) : 0;
@@ -103,4 +128,146 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.model_lead = leads.size() > 0 && leads[0].getProb() > 0.5f && leads[0].getX().size() > 0 && leads[0].getV().size() > 0;
   d.model_lead_d = d.model_lead ? leads[0].getX()[0] : 0.0f;
   d.model_lead_v = d.model_lead ? leads[0].getV()[0] : 0.0f;
+}
+
+QColor equinoxLaneStageColor(int stage) {
+  switch (stage) {
+    case 1:
+    case 2: return QColor(255, 140, 0);   // 2 blinks faster
+    case 3: return QColor(255, 40, 40);
+    case 4: return QColor(0, 230, 90);
+    default: return QColor(0, 180, 255);
+  }
+}
+
+// 0.8.14 OnroadWindow::updateState: the border's side blinks with the driver's
+// blinker, lit 55% of an 800 ms period (460 ms while the car is moving over);
+// hazards light both sides, orange.
+void EquinoxLaneStage::update(EquinoxBlink &b, const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles) {
+  const auto &car_state = (*s.sm)["carState"].getCarState();
+  const bool l = car_state.getLeftBlinker(), r = car_state.getRightBlinker();
+  b.side = l ? (r ? 3 : 1) : (r ? 2 : 0);
+  b.lit = false;
+  b.stage = 0;
+  b.label.clear();
+  if (b.side == 0) return;
+  QString label;
+  b.stage = b.side == 3 ? 1 : stage(s, fs, toggles, &label);
+  // 0.8.14 drawTurnSignals: no label with hazards
+  if (b.side != 3) b.label = label;
+  const double period = b.stage == 2 ? 460.0 : 800.0;
+  b.lit = std::fmod(millis_since_boot(), period) / period < 0.55;
+}
+
+// 0.8.14 laneChangeStage on FrogPilot's messages: lateralPlan's lane change
+// state is modelV2.meta's (modeld takes it from equinox_desire.py when the
+// 0.8.14 lane change runs), the rest frogpilotModelV2.equinox*, the
+// LaneChangeLowSpeed and auto lane change settings the toggles that drive
+// equinox_desire.py (EquinoxLaneChangeLowSpeed, NudgelessLaneChange).
+int EquinoxLaneStage::stage(const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles, QString *label) {
+  using LCS = cereal::LaneChangeState;
+  using LCD = cereal::LaneChangeDirection;
+  const SubMaster &sm = *(s.sm);
+  const SubMaster &fpsm = *(fs.sm);
+  const auto &car_state = sm["carState"].getCarState();
+  const auto &meta = sm["modelV2"].getModelV2().getMeta();
+  const auto &fp_model = fpsm["frogpilotModelV2"].getFrogpilotModelV2();
+  // Without the 0.8.14 lane change (EquinoxLaneChange off, or it failed and
+  // modeld went back to FrogPilot's) its own fields are stale: read none.
+  const bool eq_lc = fp_model.getEquinoxLaneChangeActive() &&
+                     fpsm.rcv_frame("frogpilotModelV2") > 0 &&
+                     nanos_since_boot() - fpsm.rcv_time("frogpilotModelV2") <= 1000000000ULL;
+
+  const auto lc_state = meta.getLaneChangeState();
+  const auto lc_dir = meta.getLaneChangeDirection();
+  const bool changing = lc_state == LCS::LANE_CHANGE_STARTING || lc_state == LCS::LANE_CHANGE_FINISHING;
+  const bool armed = lc_state == LCS::PRE_LANE_CHANGE;
+  const int hold_reason = eq_lc ? fp_model.getEquinoxLaneChangeHoldReason() : 0;
+
+  const bool fresh = ndaFresh(fpsm);
+  const auto &navi = fpsm["equinoxNavi"].getEquinoxNavi();
+  const QString atc = fresh ? QString::fromUtf8(navi.getAtcType().cStr()) : QString();
+  const bool atc_lane = (atc.startsWith("fork ") || atc.startsWith("atc ") || atc.startsWith("turn ")) &&
+                        !atc.contains("prepare");
+
+  int low_kph = toggles.value(QLatin1String("equinox_lane_change_low_speed")).toInt();
+  if (low_kph != 40 && low_kph != 50 && low_kph != 60) low_kph = 30;
+
+  // The blinker as a turn signal: 회전 중 follows the turn desire actually
+  // handed to the model (none in turn shadow), re-pulsed, so held 600 ms.
+  constexpr double TURN_DESIRE_HOLD_MS = 600.;
+  const bool engaged = s.status == STATUS_ENGAGED || s.status == STATUS_TRAFFIC_MODE_ENABLED;
+  const int desire = eq_lc ? fp_model.getEquinoxDesire() : 0;
+  const double now_ms = millis_since_boot();
+  if (engaged && (desire == static_cast<int>(cereal::Desire::TURN_LEFT) ||
+                  desire == static_cast<int>(cereal::Desire::TURN_RIGHT))) {
+    turn_desire_t_ = now_ms;
+  }
+  const bool turning = engaged && now_ms - turn_desire_t_ <= TURN_DESIRE_HOLD_MS;
+  bool turn_wait = false;
+  if (engaged && !turning && !changing && fresh) {
+    const bool left_on = car_state.getLeftBlinker();
+    const float dist = navi.getXDistToTurn();
+    turn_wait = ((left_on && (atc.startsWith("atc left") || atc.startsWith("turn left"))) ||
+                 (!left_on && (atc.startsWith("atc right") || atc.startsWith("turn right")))) &&
+                dist > 0.f && dist <= 500.f;
+  }
+
+  QString text;
+  int st = 0;
+  if (changing) {
+    st = 2;
+    text = "차선변경 중";
+  } else if (turning || turn_wait) {
+    // LKAS drops under 10 km/h and comes back above 12
+    if (car_state.getVEgo() < 10 / 3.6f) turn_slow_ = true;
+    else if (car_state.getVEgo() > 12 / 3.6f) turn_slow_ = false;
+    if (turn_slow_) {
+      st = 3;
+      text = "직접 회전";
+    } else if (turning) {
+      st = 2;
+      text = "회전 중";
+    } else if (eq_lc && fp_model.getEquinoxTurnAutoReady()) {
+      st = 1;
+      text = "회전 자동 시작";
+    } else {
+      st = 3;
+      text = "직접 회전";
+    }
+  } else if (armed && (hold_reason == 1 ||
+                       (lc_dir == LCD::LEFT ? car_state.getLeftBlindspot()
+                                            : lc_dir == LCD::RIGHT && car_state.getRightBlindspot()))) {
+    st = 3;
+    text = "옆 차 대기";
+  } else if (armed && hold_reason == 2) {
+    st = 3;
+    text = "공간 없음";
+  } else if (armed) {
+    if (eq_lc && fp_model.getEquinoxAutoLaneChangePending()) {
+      st = 4;
+      text = "자동 대기";
+    } else {
+      // Near a turn (100 m) or fork (60 m) point no change starts at all
+      bool near_point = false;
+      if (fresh) {
+        const float dist = navi.getXDistToTurn();
+        const bool fork = atc.startsWith("fork left") || atc.startsWith("fork right");
+        const bool turn = atc.startsWith("turn left") || atc.startsWith("turn right") ||
+                          atc.startsWith("atc left") || atc.startsWith("atc right");
+        near_point = dist > 0.f && ((fork && dist <= 60.f) || (turn && dist <= 100.f));
+      }
+      text = (atc_lane || near_point) ? "직접 변경" : "핸들 밀기";
+    }
+  } else {
+    // Not arming: not engaged, or under 10 km/h (LANE_CHANGE_SPEED_MIN). The
+    // hint names the speed the car moves across by itself from.
+    if (engaged && car_state.getVEgo() < 10 / 3.6f) {
+      const bool auto_lc = toggles.value(QLatin1String("nudgeless")).toBool();
+      const int kph = atc_lane ? 15 : (auto_lc ? low_kph : 10);
+      text = QString("%1km/h+").arg(kph);
+    }
+  }
+  if (label) *label = text;
+  return st;
 }
