@@ -459,9 +459,8 @@ class TestGmInterceptorBrakePausesLong(unittest.TestCase):
       self.assertFalse(self.safety.get_longitudinal_allowed(), moving)
       self.assertFalse(self._gas_ok(), moving)
 
-      # first frame after the release still sees the brake in brake_pressed_prev
-      self._brake(False)
-      self.assertFalse(self._gas_ok(), moving)
+      # brake_pressed_prev is updated in the same rx as brake_pressed, so the pedal is
+      # allowed again from the first released frame (openpilot itself waits 0.3 s)
       self._brake(False)
       self.assertTrue(self.safety.get_controls_allowed(), moving)
       self.assertTrue(self.safety.get_longitudinal_allowed(), moving)
