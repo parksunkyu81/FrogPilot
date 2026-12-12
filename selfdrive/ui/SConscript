@@ -62,6 +62,7 @@ qt_src += ["../../frogpilot/ui/frogpilot_ui.cc", "../../frogpilot/ui/qt/egl_wayl
            "../../frogpilot/ui/qt/offroad/theme_settings.cc", "../../frogpilot/ui/qt/offroad/utilities.cc",
            "../../frogpilot/ui/qt/offroad/vehicle_settings.cc", "../../frogpilot/ui/qt/offroad/visual_settings.cc",
            "../../frogpilot/ui/qt/offroad/wheel_settings.cc", "../../frogpilot/ui/qt/onroad/frogpilot_annotated_camera.cc",
+           "../../frogpilot/ui/qt/onroad/equinox_alert_ko.cc",
            "../../frogpilot/ui/qt/onroad/equinox_hud.cc", "../../frogpilot/ui/qt/onroad/equinox_hud_data.cc", "../../frogpilot/ui/qt/onroad/equinox_route_map.cc",
            "../../frogpilot/ui/qt/onroad/frogpilot_buttons.cc", "../../frogpilot/ui/qt/onroad/frogpilot_onroad.cc",
            "../../frogpilot/ui/qt/onroad/screen_recorder.cc",

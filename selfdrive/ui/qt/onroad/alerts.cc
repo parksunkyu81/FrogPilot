@@ -5,6 +5,8 @@
 
 #include "selfdrive/ui/qt/util.h"
 
+#include "frogpilot/ui/qt/onroad/equinox_alert_ko.h"
+
 void OnroadAlerts::updateState(const UIState &s) {
   Alert a = getAlert(*(s.sm), s.scene.started_frame);
 
@@ -13,6 +15,10 @@ void OnroadAlerts::updateState(const UIState &s) {
   if (informational_alerts.contains(a.type) && frogpilot_toggles.value(QLatin1String("hide_alerts")).toBool()) {
     a = {};
   }
+
+  // Equinox custom: show the alert in Korean when the UI is
+  a.text1 = equinoxAlertText(a.text1);
+  a.text2 = equinoxAlertText(a.text2);
 
   if (!alert.equal(a)) {
     alert = a;

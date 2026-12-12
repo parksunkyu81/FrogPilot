@@ -2133,6 +2133,78 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <source>&lt;b&gt;Press your car's LKAS button to start or stop "Always On Lateral".&lt;/b&gt;&lt;br&gt;&lt;br&gt;A press starts steering when it's off and stops it when it's on, even with cruise control off. While this is on, the button does only this, so the "LKAS Button" setting is hidden. Honda and Acura, Ford's Mustang Mach-E, F-150, F-150 Lightning, and Ranger, and most Hyundai, Kia, and Genesis cars with an LFA button always work this way.</source>
         <translation>&lt;b&gt;차량의 LKAS 버튼을 눌러 "상시 조향"을 시작하거나 중지합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;조향이 꺼져 있을 때 누르면 시작되고 켜져 있을 때 누르면 중지되며, 크루즈 컨트롤이 꺼져 있어도 작동합니다. 이 기능이 켜져 있는 동안 버튼은 이 용도로만 쓰이므로 "LKAS 버튼" 설정이 숨겨집니다. Honda와 Acura, Ford Mustang Mach-E, F-150, F-150 Lightning, Ranger, 그리고 LFA 버튼이 있는 대부분의 Hyundai, Kia, Genesis 차량에서는 이 기능이 항상 켜져 있습니다.</translation>
     </message>
+    <message>
+        <source>Smart Lane Changes and Turns</source>
+        <translation>스마트 차로 변경·회전</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Lane change and turn logic tuned for this Equinox.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Lane changes from 10 km/h. Below "Nudge-Only Lane Changes Below" a change waits for your push on the wheel and needs a lane or room on that side. A wall, guardrail or kerb right beyond the line, or a car in the blind zone (held 2 s after it leaves), holds the change, and a change that has just started goes back to the lane if a car comes into the blind zone. Between 5 and 30 km/h your turn signal starts a turn once the road opens on that side, held until the car has turned or you push the wheel back; whether it steers is set by "Turn Steering". Replaces "Lane Change Delay", "Minimum Lane Width", "Minimum Lane Change Speed", "One Lane Change Per Signal" and "Steer Into Turns Below Lane Change Speed" on this car.</source>
+        <translation>&lt;b&gt;이 이퀴녹스에 맞춘 차로 변경·회전 기능입니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;차로 변경은 10 km/h부터 됩니다. "핸들을 밀어야 차로 변경하는 속도"보다 느리면 핸들을 밀 때까지 기다리며, 그쪽에 차로나 공간이 있어야 합니다. 차선 바로 바깥에 벽·가드레일·연석이 있거나 사각지대에 차가 있으면(사라진 뒤 2초까지) 차로 변경을 보류하고, 막 시작했을 때 사각지대에 차가 들어오면 원래 차로로 돌아옵니다. 5~30 km/h에서는 방향지시등을 켠 쪽으로 길이 열리면 회전을 시작해, 차가 다 돌거나 핸들을 되돌릴 때까지 유지합니다. 실제로 조향할지는 "회전 조향"에서 정합니다. 이 차에서는 "차로 변경 지연 시간", "최소 차로 폭", "최소 차로 변경 속도", "방향지시등 한 번당 한 차로만 변경", "차로 변경 속도 미만에서 회전 조향"을 대신합니다.</translation>
+    </message>
+    <message>
+        <source>Turn Steering</source>
+        <translation>회전 조향</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Whether openpilot steers into the turns that "Smart Lane Changes and Turns" starts.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Shadow" works out when it would have started and ended each turn and logs it, but does not steer: you turn the wheel yourself. Lane changes are not affected. "On" lets it steer into the turn.</source>
+        <translation>&lt;b&gt;"스마트 차로 변경·회전"이 시작한 회전에서 openpilot이 직접 조향할지 정합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"기록만"은 언제 회전을 시작하고 끝냈을지 계산해 로그에 남기기만 하고 조향하지 않으므로, 핸들은 직접 돌려야 합니다. 차로 변경에는 영향이 없습니다. "켜기"는 회전할 때 조향합니다.</translation>
+    </message>
+    <message>
+        <source>Nudge-Only Lane Changes Below</source>
+        <translation>핸들을 밀어야 차로 변경하는 속도</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Below this speed a lane change starts only when you push the wheel toward it, never by itself, and only with a lane or room on that side.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Under 30 km/h a turn signal is as often a turn or a merge in a queue as a lane change.</source>
+        <translation>&lt;b&gt;이 속도보다 느리면 차로 변경이 저절로 시작되지 않고, 핸들을 그쪽으로 밀어야 시작합니다. 그쪽에 차로나 공간도 있어야 합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;30 km/h 미만에서는 방향지시등이 차로 변경보다 회전이나 정체 구간 끼어들기를 뜻할 때가 많기 때문입니다.</translation>
+    </message>
+    <message>
+        <source>Navigation Turn Assist</source>
+        <translation>내비 회전 보조</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Follow TmapNDA route guidance (Kakao map guidance in TmapNDA) at turns, forks, U-turns and the destination.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Lanes": just before a turn or fork a prompt and one chime tell you which lane to move to; with room on that side and from 15 km/h, a tap of the turn signal moves the car one lane. A turn starts with your turn signal (spoken 55 m out). The car never moves across on the navigation alone, and the opposite signal cancels the instruction. Needs "Smart Lane Changes and Turns". "Slow": the car lets off the gas before the point so it arrives at the turn speed ("Navigation Turn Speed"), a fork at the road's limit, a U-turn or the destination at 20 km/h, with "○○ 감속" spoken as it starts. "Lanes + Slow" does both. This car has no brakes, so it only coasts down.</source>
+        <translation>&lt;b&gt;회전, 갈림길, 유턴, 목적지에서 TmapNDA 경로 안내(TmapNDA의 카카오맵 안내)를 따릅니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"차로": 회전이나 갈림길 직전에 어느 차로로 옮길지 화면과 알림음 한 번으로 알려 줍니다. 15 km/h 이상이고 그쪽에 공간이 있으면 방향지시등을 톡 쳐서 한 차로 옮길 수 있습니다. 회전은 방향지시등을 켜야 시작합니다(55 m 전에 음성 안내). 내비 안내만으로 차가 옆으로 움직이는 일은 없으며, 반대쪽 방향지시등을 켜면 안내가 취소됩니다. "스마트 차로 변경·회전"이 켜져 있어야 합니다. "감속": 지점에 닿기 전에 가속을 멈춰 회전은 "내비 회전 속도", 갈림길은 도로 제한 속도, 유턴과 목적지는 20 km/h로 맞추며, 시작할 때 "○○ 감속"이라고 말합니다. "차로 + 감속"은 둘 다 합니다. 이 차는 브레이크를 걸 수 없어 타력으로만 줄어듭니다.</translation>
+    </message>
+    <message>
+        <source>Navigation Turn Speed</source>
+        <translation>내비 회전 속도</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;The speed to reach at an intersection turn, held until 20 m past the point.&lt;/b&gt;&lt;br&gt;&lt;br&gt;The steering here reaches about 260° of wheel at 15 km/h and about 170° at 20-25 km/h, and switches off under 10 km/h.</source>
+        <translation>&lt;b&gt;교차로 회전 지점에서 맞출 속도이며, 지점을 20 m 지날 때까지 유지합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;이 차의 조향은 15 km/h에서 핸들 약 260°, 20~25 km/h에서 약 170°까지 돌 수 있고, 10 km/h 미만에서는 꺼집니다.</translation>
+    </message>
+    <message>
+        <source>Navigation Slowdown Rate</source>
+        <translation>내비 감속 정도</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;How steeply the car slows before the point.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Auto" (recommended) follows how this car really coasts with the pedal released, learned while openpilot drives (0.85 x the 30-60 km/h average, 0.15-0.35 m/s²; 0.25 until it has learned). Smaller starts further out: at 0.20 m/s² the car begins about 680 m before a turn at 60 km/h. Larger starts later and, downhill, can reach the point faster than the target because the car only coasts.</source>
+        <translation>&lt;b&gt;지점에 닿기 전에 얼마나 빠르게 줄일지 정합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"자동"(권장)은 페달을 뗐을 때 이 차가 실제로 줄어드는 정도를 openpilot 주행 중에 학습해 따릅니다(30~60 km/h 평균의 0.85배, 0.15~0.35 m/s², 학습 전에는 0.25). 값이 작을수록 더 멀리서 시작합니다. 0.20 m/s²이면 60 km/h에서 회전 약 680 m 전부터 줄입니다. 값이 크면 늦게 시작하고, 타력으로만 줄기 때문에 내리막에서는 목표보다 빠르게 지점에 닿을 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>Shadow</source>
+        <translation>기록만</translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation>켜기</translation>
+    </message>
+    <message>
+        <source>Lanes</source>
+        <translation>차로</translation>
+    </message>
+    <message>
+        <source>Lanes + Slow</source>
+        <translation>차로 + 감속</translation>
+    </message>
+    <message>
+        <source>Slow</source>
+        <translation>감속</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>자동</translation>
+    </message>
 </context>
 <context>
     <name>FrogPilotLongitudinalPanel</name>
@@ -3203,6 +3275,70 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
     <message>
         <source>&lt;b&gt;Lets your car's "Eco" and "Sport" gear modes take over how openpilot speeds up, how it slows down, or both.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Pick "Acceleration", "Deceleration", or both with the buttons on this row, since neither starts on and nothing changes until you do.&lt;br&gt;&lt;br&gt;"Eco" gear makes openpilot accelerate gently and "Sport" gear makes it accelerate firmly. For braking, "Eco" gear halves how hard openpilot can brake and "Sport" gear uses openpilot's normal braking. The braking change only applies when there is no car ahead.</source>
         <translation>&lt;b&gt;차량의 "에코" 및 "스포츠" 기어 모드가 openpilot의 가속 방식, 감속 방식 또는 둘 다를 결정하도록 합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;두 항목 모두 기본적으로 꺼져 있어 선택하기 전까지는 아무것도 바뀌지 않으므로 이 항목의 버튼으로 "가속", "감속" 또는 둘 다 선택하세요.&lt;br&gt;&lt;br&gt;"에코" 기어에서는 openpilot이 부드럽게 가속하고 "스포츠" 기어에서는 힘차게 가속합니다. 제동의 경우 "에코" 기어에서는 openpilot이 제동할 수 있는 강도가 절반으로 줄고 "스포츠" 기어에서는 openpilot의 일반 제동을 사용합니다. 제동 변경은 선행 차량이 없을 때만 적용됩니다.</translation>
+    </message>
+    <message>
+        <source>Comma Pedal Level</source>
+        <translation>콤마 페달 단계</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;How hard the comma pedal accelerates, tuned for this Equinox.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"LOW" is gentle, "MID" is the everyday setting, "HIGH" is firmer, and "AUTO" starts every drive at MID and steps up when you press the gas while openpilot accelerates, or down when you tap the brake. Replaces "Acceleration Profile" and "Human-Like Acceleration" on this car.</source>
+        <translation>&lt;b&gt;이 이퀴녹스에 맞춰 콤마 페달의 가속 세기를 정합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"낮음"(LOW)은 부드럽고, "중간"(MID)은 평소용, "높음"(HIGH)은 더 힘 있게 가속합니다. "자동"(AUTO)은 주행할 때마다 중간에서 시작해, openpilot이 가속하는 동안 가속 페달을 밟으면 한 단계 올리고 브레이크를 살짝 밟으면 내립니다. 이 차에서는 "가속 프로필"과 "사람과 유사한 가속"을 대신합니다.</translation>
+    </message>
+    <message>
+        <source>Comma Pedal Launch Assist</source>
+        <translation>콤마 페달 출발 보조</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Pull away briskly when the car ahead starts moving in stop-and-go traffic.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Once you have started the car (above 1 km/h), up to 25 km/h the pedal gets a push sized by how fast the car ahead is pulling away, and the gap shortens to 1.0 s for the launch. It stops at once when you brake, the car ahead stops again, or you close in on it. openpilot still never starts the car from a standstill.</source>
+        <translation>&lt;b&gt;가다 서다 하는 길에서 앞차가 움직이면 빠르게 따라 출발합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;직접 출발해 1 km/h를 넘으면 25 km/h까지, 앞차가 멀어지는 속도에 맞춰 페달을 더 밀어 주고 출발하는 동안 차간 시간을 1.0초로 줄입니다. 브레이크를 밟거나, 앞차가 다시 서거나, 앞차와 가까워지면 바로 멈춥니다. 완전히 멈춘 상태에서는 여전히 openpilot이 차를 출발시키지 않습니다.</translation>
+    </message>
+    <message>
+        <source>Comma Pedal Auto Launch From Stop</source>
+        <translation>콤마 페달 정차 후 자동 출발</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Start the car from a stop when the car ahead pulls away.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Shadow" only decides when it would have started the car and logs every stop for review; it never presses the pedal, so you still start the car yourself. Needs "Comma Pedal Launch Assist".</source>
+        <translation>&lt;b&gt;앞차가 출발하면 멈춰 있던 차를 출발시킵니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"기록만"은 언제 출발시켰을지 판단해 정차할 때마다 로그에 남기기만 하고 페달을 누르지 않으므로, 출발은 직접 해야 합니다. "콤마 페달 출발 보조"가 켜져 있어야 합니다.</translation>
+    </message>
+    <message>
+        <source>Speed Camera Slowdown</source>
+        <translation>과속 카메라 감속</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Slow down for the speed cameras, section enforcement and speed bumps TmapNDA reports.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Before a camera the car lets off the gas so it passes at 95% of the limit (never below 20 km/h); inside a section it holds 95% of the section limit; at a speed bump it is at 20 km/h from 20 m out and stays there over a run of bumps. With a navigation turn slowdown the lowest speed wins. While TmapNDA is linked this stands in for "Speed Limit Controller". This car has no brakes, so it only coasts down.</source>
+        <translation>&lt;b&gt;TmapNDA가 알려 주는 과속 카메라, 구간 단속, 과속방지턱에서 속도를 줄입니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;카메라 앞에서는 가속을 멈춰 제한 속도의 95%로 지나갑니다(20 km/h 아래로는 줄이지 않음). 구간 단속 안에서는 구간 제한 속도의 95%를 유지합니다. 과속방지턱은 20 m 전부터 20 km/h로 맞추고, 방지턱이 이어지면 그대로 유지합니다. 내비 회전 감속과 겹치면 더 낮은 속도를 따릅니다. TmapNDA가 연결된 동안에는 "제한 속도 제어"를 대신합니다. 이 차는 브레이크를 걸 수 없어 타력으로만 줄어듭니다.</translation>
+    </message>
+    <message>
+        <source>Speed Camera Slowdown Rate</source>
+        <translation>과속 카메라 감속 정도</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;How steeply the car slows before a camera.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Auto" (recommended) follows how this car really coasts with the pedal released, learned while openpilot drives (0.6 x the 30-60 km/h average, kept within 0.17-0.20 m/s²; 0.17 until it has learned). 0.17 starts earliest (about 920 m before a 60 km/h camera at 80 km/h, 0.20 about 800 m) and passes under the limit even downhill. Up to 0.20 starts later; downhill the car may pass a little faster than 95% of the limit.</source>
+        <translation>&lt;b&gt;카메라 앞에서 얼마나 빠르게 줄일지 정합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"자동"(권장)은 페달을 뗐을 때 이 차가 실제로 줄어드는 정도를 openpilot 주행 중에 학습해 따릅니다(30~60 km/h 평균의 0.6배, 0.17~0.20 m/s², 학습 전에는 0.17). 0.17이 가장 일찍 시작해(80 km/h로 달릴 때 60 km/h 카메라 약 920 m 전, 0.20은 약 800 m 전) 내리막에서도 제한 속도 아래로 지나갑니다. 0.20에 가까울수록 늦게 시작하며, 내리막에서는 제한 속도의 95%보다 조금 빠르게 지날 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>Shadow</source>
+        <translation>기록만</translation>
+    </message>
+    <message>
+        <source>LOW</source>
+        <translation>낮음</translation>
+    </message>
+    <message>
+        <source>MID</source>
+        <translation>중간</translation>
+    </message>
+    <message>
+        <source>AUTO</source>
+        <translation>자동</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>자동</translation>
+    </message>
+    <message>
+        <source>HIGH</source>
+        <translation>높음</translation>
     </message>
 </context>
 <context>
