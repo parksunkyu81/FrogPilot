@@ -393,7 +393,7 @@ void FrogPilotAnnotatedCameraWidget::paintFrogPilotWidgets(QPainter &p) {
 
   QPoint longitudinalPausedPosition = lateralPausedPosition + QPoint(slotStep, 0);
 
-  // Equinox custom: the CEM box right of the HUD's wheel, the CSC box above it (TASK-089~093)
+  // Equinox custom: the CEM box right of the HUD's wheel (TASK-089~093)
   if (equinoxHud) {
     cemStatusPosition = equinoxCemPosition;
   }
@@ -675,9 +675,6 @@ void FrogPilotAnnotatedCameraWidget::paintCurveSpeedControl(QPainter &p) {
   p.restore();
 }
 
-// Equinox custom: the CSC box as large as the CEM box and right above it, 12 px
-// apart (TASK-091~093): the curve icon in its upper part, the target speed or
-// "Training..." under it.
 // Equinox custom: 0 TR steps the driving personality SHT -> MID -> LONG (selfdrived re-reads it every
 // 0.1 s), 1 페달 강도 steps EquinoxPedalLevel HIGH -> MID -> LOW -> AUTO in the 0.8.14 order, 2 자동 출발
 // flips EquinoxLaunchBoost. The last two are toggles, so frogpilot_process is asked to reload them.
@@ -697,9 +694,11 @@ void FrogPilotAnnotatedCameraWidget::equinoxTileTapped(int tile) {
   }
 }
 
+// Equinox custom: the CSC box, as large as the CEM box and level with it, left
+// of the turn-info box (TASK-153): the curve icon in its upper part, the target
+// speed or "Training..." under it.
 void FrogPilotAnnotatedCameraWidget::paintEquinoxCurveSpeed(QPainter &p) {
-  constexpr int CSC_CEM_GAP = 12;
-  QRect boxRect(equinoxCemPosition - QPoint(0, widget_size + CSC_CEM_GAP), QSize(widget_size, widget_size));
+  QRect boxRect(equinoxCscPosition, QSize(widget_size, widget_size));
   QRect iconRect(boxRect.left(), boxRect.top() + 10, boxRect.width(), boxRect.height() * 3 / 5 - 10);
   QRect textRect(boxRect.left() + 12, iconRect.bottom(), boxRect.width() - 24, boxRect.bottom() - iconRect.bottom() - 8);
 

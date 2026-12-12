@@ -198,5 +198,5 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 - **D3 CPU 줄: 결정** 코어별 CPU 사용률 표시 삭제. 위쪽 정보줄은 날짜·시각과 `(LatA:…,Fri:…) SR(…)`만 남음(deviceState.cpuUsagePercent 읽지 않음).
 - **D4 FrogPilot 전용 표시**: 정지 지점, 커브 감속(CSC) 표시, 실험 모드 상태를 이퀴녹스 HUD에서도 보일지.
   - 정지 지점: **결정** FrogPilot 정지 표지판 숨김. 0.8.14 신호등 칸도 쓰지 않음(TASK-079 결정을 TASK-088에서 변경). 멈추려 하는 상황은 실험 모드 칸의 신호등 아이콘으로 확인.
-  - 커브 감속(CSC): **결정** 유지하되 왼쪽 아래 속도 패널 옆으로 옮김(0.8.14 화면에는 FrogPilot이 기준으로 삼는 MAX 칸이 없음). 학습 중 "Training..." 표시도 같이.
+  - 커브 감속(CSC): **결정** 유지하되 왼쪽 아래 속도 패널 옆으로 옮김(0.8.14 화면에는 FrogPilot이 기준으로 삼는 MAX 칸이 없음). 학습 중 "Training..." 표시도 같이. **위치 변경(2026-12-12, TASK-153):** 실험 모드 칸 위에서 회전 안내 박스 왼쪽(간격 22)으로 옮기고 실험 모드 칸과 같은 높이에 둠.
   - 실험 모드 상태 칸: **변경(TASK-085)** 숨기지 않고 다른 위치에 유지(이유 아이콘 9종: docs/equinox/cem_icons.html). **위치 결정(TASK-089)**: 핸들 아이콘 오른쪽, 조향 바가 있던 자리(배치도 docs/equinox/hud_layout_cem.html). FrogPilot paintCEMStatus를 그대로 쓰되 위치만 EquinoxHud가 정함(핸들 아이콘 오른쪽 끝 + 간격). 커브 감속 표시는 그 바로 위에 같은 크기(159×159)로, 왼쪽 끝을 맞추고 12px 간격.

@@ -22,7 +22,8 @@
 //
 // U2: the left side (clock and info line, status tiles, speed panel, speed
 // limit board, NDA badge, wheel) and the lead box. The CEM and CSC boxes stay
-// FrogPilot's, placed beside the wheel through equinoxCemPosition.
+// FrogPilot's, placed beside the wheel and the turn-info box through
+// equinoxCemPosition / equinoxCscPosition.
 // U3: the right side (route map, turn-info box), the blinker's lane-change
 // label and the blind zone glow. The blinker strip itself is FrogPilot's
 // border (FrogPilotOnroadWindow, EquinoxBlink).

@@ -49,6 +49,8 @@ static constexpr int WHEEL_GAP = 22;
 // The CEM box's bottom sits this many widget pixels above the angle badge's,
 // as in the approved layout (docs/equinox/hud_layout_cem.html, TASK-093).
 static constexpr int CEM_BADGE_LIFT = 3;
+// Gap between the CSC box and the turn-info box right of it
+static constexpr int CSC_TURN_GAP = 22;
 
 // Status tiles: the panel's left edge and one cell. The device column (TEMP /
 // CPU / MEMORY, TASK-150) is one more cell width, DEVICE_COL_GAP right of it.
@@ -956,11 +958,14 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   }
 
   // FrogPilot's CEM box goes right of the wheel unit, its bottom by the angle
-  // badge's; the CSC box sits above it (paintFrogPilotWidgets). Widget pixels.
+  // badge's; the CSC box, level with it, left of the turn-info box (its place
+  // stays the same without a route). Widget pixels.
   if (frogpilot_nvg != nullptr) {
     const int cem_left = static_cast<int>(std::lround((wheel_cx + wheel_unit_w / 2 + WHEEL_GAP) * scale_));
     const int cem_bottom = static_cast<int>(std::lround(angle_badge_bottom * scale_)) - CEM_BADGE_LIFT;
+    const int csc_right = static_cast<int>(std::lround((turnBox().left() - CSC_TURN_GAP) * scale_));
     frogpilot_nvg->equinoxCemPosition = QPoint(cem_left, cem_bottom - widget_size);
+    frogpilot_nvg->equinoxCscPosition = QPoint(csc_right - widget_size, cem_bottom - widget_size);
   }
 
   // The eight status tiles: one panel of 139 x 136 cells, a blue title band
