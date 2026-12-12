@@ -50,6 +50,16 @@ static constexpr int WHEEL_GAP = 22;
 // as in the approved layout (docs/equinox/hud_layout_cem.html, TASK-093).
 static constexpr int CEM_BADGE_LIFT = 3;
 
+// Status tiles: the panel's left edge and one cell. The device column (TEMP /
+// CPU / MEMORY, TASK-150) is one more cell width, DEVICE_COL_GAP right of it.
+static constexpr int TILE_LEFT = 30;
+static constexpr int CELL_W = 139;
+static constexpr int CELL_H = 136;
+static constexpr int DEVICE_COL_GAP = 16;
+static constexpr int DEVICE_COL_X = TILE_LEFT + 4 * CELL_W + DEVICE_COL_GAP;   // 602
+// Narrower than this a sidebar is open (full screen 2141, with it 1835)
+static constexpr int DEVICE_COL_MIN_WIDTH = 2000;
+
 // Right column (0.8.14 onroad.h): the turn-info box and the route map above it,
 // RIGHT_COLUMN_W wide, everything in the box scaled by RIGHT_COLUMN_K.
 static constexpr float RIGHT_COLUMN_K = 1.15f;
@@ -805,6 +815,12 @@ static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColo
   p.restore();
 }
 
+// Hidden beside an open sidebar: it shows the same three values, and the lead
+// box's pill moves left into the column.
+bool EquinoxHud::deviceColumnShown() const {
+  return data_.device_seen && width() >= DEVICE_COL_MIN_WIDTH;
+}
+
 void EquinoxHud::drawBottomIcons(QPainter &p) {
   // Rows of the old icon grid, which the wheel still keys off.
   const int y1 = (height() - 1) - footer_h / 2 - 10 + BOTTOM_ROW_DROP;
@@ -949,8 +965,6 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
   // The eight status tiles: one panel of 139 x 136 cells, a blue title band
   // across each row, values as large as their cell allows.
-  constexpr int CELL_W = 139;
-  constexpr int CELL_H = 136;
   constexpr int HEAD_H = 48;
   constexpr int PANEL_R = 12;
   const QColor TITLE_BAND(25, 75, 165, 250);
@@ -1044,10 +1058,9 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   if (tile_anchor_top_ <= 0) return;
 
   // Panel above the NDA / HDA badge's full-size box, at the left margin.
-  constexpr int EDGE_MARGIN = 30;
   const int tp_bottom = tile_anchor_top_ - TILE_BADGE_GAP + (2 * 126 * 13 + 50) / 100;
   const int tp_top = tp_bottom - 2 * CELL_H;
-  const int tp_left = EDGE_MARGIN;
+  const int tp_left = TILE_LEFT;
   auto cell = [&](int col, int row) { return QRect(tp_left + col * CELL_W, tp_top + row * CELL_H, CELL_W, CELL_H); };
   const QRect panel(tp_left, tp_top, 4 * CELL_W, 2 * CELL_H);
 
@@ -1122,6 +1135,45 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   const QRect c_lkas = cell(3, 1);
   cellTitle(c_lkas, "LKAS");
   cellValue(c_lkas, lkas_str, lkas_color, "OFF");
+
+  // TEMP / CPU / MEMORY in a column as tall as the panel: a strip in the
+  // status colour, the name over the value.
+  if (deviceColumnShown()) {
+    constexpr int ROWS = 3;
+    constexpr int STRIP_X = 9, STRIP_W = 8, STRIP_PAD = 11;
+    constexpr int TEXT_X = 27, TEXT_PAD = 6;
+    constexpr int TEXT_W = CELL_W - TEXT_X - TEXT_PAD;
+    static const QColor LEVEL_COLORS[] = {QColor(255, 255, 255, 245), QColor(255, 200, 0), QColor(255, 60, 60)};
+    const struct { const char *name; QString value; int level; } rows[ROWS] = {
+      {"TEMP", QString::number(data_.temp_c) + "°C", data_.temp_level},
+      {"CPU", QString::number(data_.cpu_pct) + "%", data_.cpu_level},
+      {"MEMORY", QString::number(data_.memory_pct) + "%", data_.memory_level},
+    };
+
+    const QRect column(DEVICE_COL_X, tp_top, CELL_W, 2 * CELL_H);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 200));
+    p.drawRoundedRect(column, PANEL_R, PANEL_R);
+
+    const int name_pt = fitPt("MEMORY", 25, TEXT_W);
+    for (int i = 0; i < ROWS; i++) {
+      const int row_top = column.top() + column.height() * i / ROWS;
+      const int row_h = column.top() + column.height() * (i + 1) / ROWS - row_top;
+      const QColor &color = LEVEL_COLORS[std::clamp(rows[i].level, 0, 2)];
+
+      if (i > 0) p.fillRect(QRect(column.left() + 8, row_top - 1, CELL_W - 16, 2), QColor(255, 255, 255, 45));
+      p.setPen(Qt::NoPen);
+      p.setBrush(color);
+      p.drawRoundedRect(QRect(column.left() + STRIP_X, row_top + STRIP_PAD, STRIP_W, row_h - 2 * STRIP_PAD), 4, 4);
+
+      configFont(p, "Open Sans", name_pt, "Bold");
+      p.setPen(QColor(200, 205, 213));
+      p.drawText(QPointF(column.left() + TEXT_X, row_top + 33), rows[i].name);
+      configFont(p, "Open Sans", fitPt(rows[i].value, 44, TEXT_W), "Bold");
+      p.setPen(color);
+      p.drawText(QPointF(column.left() + TEXT_X, row_top + 77), rows[i].value);
+    }
+  }
 
   // Where the tappable tiles are, in widget pixels, for FrogPilotAnnotatedCameraWidget::mousePressEvent
   if (frogpilot_nvg != nullptr) {
@@ -1202,8 +1254,8 @@ void EquinoxHud::drawTurnSignalLabel(QPainter &p) {
   constexpr qreal PAD_X = 40, PAD_Y = 22;
   configFont(p, "Open Sans", 80, "Bold");
   // A long label (회전 자동 시작) gets a smaller font rather than a box that
-  // reaches the tile group on the left
-  const qreal max_w = width() - 2. * 650;
+  // reaches the tile group (or the device column beside it) on the left
+  const qreal max_w = width() - 2. * (deviceColumnShown() ? DEVICE_COL_X + CELL_W + DEVICE_COL_GAP : 650);
   const qreal tw80 = QFontMetricsF(p.font()).horizontalAdvance(label);
   if (tw80 + 2 * PAD_X > max_w && tw80 > 0) {
     configFont(p, "Open Sans", std::max(40, int(80 * (max_w - 2 * PAD_X) / tw80)), "Bold");

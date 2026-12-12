@@ -67,6 +67,22 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.pedal_level_live = frogpilot_plan.getEquinoxPedalLevel();
   d.launch_boost = toggles.value(QLatin1String("equinox_launch_boost")).toBool();
 
+  // Device column: the sidebar's values and limits (Sidebar::updateState)
+  const auto &device_state = sm["deviceState"].getDeviceState();
+  d.device_seen = sm.rcv_frame("deviceState") > 0;
+  d.temp_c = static_cast<int>(std::lround(device_state.getMaxTempC()));
+  const auto cpu_loads = device_state.getCpuUsagePercent();
+  int cpu_sum = 0;
+  for (const int load : cpu_loads) cpu_sum += load;
+  d.cpu_pct = cpu_loads.size() > 0 ? cpu_sum / static_cast<int>(cpu_loads.size()) : 0;
+  d.memory_pct = device_state.getMemoryUsagePercent();
+  auto usage_level = [](int pct) { return pct >= 85 ? 2 : pct >= 70 ? 1 : 0; };
+  d.cpu_level = usage_level(d.cpu_pct);
+  d.memory_level = usage_level(d.memory_pct);
+  const auto thermal = device_state.getThermalStatus();
+  d.temp_level = thermal == cereal::DeviceState::ThermalStatus::GREEN ? 0
+                 : thermal == cereal::DeviceState::ThermalStatus::YELLOW ? 1 : 2;
+
   // Wheel
   d.steering_angle = car_state.getSteeringAngleDeg();
   d.steering_pressed = car_state.getSteeringPressed();

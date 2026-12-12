@@ -43,6 +43,16 @@ struct EquinoxHudData {
   int pedal_level_live = 1;     // frogpilotPlan.equinoxPedalLevel (AUTO's current pick)
   bool launch_boost = false;    // EquinoxLaunchBoost (자동 출발 tile)
 
+  // Device column right of the tiles (deviceState, the sidebar's TEMP / CPU /
+  // MEMORY). Levels: 0 normal, 1 warning, 2 danger, as the sidebar colours them.
+  bool device_seen = false;
+  int temp_c = 0;
+  int cpu_pct = 0;
+  int memory_pct = 0;
+  int temp_level = 0;
+  int cpu_level = 0;
+  int memory_level = 0;
+
   // Wheel
   float steering_angle = 0.0f;
   bool steering_pressed = false;

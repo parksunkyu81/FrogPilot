@@ -50,6 +50,7 @@ private:
   void drawBlindSpot(QPainter &p);
   QRect turnBox() const;
   void updatePedalIcon();
+  bool deviceColumnShown() const;
 
   int width() const { return logical_w_; }
   int height() const { return LOGICAL_H; }
