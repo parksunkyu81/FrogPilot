@@ -16,7 +16,7 @@ What differs is only the plumbing (each marked "FrogPilot:"):
     EquinoxLaneChangeLowSpeed = LaneChangeLowSpeed;
   - it runs in modeld right after the model (0.8.14: plannerd on the model
     frame), on the frame's own modelV2. active is carControl.latActive
-    (0.8.14: controlsState.active).
+    (0.8.14: controlsState.active), or lateral_engaged while a turn is latched.
 Not ported: 0.8.14 lateral_planner's turn path limit (limit_turn_opposite) and
 lane-line blending act on the MPC path, which FrogPilot does not have.
 """
@@ -27,6 +27,7 @@ from collections import deque
 import math
 
 from cereal import log
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
@@ -1649,6 +1650,16 @@ TURN_SHADOW, TURN_ON = 0, 1
 TURN_DESIRES = (Desire.turnLeft, Desire.turnRight)
 
 
+def lateral_engaged(sm, CP):
+  """Steering is engaged, whatever the speed: controlsd's lateral_active without its low speed,
+  standstill and steer fault cut-offs, as 0.8.14's controlsState.active was. The driver's own
+  steering pause (lateralCheck) still counts as off."""
+  fp_cs = sm['frogpilotCarState']
+  lateral_allowed = not CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALWAYS_ON_LATERAL or fp_cs.alwaysOnLateralAllowed
+  return bool(((lateral_allowed and sm['selfdriveState'].active) or fp_cs.alwaysOnLateralEnabled) and
+              sm['frogpilotPlan'].lateralCheck)
+
+
 class EquinoxDesireHelper(DesireHelper):
   """FrogPilot: the 0.8.14 DesireHelper as modeld calls it.
 
@@ -1674,13 +1685,16 @@ class EquinoxDesireHelper(DesireHelper):
     self.turn_direction_out = TURN_NONE    # the turn shown / alerted (none in shadow)
 
   def update_frogpilot(self, carstate, lat_active, lane_change_prob, modeldata, frogpilot_toggles,
-                       atc_type="", atc_dist=0.):
+                       atc_type="", atc_dist=0., lat_engaged=False):
     """atc_type / atc_dist: the 0.8.14 AutoTurnControl instruction (equinoxNavi, EquinoxAtc 1 or 2),
-    "" / 0 when off or stale, as 0.8.14 lateral_planner._atc_type / _atc_dist gave them."""
+    "" / 0 when off or stale, as 0.8.14 lateral_planner._atc_type / _atc_dist gave them.
+    lat_engaged: lateral_engaged(sm, CP). latActive also goes off under minSteerSpeed (10 km/h) and at
+    a standstill, which ended a turn under way for good; a turn already latched outlasts that."""
+    active = lat_active or (lat_engaged and self.turn_latched != TURN_NONE)
     self.set_toggles(frogpilot_toggles.lane_changes, frogpilot_toggles.nudgeless,
                      frogpilot_toggles.equinox_lane_change_low_speed)
     self.turn_mode = TURN_ON if frogpilot_toggles.equinox_turn_desire == TURN_ON else TURN_SHADOW
-    self.update(carstate, lat_active, lane_change_prob, modeldata=modeldata, atc_type=atc_type, atc_dist=atc_dist)
+    self.update(carstate, active, lane_change_prob, modeldata=modeldata, atc_type=atc_type, atc_dist=atc_dist)
     # update() is done with self.desire for this frame (_finish_desire and
     # _turn_repulse ran last and rebuild it next frame), so it is safe to mask here.
     self.desire_computed = self.desire

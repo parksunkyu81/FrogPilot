@@ -32,7 +32,7 @@ from openpilot.selfdrive.modeld.models.commonmodel_pyx import DrivingModelFrame,
 from openpilot.selfdrive.modeld.runners.tinygrad_helpers import qcom_tensor_from_opencl_address
 
 from openpilot.frogpilot.common import frogpilot_model_utilities, frogpilot_utilities, frogpilot_variables
-from openpilot.frogpilot.controls.lib.equinox_desire import EquinoxDesireHelper
+from openpilot.frogpilot.controls.lib.equinox_desire import EquinoxDesireHelper, lateral_engaged
 from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
 
 
@@ -355,7 +355,8 @@ def main(demo=False):
   # FrogPilot variables
   sm = sm.extend(['frogpilotPlan', 'frogpilotProcessState'])
   if EDH is not None:
-    sm = sm.extend(['equinoxNavi'])  # Equinox custom: the 0.8.14 AutoTurnControl instruction
+    # Equinox custom: the 0.8.14 AutoTurnControl instruction, and whether steering is engaged (lateral_engaged)
+    sm = sm.extend(['equinoxNavi', 'selfdriveState', 'frogpilotCarState'])
 
   if 'radar_tracks' in model.numpy_inputs:
     sm = sm.extend(['liveTracks'])
@@ -482,7 +483,7 @@ def main(demo=False):
           if frogpilot_toggles.equinox_atc in (1, 2) and navi_fresh(sm, time.monotonic()):
             atc_type, atc_dist = str(sm['equinoxNavi'].atcType), float(sm['equinoxNavi'].xDistToTurn)
           EDH.update_frogpilot(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, frogpilot_toggles,
-                               atc_type, atc_dist)
+                               atc_type, atc_dist, lat_engaged=lateral_engaged(sm, CP))
           LCH = EDH
         except Exception:
           cloudlog.exception("equinox_desire failed, back to FrogPilot's DesireHelper for this drive")
