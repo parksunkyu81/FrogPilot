@@ -251,6 +251,9 @@ int EquinoxLaneStage::stage(const UIState &s, const FrogPilotUIState &fs, const 
       st = 3;
       text = "직접 회전";
     }
+  } else if (armed && lc_dir == LCD::NONE) {
+    // A change just finished with the blinker still on: a push starts nothing
+    // until the blinker goes off and on again, so say nothing
   } else if (armed && (hold_reason == 1 ||
                        (lc_dir == LCD::LEFT ? car_state.getLeftBlindspot()
                                             : lc_dir == LCD::RIGHT && car_state.getRightBlindspot()))) {
