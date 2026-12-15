@@ -43,6 +43,7 @@ protected:
   };
 
   void paintEvent(QPaintEvent*) override;
+  bool paintEquinoxCentreAlert();
   OnroadAlerts::Alert getAlert(const SubMaster &sm, uint64_t started_frame);
 
   QColor bg;

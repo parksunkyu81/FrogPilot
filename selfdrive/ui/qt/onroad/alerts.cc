@@ -1,6 +1,10 @@
 #include "selfdrive/ui/qt/onroad/alerts.h"
 
+#include <QFontMetrics>
+#include <QFontMetricsF>
+#include <QHash>
 #include <QPainter>
+#include <algorithm>
 #include <map>
 
 #include "selfdrive/ui/qt/util.h"
@@ -105,6 +109,91 @@ OnroadAlerts::Alert OnroadAlerts::getAlert(const SubMaster &sm, uint64_t started
   return a;
 }
 
+// 0.8.14 util.cc configFont (as in equinox_hud.cc): each font built once.
+static void configFont(QPainter &p, const QString &family, int size, const QString &style) {
+  static auto *cache = new QHash<QString, QFont>;
+  const QString key = family + QChar(0x1f) + QString::number(size) + QChar(0x1f) + style;
+  auto it = cache->find(key);
+  if (it == cache->end()) {
+    QFont f(family);
+    f.setPixelSize(size);
+    f.setStyleName(style);
+    it = cache->insert(key, f);
+  }
+  p.setFont(it.value());
+}
+
+// 0.8.14 OnroadAlerts::paintEvent's centre box, on FrogPilot's event names.
+// Sizes are 0.8.14's on its 1040 px high HUD, scaled to this widget's height
+// like the Equinox HUD. Returns false for any other alert (bottom band).
+bool OnroadAlerts::paintEquinoxCentreAlert() {
+  const QString &t = alert.type;
+  const bool atc = t.startsWith("equinoxAtcPromptLeft/") || t.startsWith("equinoxAtcPromptRight/");
+  const bool slowdown = t.startsWith("equinoxAtcTurnSlowdown/");
+  const bool lane_change = t.startsWith("laneChange/") || t.startsWith("preLaneChangeLeft/") ||
+                           t.startsWith("preLaneChangeRight/") || t.startsWith("equinoxTurningLeft/") ||
+                           t.startsWith("equinoxTurningRight/") || slowdown;
+  // A car in the blind zone on the change side: red
+  const bool blocked = t.startsWith("laneChangeBlocked/") || t.startsWith("laneChangeBlockedLoud/");
+  if (!atc && !lane_change && !blocked) return false;
+
+  QPainter p(this);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setRenderHint(QPainter::TextAntialiasing);
+
+  const qreal k = height() / 1040.0;
+  // 0.8.14: x 644..1236 on the 1880 px HUD, centred
+  const int gap_w = qRound(592 * k);
+  const int gap_l = (width() - gap_w) / 2;
+  const int cy = height() / 2;
+
+  auto fitted = [&](const QString &text, int size, const QString &style) {
+    for (; size > 28; size -= 2) {
+      configFont(p, "Open Sans", qRound(size * k), style);
+      if (QFontMetrics(p.font()).horizontalAdvance(text) <= gap_w - 40 * k) break;
+    }
+    return size;
+  };
+  const bool two = !alert.text2.isEmpty();
+  const int s1 = fitted(alert.text1, 64, "Bold");
+  const int s2 = two ? fitted(alert.text2, 38, "Regular") : 0;
+  const int h1 = qRound((s1 + 26) * k), h2 = two ? qRound((s2 + 20) * k) : 0;
+  const int pad = qRound(18 * k);
+  // 0.8.14 centred the box on the screen, so a two-line box covered the
+  // bottom of the blinker stage label (~27 px). Keep it 10 px below the
+  // label's box (EquinoxHud::drawTurnSignalLabel: centre y 396, 80 px font,
+  // 22 px padding, on the 1040 px HUD); it still ends above y 640.
+  configFont(p, "Open Sans", qRound(80 * k), "Bold");
+  const qreal label_ink = QFontMetricsF(p.font()).tightBoundingRect("차선변경").height();
+  const int label_bottom = qRound(396 * k + label_ink / 2 + 22 * k);
+  const int top = std::max(cy - (h1 + h2) / 2 - pad, label_bottom + qRound(10 * k));
+  const QRect box(gap_l, top, gap_w, h1 + h2 + 2 * pad);
+
+  // Navigation prompts amber with black text, turn / lane change green with
+  // white text and a drop shadow, the blind-zone wait red
+  const bool prompt = !blocked && (atc || slowdown || alert.status == cereal::SelfdriveState::AlertStatus::USER_PROMPT);
+  p.setPen(QPen(QColor(0, 0, 0, 200), 3));
+  p.setBrush(blocked ? QColor(210, 30, 30, 245) : prompt ? QColor(255, 196, 0, 245) : QColor(0, 175, 85, 245));
+  p.drawRoundedRect(box, 24 * k, 24 * k);
+  const QColor c1 = prompt ? QColor(15, 15, 15) : QColor(255, 255, 255);
+  const QColor c2 = prompt ? QColor(40, 40, 40) : QColor(255, 255, 255, 230);
+  auto boxText = [&](const QRect &r, const QString &text, const QColor &c) {
+    if (!prompt) {
+      p.setPen(QColor(0, 0, 0, 160));
+      p.drawText(r.translated(2, 2), Qt::AlignCenter, text);
+    }
+    p.setPen(c);
+    p.drawText(r, Qt::AlignCenter, text);
+  };
+  configFont(p, "Open Sans", qRound(s1 * k), "Bold");
+  boxText(QRect(box.x(), box.y() + pad, box.width(), h1), alert.text1, c1);
+  if (two) {
+    configFont(p, "Open Sans", qRound(s2 * k), "Bold");
+    boxText(QRect(box.x(), box.y() + pad + h1, box.width(), h2), alert.text2, c2);
+  }
+  return true;
+}
+
 void OnroadAlerts::paintEvent(QPaintEvent *event) {
   if (alert.size == cereal::SelfdriveState::AlertSize::NONE) {
     // FrogPilot variables
@@ -117,6 +206,15 @@ void OnroadAlerts::paintEvent(QPaintEvent *event) {
 
     return;
   }
+
+  // Equinox custom: 0.8.14 OnroadAlerts -- the lane change, turn and ATC alerts
+  // in a box at the centre of the screen, right under the blinker stage label
+  // (EquinoxHud::drawTurnSignalLabel), so the bottom HUD stays in view.
+  if (frogpilot_toggles.value(QLatin1String("equinox_hud")).toBool() && paintEquinoxCentreAlert()) {
+    alertHeight = 0;
+    return;
+  }
+
   static std::map<cereal::SelfdriveState::AlertSize, const int> alert_heights = {
     {cereal::SelfdriveState::AlertSize::SMALL, 271},
     {cereal::SelfdriveState::AlertSize::MID, 420},
