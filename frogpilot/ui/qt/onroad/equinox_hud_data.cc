@@ -83,6 +83,15 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.temp_level = thermal == cereal::DeviceState::ThermalStatus::GREEN ? 0
                  : thermal == cereal::DeviceState::ThermalStatus::YELLOW ? 1 : 2;
 
+  // Gear / RPM: frogpilotCarState comes with carState at 100 Hz
+  const auto &fp_car_state = fpsm["frogpilotCarState"].getFrogpilotCarState();
+  d.gear_seen = fpsm.rcv_frame("frogpilotCarState") > 0 &&
+                nanos_since_boot() - fpsm.rcv_time("frogpilotCarState") <= 1000000000ULL;
+  d.gear_shifter = static_cast<int>(car_state.getGearShifter());
+  d.gear = fp_car_state.getEquinoxGear();
+  d.gear_target = fp_car_state.getEquinoxGearTarget();
+  d.engine_rpm = static_cast<int>(std::lround(fp_car_state.getEquinoxEngineRpm()));
+
   // Wheel
   d.steering_angle = car_state.getSteeringAngleDeg();
   d.steering_pressed = car_state.getSteeringPressed();

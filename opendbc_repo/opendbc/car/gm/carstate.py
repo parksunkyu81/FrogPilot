@@ -218,6 +218,12 @@ class CarState(CarStateBase):
 
     self.fp_ret.sportGear = pt_cp.vl["SportMode"]["SportMode"] == 1
 
+    # Equinox custom: gear and engine speed for the HUD (TASK-249/250)
+    if self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC:
+      self.fp_ret.equinoxGear = int(pt_cp.vl["ECMPRDNL2"]["EquinoxGear"])
+      self.fp_ret.equinoxGearTarget = int(pt_cp.vl["ECMPRDNL2"]["EquinoxGearTarget"])
+      self.fp_ret.equinoxEngineRpm = float(pt_cp.vl["ECMEngineStatus"]["EngineRPM"])
+
     return ret
 
   @staticmethod

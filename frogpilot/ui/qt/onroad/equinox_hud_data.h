@@ -53,6 +53,14 @@ struct EquinoxHudData {
   int cpu_level = 0;
   int memory_level = 0;
 
+  // Gear / RPM strip right of the device strip (TASK-250): frogpilotCarState's
+  // Equinox gear (0 unknown), the gear being shifted to, and the engine speed
+  bool gear_seen = false;
+  int gear_shifter = 0;       // carState.gearShifter
+  int gear = 0;
+  int gear_target = 0;
+  int engine_rpm = 0;
+
   // Wheel
   float steering_angle = 0.0f;
   bool steering_pressed = false;

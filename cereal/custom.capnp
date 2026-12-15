@@ -52,6 +52,9 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   parked @22 :Bool;
   vEgo @23 :Float32;
   equinoxStandstillLaunchFailed @24 :Bool;  # Equinox custom: auto launch from a stop gave up (car did not move in 3 s)
+  equinoxGear @25 :UInt8;  # Equinox custom: transmission gear (ECMPRDNL2 byte 0), 0 unknown
+  equinoxGearTarget @26 :UInt8;  # Equinox custom: gear being shifted to (ECMPRDNL2 byte 1)
+  equinoxEngineRpm @27 :Float32;  # Equinox custom: ECMEngineStatus.EngineRPM
 
   enum DoorLockStatus {
     unavailable @0;

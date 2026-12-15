@@ -176,6 +176,8 @@ BO_ 501 ECMPRDNL2: 8 K20_ECM
  SG_ TransmissionState : 48|4@1+ (1,0) [0|7] "" NEO
  SG_ PRNDL2 : 27|4@0+ (1,0) [0|255] "" NEO
  SG_ ManualMode : 41|1@0+ (1,0) [0|1] "" NEO
+ SG_ EquinoxGear : 3|4@0+ (1,0) [0|15] "" NEO
+ SG_ EquinoxGearTarget : 11|4@0+ (1,0) [0|15] "" NEO
 
 BO_ 532 BRAKE_RELATED: 6 XXX
  SG_ UserBrakePressure : 0|9@0+ (1,0) [0|511] "" XXX
@@ -308,6 +310,8 @@ CM_ SG_ 481 ACCAlwaysOne "Usually 1 if the car is equipped with ACC";
 CM_ SG_ 562 FrictionBrakeUnavailable "1 when ACC brake control is unavailable. Stays high if brake command messages are blocked for a period of time";
 CM_ SG_ 497 SystemPowerMode "Describes ignition";
 CM_ SG_ 497 SystemBackUpPowerMode "Describes ignition + preconditioning mode, noisy";
+CM_ SG_ 501 EquinoxGear "Equinox custom: the gear the transmission is in (1..), found from engine RPM / speed in 2026-12-15 logs";
+CM_ SG_ 501 EquinoxGearTarget "Equinox custom: likely the gear being shifted to; equals EquinoxGear outside a shift";
 CM_ SG_ 501 PRNDL2 "When ManualMode is Active, Value is 13=L1 12=L2 11=L3 ... 5=Full 70kW Paddle Regen Unlocked for Gen2 Bolts 4=L10";
 CM_ SG_ 532 UserBrakePressure "can be lower than other brake position signals when the brakes are pre-filled from ACC braking and the user presses on the brakes. user-only pressure?";
 CM_ SG_ 608 ClusterSpeed "Cluster speed signal seems to match dash on newer cars, but is a lower rate and can be noisier.";

@@ -10,6 +10,7 @@
 #include <QFontMetricsF>
 #include <QHash>
 #include <QLinearGradient>
+#include <QLocale>
 #include <QPainterPath>
 #include <QTransform>
 
@@ -1144,58 +1145,99 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   cellTitle(c_lkas, "LKAS");
   cellValue(c_lkas, lkas_str, lkas_color, "OFF");
 
-  // TEMP / CPU / MEM (TASK-208): a strip half the panel wide, just above it at
-  // the left, in the tiles' look: a blue title band, the value below in the
-  // status colour (green, yellow at 70 %, red at 85 % or hot).
+  // The strips above the tiles: TEMP / CPU / MEM and 기어 / RPM.
   if (deviceColumnShown()) {
-    constexpr int COLS = 3;
-    constexpr int COL_PAD = 5;
     static const QColor LEVEL_COLORS[] = {QColor(60, 255, 90), QColor(255, 200, 0), QColor(255, 60, 60)};
-    const struct { const char *name; QString value; int level; } cols[COLS] = {
-      {"TEMP", QString::number(data_.temp_c) + "°C", data_.temp_level},
-      {"CPU", QString::number(data_.cpu_pct) + "%", data_.cpu_level},
-      {"MEM", QString::number(data_.memory_pct) + "%", data_.memory_level},
-    };
-
-    const QRect strip(TILE_LEFT, tp_top - DEVICE_STRIP_GAP - DEVICE_STRIP_H, DEVICE_STRIP_W, DEVICE_STRIP_H);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 200));
-    p.drawRoundedRect(strip, PANEL_R, PANEL_R);
-    p.setBrush(TITLE_BAND);
-    p.drawRoundedRect(QRect(strip.left(), strip.top(), strip.width(), DEVICE_STRIP_HEAD), PANEL_R, PANEL_R);
-    p.drawRect(QRect(strip.left(), strip.top() + PANEL_R, strip.width(), DEVICE_STRIP_HEAD - PANEL_R));
-
-    const int col_w = strip.width() / COLS;
-    const int text_w = col_w - 2 * COL_PAD;
+    struct StripCol { const char *name; QString value; QColor color; };
+    constexpr int COL_PAD = 5;
+    const int strip_top = tp_top - DEVICE_STRIP_GAP - DEVICE_STRIP_H;
+    // Both strips share the TEMP strip's sizes: name and value fitted to its
+    // 3-column width, so the two read as one row
+    const int temp_text_w = DEVICE_STRIP_W / 3 - 2 * COL_PAD;
     int name_pt = 21;
     for (; name_pt > 12; name_pt--) {
       configFont(p, TITLE_FONT, name_pt, "Bold");
-      if (QFontMetrics(p.font()).horizontalAdvance("TEMP") <= text_w) break;
+      if (QFontMetrics(p.font()).horizontalAdvance("TEMP") <= temp_text_w) break;
     }
     // Sized for two digits; a rare 100 °C+ shrinks only its own column
-    const int value_pt = fitPt("88°C", 36, text_w);
+    const int value_pt = fitPt("88°C", 36, temp_text_w);
     configFont(p, TITLE_FONT, name_pt, "Bold");
     const QRect name_ink = QFontMetrics(p.font()).tightBoundingRect("TEMP");
     configFont(p, "Open Sans", value_pt, "Bold");
     const QRect value_ink = QFontMetrics(p.font()).tightBoundingRect("88");
-    const int name_base = strip.top() + DEVICE_STRIP_HEAD / 2 - (name_ink.top() + name_ink.height() / 2);
-    const int value_mid = strip.top() + DEVICE_STRIP_HEAD + (DEVICE_STRIP_H - DEVICE_STRIP_HEAD) / 2;
+    const int name_base = strip_top + DEVICE_STRIP_HEAD / 2 - (name_ink.top() + name_ink.height() / 2);
+    const int value_mid = strip_top + DEVICE_STRIP_HEAD + (DEVICE_STRIP_H - DEVICE_STRIP_HEAD) / 2;
     const int value_base = value_mid - (value_ink.top() + value_ink.height() / 2);
 
-    for (int i = 0; i < COLS; i++) {
-      const int cx = strip.left() + col_w * i + col_w / 2;
-      if (i > 0) {
-        p.fillRect(QRect(strip.left() + col_w * i - 1, strip.top() + DEVICE_STRIP_HEAD + 8, 2,
-                         DEVICE_STRIP_H - DEVICE_STRIP_HEAD - 16), QColor(255, 255, 255, 50));
+    auto drawStrip = [&](const QRect &strip, const StripCol *cols, int n) {
+      p.setPen(Qt::NoPen);
+      p.setBrush(QColor(0, 0, 0, 200));
+      p.drawRoundedRect(strip, PANEL_R, PANEL_R);
+      p.setBrush(TITLE_BAND);
+      p.drawRoundedRect(QRect(strip.left(), strip.top(), strip.width(), DEVICE_STRIP_HEAD), PANEL_R, PANEL_R);
+      p.drawRect(QRect(strip.left(), strip.top() + PANEL_R, strip.width(), DEVICE_STRIP_HEAD - PANEL_R));
+      const int col_w = strip.width() / n;
+      const int text_w = col_w - 2 * COL_PAD;
+      for (int i = 0; i < n; i++) {
+        const int cx = strip.left() + col_w * i + col_w / 2;
+        if (i > 0) {
+          p.fillRect(QRect(strip.left() + col_w * i - 1, strip.top() + DEVICE_STRIP_HEAD + 8, 2,
+                           DEVICE_STRIP_H - DEVICE_STRIP_HEAD - 16), QColor(255, 255, 255, 50));
+        }
+        configFont(p, TITLE_FONT, name_pt, "Bold");
+        p.setPen(TITLE_COLOR);
+        p.drawText(QPointF(cx - QFontMetricsF(p.font()).horizontalAdvance(cols[i].name) / 2, name_base), cols[i].name);
+        configFont(p, "Open Sans", fitPt(cols[i].value, value_pt, text_w), "Bold");
+        p.setPen(cols[i].color);
+        p.drawText(QPointF(cx - QFontMetricsF(p.font()).horizontalAdvance(cols[i].value) / 2, value_base), cols[i].value);
       }
-      configFont(p, TITLE_FONT, name_pt, "Bold");
-      p.setPen(TITLE_COLOR);
-      p.drawText(QPointF(cx - QFontMetricsF(p.font()).horizontalAdvance(cols[i].name) / 2, name_base), cols[i].name);
-      configFont(p, "Open Sans", fitPt(cols[i].value, value_pt, text_w), "Bold");
-      p.setPen(LEVEL_COLORS[std::clamp(cols[i].level, 0, 2)]);
-      p.drawText(QPointF(cx - QFontMetricsF(p.font()).horizontalAdvance(cols[i].value) / 2, value_base), cols[i].value);
+      p.setPen(Qt::NoPen);
+    };
+
+    // TEMP / CPU / MEM (TASK-208): a strip half the panel wide, just above it at
+    // the left, in the tiles' look: a blue title band, the value below in the
+    // status colour (green, yellow at 70 %, red at 85 % or hot).
+    const StripCol device_cols[] = {
+      {"TEMP", QString::number(data_.temp_c) + "°C", LEVEL_COLORS[std::clamp(data_.temp_level, 0, 2)]},
+      {"CPU", QString::number(data_.cpu_pct) + "%", LEVEL_COLORS[std::clamp(data_.cpu_level, 0, 2)]},
+      {"MEM", QString::number(data_.memory_pct) + "%", LEVEL_COLORS[std::clamp(data_.memory_level, 0, 2)]},
+    };
+    drawStrip(QRect(TILE_LEFT, strip_top, DEVICE_STRIP_W, DEVICE_STRIP_H), device_cols, 3);
+
+    // 기어 / RPM (TASK-250): right of it, its right edge on the tiles'. P and N
+    // white, R orange, D with the gear green ("D3"), a shift under way yellow
+    // ("3→4", while the gear being shifted to differs); RPM green, yellow from
+    // 3,000, red from 4,500; "--" grey without frogpilotCarState.
+    using GS = cereal::CarState::GearShifter;
+    const QColor GEAR_WHITE(245, 245, 245), GEAR_ORANGE(255, 150, 30), GEAR_GREY(150, 150, 150);
+    QString gear_str = "--";
+    QColor gear_color = GEAR_GREY;
+    QString rpm_str = "--";
+    QColor rpm_color = GEAR_GREY;
+    if (data_.gear_seen) {
+      const auto shifter = static_cast<GS>(data_.gear_shifter);
+      const bool gear_ok = data_.gear >= 1 && data_.gear <= 10;
+      if (shifter == GS::PARK || shifter == GS::NEUTRAL) {
+        gear_str = shifter == GS::PARK ? "P" : "N";
+        gear_color = GEAR_WHITE;
+      } else if (shifter == GS::REVERSE) {
+        gear_str = "R";
+        gear_color = GEAR_ORANGE;
+      } else if (shifter != GS::UNKNOWN) {
+        if (gear_ok && data_.gear_target >= 1 && data_.gear_target <= 10 && data_.gear_target != data_.gear) {
+          gear_str = QString("%1→%2").arg(data_.gear).arg(data_.gear_target);
+          gear_color = LEVEL_COLORS[1];
+        } else {
+          gear_str = gear_ok ? QString("D%1").arg(data_.gear) : QString("D");
+          gear_color = LEVEL_COLORS[0];
+        }
+      }
+      rpm_str = QLocale(QLocale::English).toString(std::max(0, data_.engine_rpm));
+      rpm_color = LEVEL_COLORS[data_.engine_rpm >= 4500 ? 2 : data_.engine_rpm >= 3000 ? 1 : 0];
     }
-    p.setPen(Qt::NoPen);
+    const StripCol gear_cols[] = {{"기어", gear_str, gear_color}, {"RPM", rpm_str, rpm_color}};
+    const int gear_left = TILE_LEFT + DEVICE_STRIP_W + DEVICE_STRIP_GAP;
+    drawStrip(QRect(gear_left, strip_top, TILE_LEFT + 4 * CELL_W - gear_left, DEVICE_STRIP_H), gear_cols, 2);
   }
 
   // Where the tappable tiles are, in widget pixels, for FrogPilotAnnotatedCameraWidget::mousePressEvent
