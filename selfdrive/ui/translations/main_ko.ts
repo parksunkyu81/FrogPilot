@@ -3289,16 +3289,16 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>콤마 페달 출발 보조</translation>
     </message>
     <message>
-        <source>&lt;b&gt;Pull away briskly when the car ahead starts moving in stop-and-go traffic.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Once you have started the car (above 1 km/h), up to 25 km/h the pedal gets a push sized by how fast the car ahead is pulling away, and the gap shortens to 1.0 s for the launch. It stops at once when you brake, the car ahead stops again, or you close in on it. openpilot still never starts the car from a standstill.</source>
-        <translation>&lt;b&gt;가다 서다 하는 길에서 앞차가 움직이면 빠르게 따라 출발합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;직접 출발해 1 km/h를 넘으면 25 km/h까지, 앞차가 멀어지는 속도에 맞춰 페달을 더 밀어 주고 출발하는 동안 차간 시간을 1.0초로 줄입니다. 브레이크를 밟거나, 앞차가 다시 서거나, 앞차와 가까워지면 바로 멈춥니다. 완전히 멈춘 상태에서는 여전히 openpilot이 차를 출발시키지 않습니다.</translation>
+        <source>&lt;b&gt;Pull away briskly when the car ahead starts moving in stop-and-go traffic.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Once you have started the car (above 1 km/h), up to 25 km/h the pedal gets a push sized by how fast the car ahead is pulling away, and the gap shortens to 1.0 s for the launch. It stops at once when you brake, the car ahead stops again, or you close in on it. openpilot only starts the car from a standstill with "Comma Pedal Auto Launch From Stop" on.</source>
+        <translation>&lt;b&gt;가다 서다 하는 길에서 앞차가 움직이면 빠르게 따라 출발합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;출발해 1 km/h를 넘으면 25 km/h까지, 앞차가 멀어지는 속도에 맞춰 페달을 더 밀어 주고 출발하는 동안 차간 시간을 1.0초로 줄입니다. 브레이크를 밟거나, 앞차가 다시 서거나, 앞차와 가까워지면 바로 멈춥니다. 완전히 멈춘 상태에서 openpilot이 차를 출발시키는 것은 "콤마 페달 정차 후 자동 출발"이 켜져 있을 때뿐입니다.</translation>
     </message>
     <message>
         <source>Comma Pedal Auto Launch From Stop</source>
         <translation>콤마 페달 정차 후 자동 출발</translation>
     </message>
     <message>
-        <source>&lt;b&gt;Start the car from a stop when the car ahead pulls away.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Shadow" only decides when it would have started the car and logs every stop for review; it never presses the pedal, so you still start the car yourself. Needs "Comma Pedal Launch Assist".</source>
-        <translation>&lt;b&gt;앞차가 출발하면 멈춰 있던 차를 출발시킵니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"기록만"은 언제 출발시켰을지 판단해 정차할 때마다 로그에 남기기만 하고 페달을 누르지 않으므로, 출발은 직접 해야 합니다. "콤마 페달 출발 보조"가 켜져 있어야 합니다.</translation>
+        <source>&lt;b&gt;Start the car from a stop when the car ahead pulls away.&lt;/b&gt;&lt;br&gt;&lt;br&gt;When on, it starts the car itself, only when the car that stopped in front of you pulls away and the driving model agrees; never at the front of a queue, at a red light or with a foot on a pedal. If the car has not moved 3 seconds after the pedal goes out (Auto Hold, a slope), it lets go and you start with the gas as before. Needs "Comma Pedal Launch Assist".</source>
+        <translation>&lt;b&gt;앞차가 출발하면 멈춰 있던 차를 출발시킵니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;켜면 내 앞에 멈춰 있던 차가 출발하고 주행 모델도 동의할 때만 차를 직접 출발시킵니다. 맨 앞에 서 있을 때, 빨간불일 때, 페달을 밟고 있을 때는 출발하지 않습니다. 페달을 내보낸 뒤 3초 안에 차가 움직이지 않으면(오토홀드, 경사) 페달을 놓고 화면 아래에 "자동 출발 실패" 알림을 띄우니, 평소처럼 가속 페달로 출발하면 됩니다. "콤마 페달 출발 보조"가 켜져 있어야 합니다.</translation>
     </message>
     <message>
         <source>Speed Camera Slowdown</source>

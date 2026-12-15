@@ -33,7 +33,7 @@ PITCH_FILTER_TIME_CONSTANT = 0.09 * LONGITUDINAL_STEP
 EQUINOX_PEDAL_MAX = 0.85
 EQUINOX_PEDAL_MIN_SPEED = 1. * CV.KPH_TO_MS
 
-# Equinox custom: standstill auto launch (EquinoxStandstillLaunch = 2, On). The planner's 0.8.14
+# Equinox custom: standstill auto launch (EquinoxStandstillLaunch On). The planner's 0.8.14
 # standstill rules (frogpilot/controls/lib/equinox_launch.py) decide the GO: a lead that stood in
 # front of the car is pulling away, the model's plan agrees, no red light / stop / veto. Here the
 # pedal is sent below 1 km/h only while that GO lasts, and a watchdog makes sure it never pushes
@@ -45,7 +45,6 @@ EQUINOX_PEDAL_MIN_SPEED = 1. * CV.KPH_TO_MS
 # - still not moving after 3.0 s: the pedal goes to 0 and the auto launch gives up until the
 #   driver brakes or moves the car; the driver starts the car with the gas as before
 # - brake, gas, MAIN pause, disengage or the GO ending drop it at once (no ramp down)
-EQUINOX_STANDSTILL_LAUNCH_ON = 2
 EQUINOX_STANDSTILL_PEDAL_MIN = 0.16
 EQUINOX_STANDSTILL_PEDAL_MAX = 0.22
 EQUINOX_STANDSTILL_PEDAL_STALL = 0.24
@@ -410,7 +409,7 @@ class CarController(CarControllerBase):
                                                     self.equinox_launch_factor, self.equinox_launch_floor,
                                                     self.equinox_launch_cap), EQUINOX_PEDAL_MAX)
           # standstill auto launch (On only): the planner's GO, never with a foot on a pedal or MAIN paused
-          standstill_go = (getattr(self.frogpilot_toggles, "equinox_standstill_launch", 0) >= EQUINOX_STANDSTILL_LAUNCH_ON and
+          standstill_go = (bool(getattr(self.frogpilot_toggles, "equinox_standstill_launch", False)) and
                            self.equinox_standstill_go and self.equinox_launch_active and CC.longActive and
                            not CS.out.gasPressed and not CS.out.brakePressed and not CS.equinox_main_paused)
           launch_pedal = max(launch_pedal, self.equinox_standstill_pedal(standstill_go, CS.out.vEgo, CS.out.brakePressed))

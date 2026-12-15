@@ -237,7 +237,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxCamDecelRate", {PERSISTENT, INT, "16", "16", 0}},  // Equinox custom: camera slowdown slope [0.01 m/s^2], 17-20; 16 = Auto (learned coast)
     {"EquinoxCoastLearn", {PERSISTENT, STRING}},  // Equinox custom: learned coast decel per speed (JSON, 0.8.14 CommaFollowLearn format)
     {"EquinoxLaunchBoost", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 ActiveStopAccelBoost
-    {"EquinoxStandstillLaunch", {PERSISTENT, INT, "1", "1", 0}},  // Equinox custom: 0.8.14 StandstillAutoLaunch, 0 off, 1 shadow (log only)
+    {"EquinoxStandstillLaunch", {PERSISTENT, BOOL, "0", "0", 0}},  // Equinox custom: 0.8.14 StandstillAutoLaunch on/off (stops are logged either way)
     {"Fahrenheit", {PERSISTENT, BOOL, "0", "0", 3}},
     {"FavoriteDestinations", {PERSISTENT | DONT_LOG, JSON, "[]", "[]"}},
     {"ForceAutoTune", {PERSISTENT, BOOL, "0", "0", 3}},
