@@ -969,6 +969,23 @@ void FrogPilotAnnotatedCameraWidget::paintRoadName(QPainter &p) {
   QSize size(cachedRoadNameWidth + 100, 50);
   roadNameRect = QStyle::alignedRect(Qt::LeftToRight, Qt::AlignHCenter | Qt::AlignBottom, size, rect().adjusted(0, 0, 0, -10));
 
+  // Equinox custom: the bottom centre is the HUD's, so the name goes in the
+  // gap between the CEM box (right of the wheel) and the CSC box (left of the
+  // turn-info box), bottom level with them, cut short with "…" when too long.
+  QString text = roadName;
+  if (equinoxHud && !equinoxCemPosition.isNull() && !equinoxCscPosition.isNull()) {
+    constexpr int GAP = 16;
+    const int left = equinoxCemPosition.x() + widget_size + GAP;
+    const int right = equinoxCscPosition.x() - GAP;
+    const int max_w = right - left;
+    if (max_w > 100) {
+      text = QFontMetrics(font).elidedText(roadName, Qt::ElideRight, max_w - 100);
+      const int w = std::min(QFontMetrics(font).horizontalAdvance(text) + 100, max_w);
+      const int bottom = equinoxCemPosition.y() + widget_size;
+      roadNameRect = QRect((left + right - w) / 2, bottom - 50, w, 50);
+    }
+  }
+
   if (roadName.isEmpty()) {
     return;
   }
@@ -979,7 +996,7 @@ void FrogPilotAnnotatedCameraWidget::paintRoadName(QPainter &p) {
 
   p.setFont(font);
   p.setPen(QPen(whiteColor(), 6));
-  p.drawText(roadNameRect, Qt::AlignCenter, roadName);
+  p.drawText(roadNameRect, Qt::AlignCenter, text);
 
   p.restore();
 }
@@ -1258,8 +1275,8 @@ void FrogPilotAnnotatedCameraWidget::paintWorldWidgets(QPainter &p) {
   }
 
   roadNameRect = QRect();
-  // Equinox custom: the HUD's turn-info box shows the road name, its border strip the blinker
-  if (alertHeight == 0 && !equinoxHud && frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool()) {
+  // Equinox custom: with the HUD the road name sits between its CEM and CSC boxes (paintRoadName)
+  if (alertHeight == 0 && frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool()) {
     paintRoadName(p);
   }
 
