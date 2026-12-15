@@ -863,7 +863,8 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
   // LKAS: carControl.latActive, the flag the GM controller steers on.
   const QString lkas_str = data_.lat_active ? "ON" : "OFF";
-  const QColor lkas_color = data_.lat_active ? QColor(120, 255, 120, 200) : QColor(255, 175, 0, 220);
+  // Same colours as the ACC tile: green ON, red OFF.
+  const QColor lkas_color = data_.lat_active ? QColor(120, 255, 120, 200) : QColor(254, 32, 32, 200);
 
   // 페달 강도: EquinoxPedalLevel; under AUTO the tile reads 페달 AUTO and shows
   // the level the learner picked.
