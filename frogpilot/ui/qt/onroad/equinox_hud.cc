@@ -52,13 +52,16 @@ static constexpr int CEM_BADGE_LIFT = 3;
 // Gap between the CSC box and the turn-info box right of it
 static constexpr int CSC_TURN_GAP = 22;
 
-// Status tiles: the panel's left edge and one cell. The device column (TEMP /
-// CPU / MEMORY, TASK-150) is one more cell width, DEVICE_COL_GAP right of it.
+// Status tiles: the panel's left edge and one cell. The device strip (TEMP /
+// CPU / MEM, TASK-208) sits DEVICE_STRIP_GAP above the panel at its left edge,
+// half as wide (two cells).
 static constexpr int TILE_LEFT = 30;
 static constexpr int CELL_W = 139;
 static constexpr int CELL_H = 136;
-static constexpr int DEVICE_COL_GAP = 16;
-static constexpr int DEVICE_COL_X = TILE_LEFT + 4 * CELL_W + DEVICE_COL_GAP;   // 602
+static constexpr int DEVICE_STRIP_W = 2 * CELL_W;   // 278
+static constexpr int DEVICE_STRIP_H = 92;
+static constexpr int DEVICE_STRIP_HEAD = 33;
+static constexpr int DEVICE_STRIP_GAP = 12;
 // Narrower than this a sidebar is open (full screen 2141, with it 1835)
 static constexpr int DEVICE_COL_MIN_WIDTH = 2000;
 
@@ -817,8 +820,7 @@ static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColo
   p.restore();
 }
 
-// Hidden beside an open sidebar: it shows the same three values, and the lead
-// box's pill moves left into the column.
+// Hidden beside an open sidebar, which shows the same three values.
 bool EquinoxHud::deviceColumnShown() const {
   return data_.device_seen && width() >= DEVICE_COL_MIN_WIDTH;
 }
@@ -1141,43 +1143,58 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   cellTitle(c_lkas, "LKAS");
   cellValue(c_lkas, lkas_str, lkas_color, "OFF");
 
-  // TEMP / CPU / MEMORY in a column as tall as the panel: a strip in the
-  // status colour, the name over the value.
+  // TEMP / CPU / MEM (TASK-208): a strip half the panel wide, just above it at
+  // the left, in the tiles' look: a blue title band, the value below in the
+  // status colour (green, yellow at 70 %, red at 85 % or hot).
   if (deviceColumnShown()) {
-    constexpr int ROWS = 3;
-    constexpr int STRIP_X = 9, STRIP_W = 8, STRIP_PAD = 11;
-    constexpr int TEXT_X = 27, TEXT_PAD = 6;
-    constexpr int TEXT_W = CELL_W - TEXT_X - TEXT_PAD;
-    static const QColor LEVEL_COLORS[] = {QColor(255, 255, 255, 245), QColor(255, 200, 0), QColor(255, 60, 60)};
-    const struct { const char *name; QString value; int level; } rows[ROWS] = {
+    constexpr int COLS = 3;
+    constexpr int COL_PAD = 5;
+    static const QColor LEVEL_COLORS[] = {QColor(60, 255, 90), QColor(255, 200, 0), QColor(255, 60, 60)};
+    const struct { const char *name; QString value; int level; } cols[COLS] = {
       {"TEMP", QString::number(data_.temp_c) + "°C", data_.temp_level},
       {"CPU", QString::number(data_.cpu_pct) + "%", data_.cpu_level},
-      {"MEMORY", QString::number(data_.memory_pct) + "%", data_.memory_level},
+      {"MEM", QString::number(data_.memory_pct) + "%", data_.memory_level},
     };
 
-    const QRect column(DEVICE_COL_X, tp_top, CELL_W, 2 * CELL_H);
+    const QRect strip(TILE_LEFT, tp_top - DEVICE_STRIP_GAP - DEVICE_STRIP_H, DEVICE_STRIP_W, DEVICE_STRIP_H);
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(0, 0, 0, 200));
-    p.drawRoundedRect(column, PANEL_R, PANEL_R);
+    p.drawRoundedRect(strip, PANEL_R, PANEL_R);
+    p.setBrush(TITLE_BAND);
+    p.drawRoundedRect(QRect(strip.left(), strip.top(), strip.width(), DEVICE_STRIP_HEAD), PANEL_R, PANEL_R);
+    p.drawRect(QRect(strip.left(), strip.top() + PANEL_R, strip.width(), DEVICE_STRIP_HEAD - PANEL_R));
 
-    const int name_pt = fitPt("MEMORY", 25, TEXT_W);
-    for (int i = 0; i < ROWS; i++) {
-      const int row_top = column.top() + column.height() * i / ROWS;
-      const int row_h = column.top() + column.height() * (i + 1) / ROWS - row_top;
-      const QColor &color = LEVEL_COLORS[std::clamp(rows[i].level, 0, 2)];
-
-      if (i > 0) p.fillRect(QRect(column.left() + 8, row_top - 1, CELL_W - 16, 2), QColor(255, 255, 255, 45));
-      p.setPen(Qt::NoPen);
-      p.setBrush(color);
-      p.drawRoundedRect(QRect(column.left() + STRIP_X, row_top + STRIP_PAD, STRIP_W, row_h - 2 * STRIP_PAD), 4, 4);
-
-      configFont(p, "Open Sans", name_pt, "Bold");
-      p.setPen(QColor(200, 205, 213));
-      p.drawText(QPointF(column.left() + TEXT_X, row_top + 33), rows[i].name);
-      configFont(p, "Open Sans", fitPt(rows[i].value, 44, TEXT_W), "Bold");
-      p.setPen(color);
-      p.drawText(QPointF(column.left() + TEXT_X, row_top + 77), rows[i].value);
+    const int col_w = strip.width() / COLS;
+    const int text_w = col_w - 2 * COL_PAD;
+    int name_pt = 21;
+    for (; name_pt > 12; name_pt--) {
+      configFont(p, TITLE_FONT, name_pt, "Bold");
+      if (QFontMetrics(p.font()).horizontalAdvance("TEMP") <= text_w) break;
     }
+    // Sized for two digits; a rare 100 °C+ shrinks only its own column
+    const int value_pt = fitPt("88°C", 36, text_w);
+    configFont(p, TITLE_FONT, name_pt, "Bold");
+    const QRect name_ink = QFontMetrics(p.font()).tightBoundingRect("TEMP");
+    configFont(p, "Open Sans", value_pt, "Bold");
+    const QRect value_ink = QFontMetrics(p.font()).tightBoundingRect("88");
+    const int name_base = strip.top() + DEVICE_STRIP_HEAD / 2 - (name_ink.top() + name_ink.height() / 2);
+    const int value_mid = strip.top() + DEVICE_STRIP_HEAD + (DEVICE_STRIP_H - DEVICE_STRIP_HEAD) / 2;
+    const int value_base = value_mid - (value_ink.top() + value_ink.height() / 2);
+
+    for (int i = 0; i < COLS; i++) {
+      const int cx = strip.left() + col_w * i + col_w / 2;
+      if (i > 0) {
+        p.fillRect(QRect(strip.left() + col_w * i - 1, strip.top() + DEVICE_STRIP_HEAD + 8, 2,
+                         DEVICE_STRIP_H - DEVICE_STRIP_HEAD - 16), QColor(255, 255, 255, 50));
+      }
+      configFont(p, TITLE_FONT, name_pt, "Bold");
+      p.setPen(TITLE_COLOR);
+      p.drawText(QPointF(cx - QFontMetricsF(p.font()).horizontalAdvance(cols[i].name) / 2, name_base), cols[i].name);
+      configFont(p, "Open Sans", fitPt(cols[i].value, value_pt, text_w), "Bold");
+      p.setPen(LEVEL_COLORS[std::clamp(cols[i].level, 0, 2)]);
+      p.drawText(QPointF(cx - QFontMetricsF(p.font()).horizontalAdvance(cols[i].value) / 2, value_base), cols[i].value);
+    }
+    p.setPen(Qt::NoPen);
   }
 
   // Where the tappable tiles are, in widget pixels, for FrogPilotAnnotatedCameraWidget::mousePressEvent
@@ -1259,8 +1276,8 @@ void EquinoxHud::drawTurnSignalLabel(QPainter &p) {
   constexpr qreal PAD_X = 40, PAD_Y = 22;
   configFont(p, "Open Sans", 80, "Bold");
   // A long label (회전 자동 시작) gets a smaller font rather than a box that
-  // reaches the tile group (or the device column beside it) on the left
-  const qreal max_w = width() - 2. * (deviceColumnShown() ? DEVICE_COL_X + CELL_W + DEVICE_COL_GAP : 650);
+  // reaches the tile group on the left
+  const qreal max_w = width() - 2. * 650;
   const qreal tw80 = QFontMetricsF(p.font()).horizontalAdvance(label);
   if (tw80 + 2 * PAD_X > max_w && tw80 > 0) {
     configFont(p, "Open Sans", std::max(40, int(80 * (max_w - 2 * PAD_X) / tw80)), "Bold");
