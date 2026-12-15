@@ -2139,7 +2139,7 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
     </message>
     <message>
         <source>&lt;b&gt;Lane change and turn logic tuned for this Equinox.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Lane changes from 10 km/h. Below "Nudge-Only Lane Changes Below" a change waits for your push on the wheel and needs a lane or room on that side. A wall, guardrail or kerb right beyond the line, or a car in the blind zone (held 2 s after it leaves), holds the change, and a change that has just started goes back to the lane if a car comes into the blind zone. Between 5 and 30 km/h your turn signal starts a turn once the road opens on that side, held until the car has turned or you push the wheel back; whether it steers is set by "Turn Steering". Replaces "Lane Change Delay", "Minimum Lane Width", "Minimum Lane Change Speed", "One Lane Change Per Signal" and "Steer Into Turns Below Lane Change Speed" on this car.</source>
-        <translation>&lt;b&gt;이 이퀴녹스에 맞춘 차로 변경·회전 기능입니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;차로 변경은 10 km/h부터 됩니다. "핸들을 밀어야 차로 변경하는 속도"보다 느리면 핸들을 밀 때까지 기다리며, 그쪽에 차로나 공간이 있어야 합니다. 차선 바로 바깥에 벽·가드레일·연석이 있거나 사각지대에 차가 있으면(사라진 뒤 2초까지) 차로 변경을 보류하고, 막 시작했을 때 사각지대에 차가 들어오면 원래 차로로 돌아옵니다. 5~30 km/h에서는 방향지시등을 켠 쪽으로 길이 열리면 회전을 시작해, 차가 다 돌거나 핸들을 되돌릴 때까지 유지합니다. 실제로 조향할지는 "회전 조향"에서 정합니다. 이 차에서는 "차로 변경 지연 시간", "최소 차로 폭", "최소 차로 변경 속도", "방향지시등 한 번당 한 차로만 변경", "차로 변경 속도 미만에서 회전 조향"을 대신합니다.</translation>
+        <translation>&lt;b&gt;이 이퀴녹스에 맞춘 차로 변경·회전 기능입니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;차로 변경은 10 km/h부터 됩니다. "차선변경 자동 시작 속도"보다 느리면 핸들을 밀 때까지 기다리며, 그쪽에 차로나 공간이 있어야 합니다. 차선 바로 바깥에 벽·가드레일·연석이 있거나 사각지대에 차가 있으면(사라진 뒤 2초까지) 차로 변경을 보류하고, 막 시작했을 때 사각지대에 차가 들어오면 원래 차로로 돌아옵니다. 5~30 km/h에서는 방향지시등을 켠 쪽으로 길이 열리면 회전을 시작해, 차가 다 돌거나 핸들을 되돌릴 때까지 유지합니다. 실제로 조향할지는 "회전 조향"에서 정합니다. 이 차에서는 "차로 변경 지연 시간", "최소 차로 폭", "최소 차로 변경 속도", "방향지시등 한 번당 한 차로만 변경", "차로 변경 속도 미만에서 회전 조향"을 대신합니다.</translation>
     </message>
     <message>
         <source>Turn Steering</source>
@@ -2151,11 +2151,11 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
     </message>
     <message>
         <source>Nudge-Only Lane Changes Below</source>
-        <translation>핸들을 밀어야 차로 변경하는 속도</translation>
+        <translation>차선변경 자동 시작 속도</translation>
     </message>
     <message>
         <source>&lt;b&gt;Below this speed a lane change starts only when you push the wheel toward it, never by itself, and only with a lane or room on that side.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Under 30 km/h a turn signal is as often a turn or a merge in a queue as a lane change.</source>
-        <translation>&lt;b&gt;이 속도보다 느리면 차로 변경이 저절로 시작되지 않고, 핸들을 그쪽으로 밀어야 시작합니다. 그쪽에 차로나 공간도 있어야 합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;30 km/h 미만에서는 방향지시등이 차로 변경보다 회전이나 정체 구간 끼어들기를 뜻할 때가 많기 때문입니다.</translation>
+        <translation>&lt;b&gt;이 속도 이상에서 방향지시등을 켜면 핸들을 밀지 않아도 차선변경이 자동으로 시작됩니다("자동 차로 변경"이 켜져 있을 때).&lt;/b&gt;&lt;br&gt;&lt;br&gt;이 속도보다 느리면 핸들을 그쪽으로 밀어야 시작하고, 그쪽에 차로나 공간도 있어야 합니다. 저속에서는 방향지시등이 차선변경보다 회전이나 정체 구간 끼어들기를 뜻할 때가 많기 때문입니다. "자동 차로 변경"이 꺼져 있으면 속도와 상관없이 핸들을 밀어야 시작합니다.</translation>
     </message>
     <message>
         <source>Navigation Turn Assist</source>
