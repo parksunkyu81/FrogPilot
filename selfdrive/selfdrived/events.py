@@ -527,6 +527,16 @@ def nnff_loaded_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMast
     Priority.LOW, VisualAlert.none, AudibleAlert.engage, 5.0)
 
 
+# Equinox custom: on the Equinox the lane change alerts read as in 0.8.14
+# (selfdrive/controls/lib/events.py there): Korean text, two lines for the steer prompt,
+# and a car in the blind spot at MID. Other cars keep FrogPilot's alerts. Decided by the
+# car, since the stock event table is called without frogpilot_toggles.
+def equinox_lane_change_alert(equinox: Alert, frogpilot: Alert):
+  def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace = None) -> Alert:
+    return equinox if CP.carFingerprint == "CHEVROLET_EQUINOX_CC" else frogpilot
+  return func
+
+
 def no_lane_available_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
   lane_width = sm["frogpilotPlan"].laneWidthLeft if sm["modelV2"].meta.laneChangeDirection == log.LaneChangeDirection.left else sm["frogpilotPlan"].laneWidthRight
   lane_width_msg = f"{lane_width:.1f} Meters" if metric else f"{lane_width * CV.METER_TO_FOOT:.1f} Feet"
@@ -725,35 +735,43 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.preLaneChangeLeft: {
-    ET.WARNING: Alert(
-      "Steer Left to Start Lane Change Once Safe",
-      "",
-      AlertStatus.normal, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+    ET.WARNING: equinox_lane_change_alert(
+      Alert("좌측 차선으로", "차선을 변경합니다",
+            AlertStatus.normal, AlertSize.mid,
+            Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+      Alert("Steer Left to Start Lane Change Once Safe", "",
+            AlertStatus.normal, AlertSize.small,
+            Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)),
   },
 
   EventName.preLaneChangeRight: {
-    ET.WARNING: Alert(
-      "Steer Right to Start Lane Change Once Safe",
-      "",
-      AlertStatus.normal, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+    ET.WARNING: equinox_lane_change_alert(
+      Alert("우측 차선으로", "차선을 변경합니다",
+            AlertStatus.normal, AlertSize.mid,
+            Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+      Alert("Steer Right to Start Lane Change Once Safe", "",
+            AlertStatus.normal, AlertSize.small,
+            Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)),
   },
 
   EventName.laneChangeBlocked: {
-    ET.WARNING: Alert(
-      "Car Detected in Blindspot",
-      "",
-      AlertStatus.userPrompt, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .1),
+    ET.WARNING: equinox_lane_change_alert(
+      Alert("차선에 차량이 감지되니 대기하세요", "",
+            AlertStatus.userPrompt, AlertSize.small,
+            Priority.MID, VisualAlert.none, AudibleAlert.prompt, .1),
+      Alert("Car Detected in Blindspot", "",
+            AlertStatus.userPrompt, AlertSize.small,
+            Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .1)),
   },
 
   EventName.laneChange: {
-    ET.WARNING: Alert(
-      "Changing Lanes",
-      "",
-      AlertStatus.normal, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+    ET.WARNING: equinox_lane_change_alert(
+      Alert("차선을 변경합니다", "",
+            AlertStatus.normal, AlertSize.small,
+            Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+      Alert("Changing Lanes", "",
+            AlertStatus.normal, AlertSize.small,
+            Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)),
   },
 
   EventName.steerSaturated: {
@@ -1232,11 +1250,13 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   FrogPilotEventName.laneChangeBlockedLoud: {
-    ET.WARNING: Alert(
-      "Car Detected in Blindspot",
-      "",
-      AlertStatus.userPrompt, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.warningSoft, .1),
+    ET.WARNING: equinox_lane_change_alert(
+      Alert("차선에 차량이 감지되니 대기하세요", "",
+            AlertStatus.userPrompt, AlertSize.small,
+            Priority.MID, VisualAlert.none, AudibleAlert.warningSoft, .1),
+      Alert("Car Detected in Blindspot", "",
+            AlertStatus.userPrompt, AlertSize.small,
+            Priority.LOW, VisualAlert.none, AudibleAlert.warningSoft, .1)),
   },
 
   FrogPilotEventName.leadDeparting: {
