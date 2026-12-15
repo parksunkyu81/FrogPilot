@@ -45,6 +45,9 @@ class CarState(CarStateBase):
     # and steering do not depend on MAIN, so cruiseState.available is always on.
     self.equinox_main_pauses_long = CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC and bool(CP.flags & GMFlags.PEDAL_LONG.value)
     self.equinox_main_paused = False
+    # park brake bit that came on at a standstill (Auto Hold), see update
+    self.equinox_standstill_hold = False
+    self.equinox_park_brake_prev = True  # a brake already on at startup is a real park brake
 
   def update_button_enable(self, buttonEvents: list[structs.CarState.ButtonEvent]):
     if not self.CP.pcmCruise:
@@ -142,6 +145,18 @@ class CarState(CarStateBase):
     ret.rightBlinker = pt_cp.vl["BCMTurnSignals"]["TurnSignals"] == 2
 
     ret.parkingBrake = pt_cp.vl["BCMGeneralPlatformStatus"]["ParkBrakeSwActive"] == 1
+    if self.equinox_main_pauses_long:
+      # Equinox custom: Auto Hold sets this bit once the car stops and the brake is released, which
+      # disengaged openpilot at every stop. A park brake that comes on at a standstill is treated as
+      # Auto Hold and ignored until it releases (the pedal lifts it when openpilot pulls away), as
+      # 0.8.14 did. Coming on while moving still disengages; P still disengages as wrongGear.
+      if not ret.parkingBrake:
+        self.equinox_standstill_hold = False
+      elif ret.standstill and not self.equinox_park_brake_prev:
+        self.equinox_standstill_hold = True
+      self.equinox_park_brake_prev = ret.parkingBrake
+      if self.equinox_standstill_hold:
+        ret.parkingBrake = False
     ret.cruiseState.available = pt_cp.vl["ECMEngineStatus"]["CruiseMainOn"] != 0
     if self.equinox_main_pauses_long:
       # panda does the same with FLAG_GM_IGNORE_MAIN, so both see MAIN as always on
