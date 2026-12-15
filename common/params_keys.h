@@ -229,7 +229,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxHud", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 onroad HUD in place of the stock / FrogPilot one
     {"EquinoxLaneChange", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 lane change / turn desire (equinox_desire.py)
     {"EquinoxLaneChangeLowSpeed", {PERSISTENT, INT, "30", "30", 0}},  // Equinox custom: 0.8.14 LaneChangeLowSpeed [km/h], 30/40/50/60
-    {"EquinoxTurnDesire", {PERSISTENT, INT, "0", "0", 0}},  // Equinox custom: 0.8.14 turn desire, 0 shadow (log only), 1 on
+    {"EquinoxTurnDesire", {PERSISTENT, BOOL, "0", "0", 0}},  // Equinox custom: 0.8.14 turn desire on/off (off: computed and logged only)
     {"EquinoxAtc", {PERSISTENT, INT, "0", "0", 0}},  // Equinox custom: 0.8.14 AutoTurnControl, 0 off, 1 lane/turn, 2 lane/turn + slowdown, 3 slowdown
     {"EquinoxAtcTurnSpeed", {PERSISTENT, INT, "15", "15", 0}},  // Equinox custom: 0.8.14 AutoTurnControlSpeedTurn [km/h], intersection turn target
     {"EquinoxAtcDecelRate", {PERSISTENT, INT, "10", "10", 0}},  // Equinox custom: ATC slowdown slope [0.01 m/s^2], 15-35; 10 = Auto (learned coast)

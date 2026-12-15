@@ -2146,8 +2146,8 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>회전 조향</translation>
     </message>
     <message>
-        <source>&lt;b&gt;Whether openpilot steers into the turns that "Smart Lane Changes and Turns" starts.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Shadow" works out when it would have started and ended each turn and logs it, but does not steer: you turn the wheel yourself. Lane changes are not affected. "On" lets it steer into the turn.</source>
-        <translation>&lt;b&gt;"스마트 차로 변경·회전"이 시작한 회전에서 openpilot이 직접 조향할지 정합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"기록만"은 언제 회전을 시작하고 끝냈을지 계산해 로그에 남기기만 하고 조향하지 않으므로, 핸들은 직접 돌려야 합니다. 차로 변경에는 영향이 없습니다. "켜기"는 회전할 때 조향합니다.</translation>
+        <source>&lt;b&gt;Let openpilot steer into the turns that "Smart Lane Changes and Turns" starts.&lt;/b&gt;&lt;br&gt;&lt;br&gt;When on, it steers into the turn. When off, it only works out when it would have started and ended each turn and logs it: you turn the wheel yourself. Lane changes are not affected.</source>
+        <translation>&lt;b&gt;"스마트 차로 변경·회전"이 시작한 회전에서 openpilot이 직접 조향합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;켜면 회전할 때 조향합니다. 끄면 언제 회전을 시작하고 끝냈을지 계산해 로그에 남기기만 하고 조향하지 않으므로, 핸들은 직접 돌려야 합니다. 차로 변경에는 영향이 없습니다.</translation>
     </message>
     <message>
         <source>Nudge-Only Lane Changes Below</source>

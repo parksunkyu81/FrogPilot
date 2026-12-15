@@ -1645,7 +1645,8 @@ class DesireHelper:
       self.blinker_ignore = True
 
 
-# EquinoxTurnDesire: what happens to the turn desire (turnLeft / turnRight).
+# EquinoxTurnDesire (on/off toggle): what happens to the turn desire (turnLeft / turnRight).
+# Off runs the turn logic in shadow (logged only), on hands the turn desire to the model.
 TURN_SHADOW, TURN_ON = 0, 1
 TURN_DESIRES = (Desire.turnLeft, Desire.turnRight)
 
@@ -1668,7 +1669,7 @@ class EquinoxDesireHelper(DesireHelper):
   turn_direction as log.Desire turnLeft / turnRight, which have the same values
   as FrogPilotModelDataV2.TurnDirection).
 
-  Turn shadow (EquinoxTurnDesire 0, the default): the 0.8.14 logic runs in
+  Turn shadow (EquinoxTurnDesire off, the default): the 0.8.14 logic runs in
   full -- turn start, latch, heading, re-pulse, cancel, end -- but a turn
   desire is not handed to the model (desire reads none) and no "turning" alert
   shows; the driver turns by hand. desire_computed and the turn fields in
@@ -1693,7 +1694,7 @@ class EquinoxDesireHelper(DesireHelper):
     active = lat_active or (lat_engaged and self.turn_latched != TURN_NONE)
     self.set_toggles(frogpilot_toggles.lane_changes, frogpilot_toggles.nudgeless,
                      frogpilot_toggles.equinox_lane_change_low_speed)
-    self.turn_mode = TURN_ON if frogpilot_toggles.equinox_turn_desire == TURN_ON else TURN_SHADOW
+    self.turn_mode = TURN_ON if frogpilot_toggles.equinox_turn_desire else TURN_SHADOW
     self.update(carstate, active, lane_change_prob, modeldata=modeldata, atc_type=atc_type, atc_dist=atc_dist)
     # update() is done with self.desire for this frame (_finish_desire and
     # _turn_repulse ran last and rebuild it next frame), so it is safe to mask here.

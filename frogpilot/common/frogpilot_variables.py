@@ -886,7 +886,7 @@ SETTING_LABELS = {
   "EquinoxHud": {"name": "0.8.14 Driving Screen"},
   "EquinoxLaneChange": {"name": "Smart Lane Changes and Turns"},
   "EquinoxLaneChangeLowSpeed": {"name": "Nudge-Only Lane Changes Below", "unit": " km/h"},
-  "EquinoxTurnDesire": {"name": "Turn Steering", "values": {0: "Shadow", 1: "On"}},
+  "EquinoxTurnDesire": {"name": "Turn Steering", "values": {0: "Off", 1: "On"}},
   "EquinoxAtc": {"name": "Navigation Turn Assist", "values": {0: "Off", 1: "Lanes", 2: "Lanes + Slow", 3: "Slow"}},
   "EquinoxAtcTurnSpeed": {"name": "Navigation Turn Speed", "unit": " km/h"},
   "EquinoxAtcDecelRate": {"name": "Navigation Slowdown Rate", "values": {10: "Auto", 15: "0.15 m/s²", 20: "0.20 m/s²", 25: "0.25 m/s²", 30: "0.30 m/s²", 35: "0.35 m/s²"}},
@@ -1679,7 +1679,7 @@ class FrogPilotVariables:
     # Minimum Lane Change Speed, One Lane Change and Turn Desires do not apply then.
     toggle.equinox_lane_change = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.get_value("EquinoxLaneChange")
     toggle.equinox_lane_change_low_speed = self.get_value("EquinoxLaneChangeLowSpeed", cast=int, condition=toggle.equinox_lane_change)
-    toggle.equinox_turn_desire = self.get_value("EquinoxTurnDesire", cast=int, condition=toggle.equinox_lane_change)
+    toggle.equinox_turn_desire = self.get_value("EquinoxTurnDesire", condition=toggle.equinox_lane_change)
 
     # Equinox custom: the 0.8.14 onroad HUD and its TmapNDA link (docs/equinox/hud_port_design.md)
     toggle.equinox_hud = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.get_value("EquinoxHud")
