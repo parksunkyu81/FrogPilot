@@ -46,7 +46,7 @@ EQUINOX_POST_BRAKE_RISE_SCALE = 0.5
 # already accelerates. Starting values: below the measured hold, the integrator supplies the rest.
 # Refit from FrogPilot drive logs (pedal vs aEgo at steady speed).
 EQUINOX_PEDAL_OFFSET_BP = [0., 3., 6., 20., 30.]
-EQUINOX_PEDAL_OFFSET_V = [0.08, 0.12, 0.14, 0.16, 0.18]
+EQUINOX_PEDAL_OFFSET_V = [0.08, 0.12, 0.119, 0.136, 0.18]  # 2026-12-15: 6 and 20 m/s -15% (first comma 3 drive, see tuning-log)
 
 # Equinox custom: pedal rate limits from 0.8.14's CommaPedalRiseLimiter (pedal units per second).
 # card hands over the lead (gap, relative speed) and the comma-pedal level's rise scale from
