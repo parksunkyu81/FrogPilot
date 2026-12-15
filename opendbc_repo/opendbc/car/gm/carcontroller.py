@@ -1,6 +1,7 @@
 import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, create_gas_interceptor_command, structs
+from opendbc.car.carlog import carlog
 from opendbc.car.lateral import apply_driver_steer_torque_limits
 from opendbc.car.gm import gmcan
 from opendbc.car.common.conversions import Conversions as CV
@@ -27,9 +28,30 @@ PITCH_FILTER_TIME_CONSTANT = 0.09 * LONGITUDINAL_STEP
 
 # Equinox custom: comma pedal limits carried over from the 0.8.14 fork
 # - the command never goes above 0.85 (0.8.14 clipped here for economy)
-# - no automatic pedal below 1 km/h: the driver starts the car from a stop
+# - no automatic pedal below 1 km/h: the driver starts the car from a stop, unless
+#   "Comma Pedal Auto Launch From Stop" is On (EQUINOX_STANDSTILL_* below)
 EQUINOX_PEDAL_MAX = 0.85
 EQUINOX_PEDAL_MIN_SPEED = 1. * CV.KPH_TO_MS
+
+# Equinox custom: standstill auto launch (EquinoxStandstillLaunch = 2, On). The planner's 0.8.14
+# standstill rules (frogpilot/controls/lib/equinox_launch.py) decide the GO: a lead that stood in
+# front of the car is pulling away, the model's plan agrees, no red light / stop / veto. Here the
+# pedal is sent below 1 km/h only while that GO lasts, and a watchdog makes sure it never pushes
+# against a car that does not move:
+# - the pedal is the 0.8.14 launch floor (floor x 0.186) kept within 0.16-0.22. Auto Hold releases
+#   under the driver's foot at 0.10-0.21 (2026-12-15 rlogs, 14 stops), 0.8.14 launched at 0.15-0.19
+# - it rises at 0.5/s, so 0.16 is reached in about 0.3 s
+# - not moving 1.5 s after the GO: one step to 0.24 (a slope or a slow Auto Hold release)
+# - still not moving after 3.0 s: the pedal goes to 0 and the auto launch gives up until the
+#   driver brakes or moves the car; the driver starts the car with the gas as before
+# - brake, gas, MAIN pause, disengage or the GO ending drop it at once (no ramp down)
+EQUINOX_STANDSTILL_LAUNCH_ON = 2
+EQUINOX_STANDSTILL_PEDAL_MIN = 0.16
+EQUINOX_STANDSTILL_PEDAL_MAX = 0.22
+EQUINOX_STANDSTILL_PEDAL_STALL = 0.24
+EQUINOX_STANDSTILL_RISE_PER_S = 0.5
+EQUINOX_STANDSTILL_STALL_S = 1.5
+EQUINOX_STANDSTILL_GIVE_UP_S = 3.0
 
 # Equinox custom: after a brake release or MAIN switched off (both only pause longitudinal on this car)
 # the pedal stays off briefly, then rises at half of 0.8.14's free-road rate until it
@@ -175,13 +197,57 @@ class CarController(CarControllerBase):
     self.equinox_launch_floor = 0.
     self.equinox_launch_factor = 1.
     self.equinox_launch_cap = EQUINOX_LAUNCH_CAP_MIN
+    self.equinox_standstill_go = False
+    self.equinox_ss_t = 0.          # seconds the standstill pedal has been out this GO
+    self.equinox_ss_pedal = 0.
+    self.equinox_ss_off_t = 0.
+    self.equinox_ss_gave_up = False  # until the next brake press or until the car moves
 
-  def set_equinox_launch(self, active: bool, floor: float, factor: float, cap: float) -> None:
+  def set_equinox_launch(self, active: bool, floor: float, factor: float, cap: float, standstill_go: bool = False) -> None:
     """Called by card every frame with frogpilotPlan's 0.8.14 launch assist outputs."""
     self.equinox_launch_active = bool(active)
     self.equinox_launch_floor = float(floor)
     self.equinox_launch_factor = float(factor)
     self.equinox_launch_cap = float(cap)
+    self.equinox_standstill_go = bool(standstill_go)
+
+  def equinox_standstill_pedal(self, go: bool, v_ego: float, brake: bool) -> float:
+    """Standstill auto launch pedal with its watchdog, at the 25 Hz longitudinal rate (see EQUINOX_STANDSTILL_*)."""
+    dt = DT_CTRL * LONGITUDINAL_STEP
+    if brake or v_ego >= EQUINOX_PEDAL_MIN_SPEED:
+      # a new stop, or the car is moving: the normal pedal and the launch assist take over
+      if v_ego >= EQUINOX_PEDAL_MIN_SPEED and self.equinox_ss_t > 0.:
+        carlog.warning(f"equinox standstill launch: moving after {self.equinox_ss_t:.2f} s, pedal {self.equinox_ss_pedal:.3f}")
+      self.equinox_ss_gave_up = False
+      self.equinox_ss_t = 0.
+      self.equinox_ss_off_t = 0.
+      self.equinox_ss_pedal = 0.
+      return 0.
+    if not go or self.equinox_ss_gave_up:
+      # The pushing time is kept across a short GO gap (a lead wobble), so pulses can never add up
+      # to more than GIVE_UP_S against a car that does not move; it only restarts after a 2 s pause.
+      self.equinox_ss_off_t += dt
+      if self.equinox_ss_off_t > 2.:
+        self.equinox_ss_t = 0.
+      self.equinox_ss_pedal = 0.
+      return 0.
+
+    self.equinox_ss_off_t = 0.
+    self.equinox_ss_t += dt
+    if self.equinox_ss_t > EQUINOX_STANDSTILL_GIVE_UP_S:
+      self.equinox_ss_gave_up = True
+      carlog.warning(f"equinox standstill launch: no movement after {EQUINOX_STANDSTILL_GIVE_UP_S:.1f} s, "
+                     f"pedal {self.equinox_ss_pedal:.3f}, giving up until the next stop")
+      self.equinox_ss_t = 0.
+      self.equinox_ss_pedal = 0.
+      return 0.
+
+    acc_mult = float(np.interp(v_ego, EQUINOX_ACC_MULT_BP, EQUINOX_ACC_MULT_V))
+    target = float(np.clip(acc_mult * self.equinox_launch_floor, EQUINOX_STANDSTILL_PEDAL_MIN, EQUINOX_STANDSTILL_PEDAL_MAX))
+    if self.equinox_ss_t > EQUINOX_STANDSTILL_STALL_S:
+      target = EQUINOX_STANDSTILL_PEDAL_STALL
+    self.equinox_ss_pedal = min(target, self.equinox_ss_pedal + EQUINOX_STANDSTILL_RISE_PER_S * dt)
+    return self.equinox_ss_pedal
 
   def set_equinox_plan(self, rise_scale: float, lead_distance: float, lead_v_rel: float) -> None:
     """Called by card every frame with frogpilotPlan's comma-pedal level and lead."""
@@ -343,6 +409,11 @@ class CarController(CarControllerBase):
             launch_pedal = min(equinox_launch_pedal(interceptor_gas_cmd, actuators.accel, CS.out.vEgo,
                                                     self.equinox_launch_factor, self.equinox_launch_floor,
                                                     self.equinox_launch_cap), EQUINOX_PEDAL_MAX)
+          # standstill auto launch (On only): the planner's GO, never with a foot on a pedal or MAIN paused
+          standstill_go = (getattr(self.frogpilot_toggles, "equinox_standstill_launch", 0) >= EQUINOX_STANDSTILL_LAUNCH_ON and
+                           self.equinox_standstill_go and self.equinox_launch_active and CC.longActive and
+                           not CS.out.gasPressed and not CS.out.brakePressed and not CS.equinox_main_paused)
+          launch_pedal = max(launch_pedal, self.equinox_standstill_pedal(standstill_go, CS.out.vEgo, CS.out.brakePressed))
           # MAIN on pauses the pedal like the brake does, with the same gentle return
           interceptor_gas_cmd = self.equinox_pedal_limit(interceptor_gas_cmd, CS.out.brakePressed or CS.equinox_main_paused,
                                                          CS.out.vEgo, actuators.accel, CC.longActive, launch_pedal)

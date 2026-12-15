@@ -895,7 +895,7 @@ SETTING_LABELS = {
   "EquinoxLaunchBoost": {"name": "Comma Pedal Launch Assist"},
   "EquinoxNda": {"name": "TmapNDA Navigation Link"},
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
-  "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "Shadow"}},
+  "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "Shadow", 2: "On"}},
   "ExperimentalMode": {"name": "Experimental Mode"},
   "Fahrenheit": {"name": "Numerical Temperature Gauge (Fahrenheit)"},
   "ForceAutoTune": {"name": "Force Auto-Tune On"},

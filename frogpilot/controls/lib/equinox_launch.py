@@ -15,10 +15,12 @@ Ported from the owner's 0.8.14 fork. Two parts, both off unless EquinoxLaunchBoo
   The latch runs here in the planner; card hands its outputs to the GM carcontroller, which
   turns the 0.8.14 command units into pedal with the 0.8.14 acc_mult map.
 
-StandstillAutoLaunch (starting the car from a stop by itself) runs only as a shadow
-(StandstillShadow below, EquinoxStandstillLaunch = 1): a second copy of the latch with the
-standstill part switched on decides when it WOULD start the car and logs every stop, but sends
-nothing. Below 1 km/h the pedal stays off exactly as before; the driver starts the car.
+StandstillAutoLaunch (starting the car from a stop by itself): StandstillShadow below, a second
+copy of the latch with the standstill part switched on, decides when to start the car and logs
+every stop. EquinoxStandstillLaunch = 1 (Shadow) only logs; = 2 (On) also hands that GO to the
+pedal (frogpilotPlan.equinoxStandstillGo + the launch floor), where the GM carcontroller sends
+it below 1 km/h with a watchdog (EQUINOX_STANDSTILL_*). Off and Shadow keep the pedal off below
+1 km/h exactly as before.
 
 0.8.14 ran the latch at 100 Hz in controlsd and the detector at 20 Hz in the planner; here
 both run at 20 Hz (DT_MDL). The latch's times are all >= 0.15 s, so only the
@@ -287,6 +289,7 @@ class EquinoxLaunch:
     self.accel_cap = LAUNCH_ACCEL_CAP
     self.block_reasons = ()
     self.shadow = StandstillShadow()
+    self.standstill_go = False
 
   def reset_outputs(self):
     self.active = False
@@ -338,7 +341,8 @@ class EquinoxLaunch:
     else:
       self.reset_outputs()
 
-    # Standstill auto launch, shadow only: never feeds the outputs above.
+    # Standstill auto launch: the shadow decides; only with the setting On does its GO feed the
+    # outputs (and only below 1 km/h, where the real latch is never active).
     context = dict(can_valid=can_valid, radar_valid=radar_valid, radar_error=radar_error, curve_active=curve_active,
                    curve_target=curve_target, speed_limit_target=speed_limit_target, fcw=fcw, plan_valid=plan_valid,
                    plan_source=plan_source)
@@ -347,6 +351,12 @@ class EquinoxLaunch:
       cruise_enabled, v_ego, a_ego, gas_pressed, brake_pressed,
       lead_speed, (lead_speed - float(v_ego)) if lead_status else 0.0, float(lead_distance) if lead_status else 0.0,
       model_lead_accel, model_plan_speed, lead_prob, vetoes or {}, context, self.detector.state)
+    self.standstill_go = bool(standstill_mode >= STANDSTILL_ON and enabled and long_active and self.shadow.would_go)
+    if self.standstill_go and not self.active:
+      self.active = True
+      self.floor_accel = float(self.shadow.floor_accel)
+      self.boost_factor = 1.0
+      self.accel_cap = LAUNCH_ACCEL_CAP
     return self.blend
 
 
@@ -372,9 +382,11 @@ def model_lead_prob(model_v2):
 
 
 # ---- StandstillAutoLaunch, phase 1: shadow ----
-# EquinoxStandstillLaunch: 0 off, 1 shadow (decide and log, no pedal). "On" comes after the logs.
+# EquinoxStandstillLaunch: 0 off, 1 shadow (decide and log, no pedal), 2 on (the GO starts the car;
+# the GM carcontroller sends the pedal and gives up if the car does not move, EQUINOX_STANDSTILL_*).
 STANDSTILL_OFF = 0
 STANDSTILL_SHADOW = 1
+STANDSTILL_ON = 2
 
 # FrogPilot-only vetoes on top of the 0.8.14 rules (this car cannot brake by itself):
 # red_light (CEM stop light), forcing_stop, model_stop (modelV2.action.shouldStop),
