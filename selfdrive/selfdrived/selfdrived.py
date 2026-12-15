@@ -243,6 +243,12 @@ class SelfdriveD:
         self.events.events = [event for event in self.events.events if event != EventName.steerTempUnavailableSilent]
         self.frogpilot_events.add(FrogPilotEventName.equinoxSteerRequired)
 
+      # Equinox custom: the standstill auto launch gave up; ask for the gas until the driver presses it,
+      # brakes or the car moves (the carcontroller clears the flag on brake or movement)
+      if (self.equinox_car and self.enabled and self.sm['frogpilotCarState'].equinoxStandstillLaunchFailed and
+          not CS.gasPressed):
+        self.frogpilot_events.add(FrogPilotEventName.equinoxStandstillLaunchFailed)
+
       if self.CP.notCar:
         # wait for everything to init first
         if self.sm.frame > int(5. / DT_CTRL) and self.initialized:

@@ -51,6 +51,7 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   trafficModeEnabled @21 :Bool;
   parked @22 :Bool;
   vEgo @23 :Float32;
+  equinoxStandstillLaunchFailed @24 :Bool;  # Equinox custom: auto launch from a stop gave up (car did not move in 3 s)
 
   enum DoorLockStatus {
     unavailable @0;
@@ -168,6 +169,8 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     equinoxAtcSlowVoice @43;  # ○○ 감속, spoken
     equinoxTurningLeft @44;  # 좌회전 중 (in place of turningLeft)
     equinoxTurningRight @45;
+    # Equinox custom: the standstill auto launch gave up, the driver has to press the gas
+    equinoxStandstillLaunchFailed @46;
   }
 }
 

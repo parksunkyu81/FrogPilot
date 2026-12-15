@@ -1359,6 +1359,16 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.WARNING: equinox_turning_alert(False),
   },
 
+  # Equinox custom: the standstill auto launch did not move the car in 3 s and released the pedal.
+  # Small (one line in the bottom band) so it does not cover the road ahead.
+  FrogPilotEventName.equinoxStandstillLaunchFailed: {
+    ET.WARNING: Alert(
+      "자동 출발 실패 - 가속 페달을 밟아 출발하세요",
+      "",
+      AlertStatus.userPrompt, AlertSize.small,
+      Priority.MID, VisualAlert.none, AudibleAlert.promptRepeat, .1),
+  },
+
   # Equinox custom: stands in for steerTempUnavailableSilent (same text, priority and
   # duration, warning only), speaking the 0.8.14 "핸들을 잡아주세요" voice in place of the chime
   FrogPilotEventName.equinoxSteerRequired: {
