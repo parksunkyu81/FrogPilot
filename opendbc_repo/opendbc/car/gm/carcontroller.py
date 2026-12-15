@@ -48,6 +48,10 @@ EQUINOX_POST_BRAKE_RISE_SCALE = 0.5
 EQUINOX_PEDAL_OFFSET_BP = [0., 3., 6., 20., 30.]
 EQUINOX_PEDAL_OFFSET_V = [0.08, 0.12, 0.119, 0.136, 0.18]  # 2026-12-15: 6 and 20 m/s -15% (first comma 3 drive, see tuning-log)
 
+# Equinox custom: pedal per m/s^2 of requested acceleration. OPGM uses 0.6 (Volt); the first comma 3
+# drive (2026-12-15) measured 0.11-0.21 on this car. Stepped down at most 15% per analysis.
+EQUINOX_PEDAL_GAIN = 0.51
+
 # Equinox custom: pedal rate limits from 0.8.14's CommaPedalRiseLimiter (pedal units per second).
 # card hands over the lead (gap, relative speed) and the comma-pedal level's rise scale from
 # frogpilotPlan (frogpilot/controls/lib/equinox_pedal_level.py).
@@ -234,9 +238,11 @@ class CarController(CarControllerBase):
     else:
       if equinox:
         pedaloffset = np.interp(v_ego, EQUINOX_PEDAL_OFFSET_BP, EQUINOX_PEDAL_OFFSET_V)
+        pedal_gain = EQUINOX_PEDAL_GAIN
       else:
         pedaloffset = np.interp(v_ego, [0., 3, 6, 30], [0.10, 0.175, 0.240, 0.240])
-      pedal_gas = np.clip((pedaloffset + accel * 0.6), 0.0, 1.0)
+        pedal_gain = 0.6
+      pedal_gas = np.clip((pedaloffset + accel * pedal_gain), 0.0, 1.0)
 
     return pedal_gas
 
