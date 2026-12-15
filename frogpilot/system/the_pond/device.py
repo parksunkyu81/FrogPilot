@@ -4,6 +4,7 @@ import time
 from aiohttp import web
 
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
 from openpilot.system.hardware import HARDWARE
 
@@ -65,6 +66,7 @@ async def power_off(request):
   if the_pond.sm["deviceState"].started:
     raise web.HTTPConflict(text="car_on")
 
+  cloudlog.warning(f"Power off requested from The Pond web page by {request.remote}")
   the_pond.params.put_bool("DoShutdown", True)
   return web.Response(status=204)
 

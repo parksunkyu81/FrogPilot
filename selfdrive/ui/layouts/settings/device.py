@@ -189,6 +189,7 @@ class DeviceLayout(Widget):
 
   def _perform_power_off(self, result: int):
     if not ui_state.engaged and result == DialogResult.CONFIRM:
+      cloudlog.warning("Power off requested from the settings Power Off button")
       self._params.put_bool_nonblocking("DoShutdown", True)
 
   def _pair_device(self):

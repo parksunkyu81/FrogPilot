@@ -6,6 +6,7 @@
 
 #include <QDebug>
 
+#include "common/swaglog.h"
 #include "common/watchdog.h"
 #include "common/util.h"
 #include "selfdrive/ui/qt/network/networking.h"
@@ -458,6 +459,7 @@ void DevicePanel::poweroff() {
     if (ConfirmationDialog::confirm(tr("Are you sure you want to power off?"), tr("Power Off"), this)) {
       // Check engaged again in case it changed while the dialog was open
       if (!uiState()->engaged()) {
+        LOGW("Power off requested from the settings Power Off button");
         params.putBool("DoShutdown", true);
       }
     }
