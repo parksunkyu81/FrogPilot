@@ -371,6 +371,18 @@ DRIVER_TURN_EDGE_FAR_M = 4.
 DRIVER_TURN_OPEN_FRAMES = 5
 DRIVER_TURN_MAX_WHEEL_DEG = 90.
 DRIVER_TURN_BLINKER_OFF_S = 0.5   # blinker back off (lever self-cancel): turn over
+# ... or, under DRIVER_TURN_WHEEL_SPEED_MAX, the driver already turning the wheel that way:
+# DRIVER_TURN_WHEEL_DEG toward the blinker and pressing it that way, for DRIVER_TURN_OPEN_FRAMES,
+# whatever the road edge reads (2026-12-16, on request). At a corner the kerb or a lane line is
+# often in view on that side right up to the turn, so the blinker waited as a low-speed lane
+# change ("no room") and the turn desire came only once the edge was gone, with the driver well
+# into the turn (9 driver turns on 2026-12-16). The turn desire also turns on EquinoxTurnHelp, so
+# the command stops pulling the wheel back while the hand turns it. 2026-12-16 rlogs (0.5 s
+# samples), blinker episodes under 25 km/h: in the turns 30 and 45 deg came at the same sample,
+# 0.5-1.5 s before 90 deg; the episodes that were not turns reached 30 deg in 10 and 45 deg in
+# 6 (sharp bends, a fork), so 45. Ends like the other driver turn (blinker off 0.5 s, done, 120 m).
+DRIVER_TURN_WHEEL_SPEED_MAX = 25 * CV.KPH_TO_MS
+DRIVER_TURN_WHEEL_DEG = 45.
 
 DESIRES = {
   LaneChangeDirection.none: {
@@ -412,6 +424,13 @@ TURN_DONE_MAX_HEADING_DEG = 100.  # or turned this much, whatever the wheel
 TURN_ABORT_DIST_M = 120.      # still not turned this far after the start (approach <= 60 m + arc)
 TURN_ABORT_WRONG_DEG = 30.    # turned this much the other way
 TURN_ABORT_SPEED = 40 * CV.KPH_TO_MS
+# ... but an ATC turn with its point ATC_TURN_FORCE_M or closer ends only above this (2026-12-16,
+# on request). The car coasts down to the turn speed, and the navigation often switches to the
+# turn only ~100 m out, so it reached turn_start_m(v) still over 40 km/h and every frame's turn
+# desire ended at once: 0000000f--2587 s (2026-12-16), 44 km/h at the 37 m start, the desire came
+# at 12 m when the car had slowed to 38 and the driver turned by hand. The blinker-only turn and an
+# ATC turn further out keep TURN_ABORT_SPEED.
+TURN_ABORT_SPEED_ATC_NEAR = 50 * CV.KPH_TO_MS
 TURN_REARM_S = 10.            # after a finished turn, no new turn desire for this long
 # ... unless the navigation shows a new turn point: one this much farther than
 # what is left of the point the car turned at (its distance when the turn
@@ -828,8 +847,14 @@ class DesireHelper:
                 DRIVER_TURN_SPEED_MIN <= carstate.vEgo < DRIVER_TURN_SPEED_MAX and
                 not side.lane_available and not side.edge_available and
                 side.dist_to_edge_far > DRIVER_TURN_EDGE_FAR_M)
-    self.driver_turn_open = self.driver_turn_open + 1 if open_now else 0
     wheel_toward = carstate.steeringAngleDeg * (1. if left else -1.)
+    pressing_toward = carstate.steeringPressed and (carstate.steeringTorque > 0 if left else carstate.steeringTorque < 0)
+    wheel_now = (side is not None and active and self.lane_change_enabled and self.sides_valid and
+                 self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange) and
+                 self.turn_disable_count == 0 and
+                 DRIVER_TURN_SPEED_MIN <= carstate.vEgo < DRIVER_TURN_WHEEL_SPEED_MAX and
+                 pressing_toward and DRIVER_TURN_WHEEL_DEG <= wheel_toward < DRIVER_TURN_MAX_WHEEL_DEG)
+    self.driver_turn_open = self.driver_turn_open + 1 if (open_now or wheel_now) else 0
     if self.driver_turn_open >= DRIVER_TURN_OPEN_FRAMES and wheel_toward < DRIVER_TURN_MAX_WHEEL_DEG:
       self.turn_direction = TURN_LEFT if left else TURN_RIGHT
       self.lane_change_direction = LaneChangeDirection.left if left else LaneChangeDirection.right
@@ -1245,7 +1270,7 @@ class DesireHelper:
       reason = "inactive"
     elif opposite_blinker or opposite_press:
       reason = "cancel"
-    elif v > TURN_ABORT_SPEED:
+    elif v > self._turn_abort_speed():
       reason = "speed"
     elif self.turn_heading_deg <= -TURN_ABORT_WRONG_DEG:
       reason = "wrong way"
@@ -1274,6 +1299,12 @@ class DesireHelper:
     self.lane_change_state = LaneChangeState.off
     self.lane_change_direction = LaneChangeDirection.left if left else LaneChangeDirection.right
     self.atc_owner = not self.turn_by_driver
+
+  def _turn_abort_speed(self):
+    """TURN_ABORT_SPEED, or TURN_ABORT_SPEED_ATC_NEAR for an ATC turn whose point is this close."""
+    if not self.turn_by_driver and self.turn_had_point and self.turn_point_left <= ATC_TURN_FORCE_M:
+      return TURN_ABORT_SPEED_ATC_NEAR
+    return TURN_ABORT_SPEED
 
   def _early_push(self, opposite_blinker, v_ego, left):
     """A push back on an ATC turn that has not begun yet (TURN_EARLY_PAUSE_*)."""

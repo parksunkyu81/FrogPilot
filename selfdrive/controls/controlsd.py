@@ -22,7 +22,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
-from openpilot.frogpilot.controls.lib.equinox_turn_help import EquinoxTurnHelp, turn_dir_from_desire
+from openpilot.frogpilot.controls.lib.equinox_turn_help import EquinoxTurnHelp, limit_turn_opposite, plan_floor, turn_dir_from_desire
 from openpilot.frogpilot.controls.lib.neural_network_feedforward import LatControlNNFF
 
 State = log.SelfdriveState.OpenpilotState
@@ -174,6 +174,10 @@ class Controls:
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
     new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+    # Equinox custom: no curvature away from the turn while a turn desire is out (equinox_turn_help.py)
+    if self.equinox_turn_help is not None and CC.latActive:
+      new_desired_curvature = limit_turn_opposite(new_desired_curvature,
+                                                  turn_dir_from_desire(self.sm['frogpilotModelV2'].equinoxDesire))
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["liveDelay"].lateralDelay + self.lat_smooth_seconds
 
@@ -184,11 +188,15 @@ class Controls:
                                                        self.calibrated_pose,
                                                        self.sm['modelV2'],
                                                        self.frogpilot_toggles)
-    # Equinox custom: a driver turning the wheel toward the turn desire is never pushed back
+    # Equinox custom: a driver turning the wheel toward the turn desire is never pushed back, and the
+    # command keeps at least the plan's feedforward toward the turn (0.8.14 5018b475)
     if self.equinox_turn_help is not None:
       if CC.latActive:
         turn_dir = turn_dir_from_desire(self.sm['frogpilotModelV2'].equinoxDesire)
-        steer = EquinoxTurnHelp.apply(steer, self.equinox_turn_help.update(CS.vEgo, CS.steeringTorque, turn_dir))
+        help_dir = self.equinox_turn_help.update(CS.vEgo, CS.steeringTorque, turn_dir)
+        floor = plan_floor(help_dir, self.desired_curvature, CS.vEgo, lp.roll, self.LaC.torque_from_lateral_accel,
+                           self.LaC.torque_params, self.LaC.steer_max)
+        steer = EquinoxTurnHelp.apply(steer, help_dir, floor)
       else:
         self.equinox_turn_help.reset()
     actuators.torque = float(steer)

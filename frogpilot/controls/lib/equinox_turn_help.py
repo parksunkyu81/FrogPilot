@@ -17,6 +17,13 @@ What differs (each marked "FrogPilot:"):
   - applied in controlsd on the controller's output (actuators.torque = -output_torque), so it
     holds for FrogPilot's torque and NNFF controllers alike; 0.8.14 applied it inside
     latcontrol_torque before the sign flip, which is the same clamp;
+  - 0.8.14 5018b475 (2026-12-14) is in: while the driver helps, the command keeps at least the
+    plan's own feedforward toward the turn (plan_floor) instead of easing off to zero. 0.8.14's
+    open-loop replay (12-11..13, 53 turn-help episodes): command toward the turn p50 0.00 -> 0.45,
+    ~zero 67% -> 20% of the time. FrogPilot: the feedforward is the desired curvature's lateral
+    accel less roll and latAccelOffset through the car's torque_from_lateral_accel, the same terms
+    latcontrol_torque feeds forward (no error-based friction), so it fits the torque and NNFF
+    controllers alike; 2026-12-16 rlogs had the command ~0 through most of the driver's turns;
   - the turn desire is frogpilotModelV2.equinoxDesire, the desire the model got (0.8.14
     lateralPlan.desire). With Turn Steering on Shadow no turn desire reaches the model, so
     nothing is clamped, as in 0.8.14 where a turn desire always reached it.
@@ -25,6 +32,7 @@ Signs as in 0.8.14 (and FrogPilot's latcontrol_torque): lateral accel is negativ
 this car, and driver torque pushes it toward -sign(steeringTorque).
 """
 from cereal import log
+from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
 from openpilot.common.realtime import DT_CTRL
 
 Desire = log.Desire
@@ -68,10 +76,34 @@ class EquinoxTurnHelp:
     return self.direction
 
   @staticmethod
-  def apply(steer, direction):
-    """Clamp controlsd's steer (= -output_torque): output_torque may not point against direction."""
+  def apply(steer, direction, floor=0.0):
+    """Clamp controlsd's steer (= -output_torque): output_torque points toward direction by at least floor."""
     if direction > 0:
-      return min(steer, 0.0)
+      return min(steer, -floor)
     if direction < 0:
-      return max(steer, 0.0)
+      return max(steer, floor)
     return steer
+
+
+def plan_floor(direction, desired_curvature, v_ego, roll, torque_from_lateral_accel, torque_params, steer_max=1.0):
+  """0.8.14 5018b475: the plan's own feedforward torque toward direction (0..steer_max), 0 without a direction."""
+  if direction == 0.0:
+    return 0.0
+  lat_accel = desired_curvature * v_ego ** 2 - roll * ACCELERATION_DUE_TO_GRAVITY - torque_params.latAccelOffset
+  ff = float(torque_from_lateral_accel(lat_accel, torque_params))
+  return min(max(ff * direction, 0.0), steer_max)
+
+
+def limit_turn_opposite(curvature, turn_dir):
+  """0.8.14 lateral_planner limit_turn_opposite: while a turn desire is out, the desired curvature may
+  not point away from the turn; it is held at 0 (straight) instead.
+
+  2026-12-16 rlogs: in 20% of the turn-desire time (about 11 turns) the model's curvature pointed
+  away from the turn, 62% of it within 3 s of the desire starting and the rest before the wheel
+  reached 90 deg, none while unwinding, and 49 of 52 samples with the driver's hands light: the
+  model keeps the lane it can see until the intersection opens. 0.8.14 clipped the MPC's path and
+  yaw the same way; FrogPilot's model gives the curvature itself, so it is clipped here.
+  turn_dir is the lateral accel direction (+1 right / -1 left), the curvature's sign on this car."""
+  if turn_dir != 0.0 and curvature * turn_dir < 0.0:
+    return 0.0
+  return curvature
