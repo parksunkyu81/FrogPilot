@@ -768,8 +768,9 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
   p.restore();
 }
 
-// 가속 / 감속 / 브레이크 / BOOST as Material Design arrows and the ISO 2575
-// brake tell-tale, fitted to a box s wide centred on c.
+// 가속 / 감속 / BOOST as Material Design arrows, fitted to a box s wide centred
+// on c; 브레이크 as a line-drawn disc brake (rotor, vanes, hub and caliper,
+// TASK-282) in a box s wide: the ISO tell-tale was hard to make out at tile size.
 static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColor &color) {
   static const QPointF ARROW_UP[] = {{4, 12}, {5.41, 13.41}, {11, 7.83}, {11, 20}, {13, 20},
                                      {13, 7.83}, {18.58, 13.42}, {20, 12}, {12, 4}};
@@ -803,19 +804,43 @@ static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColo
       break;
     case 2:
     default: {
-      const float h = s * 0.8f, r = h * 0.33f, pen = h * 0.10f;
-      p.setPen(QPen(color, pen, Qt::SolidLine, Qt::RoundCap));
+      // In a unit box [-1, 1]: two rotor rings, six curved vanes, the hub with a
+      // centre dot, and the caliper over the top right with two bolts.
+      const float half = s / 2;
+      auto at = [&](float r, float deg) {
+        const float a = deg * M_PI / 180.f;
+        return QPointF(cx + r * std::cos(a) * half, cy + r * std::sin(a) * half);
+      };
+      const QColor bg(0, 0, 0);
+      p.setPen(QPen(color, std::max(1.5f, 0.11f * half), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      auto ring = [&](float r, const QBrush &fill) {
+        p.setBrush(fill);
+        p.drawEllipse(QPointF(cx, cy), r * half, r * half);
+      };
+      ring(0.88f, Qt::NoBrush);
+      ring(0.70f, Qt::NoBrush);
+      for (int i = 0; i < 6; i++) {
+        QPainterPath vane;
+        for (int k = 0; k <= 20; k++) {
+          const float t = k / 20.f;
+          const QPointF pt = at(0.32f + 0.40f * t, i * 60.f + 45.f * t * t);
+          if (k == 0) vane.moveTo(pt); else vane.lineTo(pt);
+        }
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(vane);
+      }
+      ring(0.30f, bg);
+      ring(0.15f, Qt::NoBrush);
+      ring(0.06f, color);
+      QPolygonF caliper;
+      for (int k = 0; k <= 24; k++) caliper << at(0.96f, -84.f + 78.f * k / 24);
+      for (int k = 0; k <= 24; k++) caliper << at(0.56f, -6.f - 78.f * k / 24);
+      p.setBrush(bg);
+      p.drawPolygon(caliper);
       p.setBrush(Qt::NoBrush);
-      p.drawEllipse(QPointF(cx, cy), r, r);
-      const float ra = h * 0.50f;
-      const QRectF outer(cx - ra, cy - ra, 2 * ra, 2 * ra);
-      p.drawArc(outer, 135 * 16, 90 * 16);
-      p.drawArc(outer, -45 * 16, 90 * 16);
-      p.setPen(Qt::NoPen);
-      p.setBrush(color);
-      const float bw = h * 0.10f;
-      p.drawRoundedRect(QRectF(cx - bw / 2, cy - r * 0.62f, bw, r * 0.80f), bw / 2, bw / 2);
-      p.drawEllipse(QPointF(cx, cy + r * 0.50f), bw * 0.62f, bw * 0.62f);
+      for (const float deg : {-70.f, -20.f}) {
+        p.drawEllipse(at(0.80f, deg), 0.09f * half, 0.09f * half);
+      }
       break;
     }
   }
@@ -1115,7 +1140,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     const float icon_ink_h = (CELL_H - HEAD_H) - 2 * ICON_PAD;
     float box = icon_ink_h * 24.f / 16.f;
     if (pedal_state_ == PedalIcon::Boost) box = icon_ink_h * 24.f / 14.f;
-    else if (pedal_state_ == PedalIcon::Brake) box = icon_ink_h / 0.65f;
+    else if (pedal_state_ == PedalIcon::Brake) box = (CELL_H - HEAD_H) - 8;   // nearly the whole value area, a size up on the arrows
     const int kind = pedal_state_ == PedalIcon::Accel ? 0 : pedal_state_ == PedalIcon::Decel ? 1
                      : pedal_state_ == PedalIcon::Brake ? 2 : 3;
     drawPedalIcon(p, QPointF(c_state.center().x(), c_state.top() + HEAD_H + (CELL_H - HEAD_H) / 2.0), box, kind, pedalStatusColor);
