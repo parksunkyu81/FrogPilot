@@ -35,6 +35,18 @@ AudibleAlert = car.CarControl.HUDControl.AudibleAlert
 # FrogPilot variables
 FrogPilotAudibleAlert = custom.FrogPilotSelfdriveState.AudibleAlert
 
+# Equinox voices: never quieter than this, louder with cabin noise as the auto volume
+# rises. The auto volume alone left them at 13 % in a quiet car (TASK-276).
+EQUINOX_VOICE_MIN_VOLUME = 0.5
+EQUINOX_VOICES = {
+  FrogPilotAudibleAlert.equinoxSteerRequired,
+  FrogPilotAudibleAlert.equinoxAtcTurnLeft, FrogPilotAudibleAlert.equinoxAtcTurnRight,
+  FrogPilotAudibleAlert.equinoxAtcSlowLeft, FrogPilotAudibleAlert.equinoxAtcSlowRight,
+  FrogPilotAudibleAlert.equinoxAtcSlowRotary, FrogPilotAudibleAlert.equinoxAtcSlowFork,
+  FrogPilotAudibleAlert.equinoxAtcSlowToll, FrogPilotAudibleAlert.equinoxAtcSlowUturn,
+  FrogPilotAudibleAlert.equinoxAtcSlowArrive,
+}
+
 
 sound_list: dict[int, tuple[str, int | None, float]] = {
   # AudibleAlert, file name, play count (none for infinite)
@@ -284,6 +296,8 @@ class Soundd:
     volume = self.alert_volumes.get(self.current_alert, self.current_volume)
     if self.current_alert in (AudibleAlert.promptDistracted, AudibleAlert.warningSoft, AudibleAlert.warningImmediate):
       volume = max(volume, self.current_volume)
+    elif self.current_alert in EQUINOX_VOICES:
+      volume = max(volume, EQUINOX_VOICE_MIN_VOLUME)
 
     return volume
 

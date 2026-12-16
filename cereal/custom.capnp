@@ -362,7 +362,8 @@ struct FrogPilotSelfdriveState @0xf416ec09499d9d19 {
     uwu @22;
 
     # Equinox custom: the 0.8.14 Korean voices (docs/equinox/hud_port_design.md §8.3), played
-    # once each from selfdrive/assets/sounds/equinox_*.wav (48 kHz copies of the 0.8.14 files).
+    # once each from selfdrive/assets/sounds/equinox_*.wav (the 0.8.14 lines, spoken again by
+    # Microsoft SunHi and levelled for the comma 3 speaker, TASK-276).
     equinoxSteerRequired @23;  # 핸들을 잡아주세요
     equinoxAtcTurnLeft @24;  # 좌회전 깜빡이 변경
     equinoxAtcTurnRight @25;  # 우회전 깜빡이 변경
