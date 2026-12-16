@@ -626,6 +626,21 @@ QFont label_font(int px) {
   return f;
 }
 
+// The car: a yellow disc with a white rim and a black arrow along the route
+// (TASK-338), 54 px across at k = 1. The bare arrow was too small to find on
+// the map at a glance. (ca, sa) turn the arrow; 0 points up.
+void drawCarBadge(QPainter &p, const QPointF &c, double ca, double sa, double k) {
+  static const QPointF tri[4] = {{0, -19}, {12.4, 13.3}, {0, 6.7}, {-12.4, 13.3}};
+  QPolygonF arrow;
+  for (const auto &q : tri) arrow << c + QPointF(q.x() * ca - q.y() * sa, q.x() * sa + q.y() * ca) * k;
+  p.setPen(QPen(Qt::white, 3 * k));
+  p.setBrush(QColor(255, 210, 0));
+  p.drawEllipse(c, 27 * k, 27 * k);
+  p.setPen(Qt::NoPen);
+  p.setBrush(Qt::black);
+  p.drawPolygon(arrow);
+}
+
 class Labels {
 public:
   Labels(QPainter &painter, const QSize &size, const QPolygonF &line, int strip_h = STRIP_H)
@@ -639,8 +654,7 @@ public:
     for (const QPointF &q : {line.first(), line.last()}) taken.push_back(QRectF(q.x() - 13, q.y() - 13, 26, 26));
   }
 
-  // Inside the map part of the box, off the route (the car arrow is 14 px
-  // either side of it) and off every other label.
+  // Inside the map part of the box, off the route and off every other label.
   bool free(const QRectF &b, double pad) const {
     if (b.left() < 8 || b.top() < 8 || b.right() > w - 8 || b.bottom() > h - strip - 4) return false;
     const QRectF grown = b.adjusted(-pad, -pad, pad, pad);
@@ -1262,15 +1276,7 @@ bool draw_zoom(QPainter &p, const QRect &box, RouteMapView::State &st, uint32_t 
   const QPointF c = point_at(z.px, z.cum, sc) + QPointF(box.topLeft()), d = z.px[k + 1] - z.px[k];
   const double ang = std::atan2(d.x(), -d.y()), ca = std::cos(ang), sa = std::sin(ang);
 
-  const QPointF tri[4] = {{0, -30}, {19.5, 21}, {0, 10.5}, {-19.5, 21}};
-  QPolygonF arrow;
-  for (const auto &q : tri) arrow << c + QPointF(q.x() * ca - q.y() * sa, q.x() * sa + q.y() * ca);
-  p.setPen(Qt::NoPen);
-  p.setBrush(QColor(255, 210, 0, 70));
-  p.drawEllipse(c, 32, 32);
-  p.setPen(QPen(Qt::black, 2));
-  p.setBrush(QColor(255, 210, 0));
-  p.drawPolygon(arrow);
+  drawCarBadge(p, c, ca, sa, 1.5);
   return true;
 }
 
@@ -1487,7 +1493,7 @@ void RouteMapView::draw(QPainter &p, const QRect &box, const cereal::EquinoxNavi
   }
   p.drawImage(box.topLeft(), st.composite);
 
-  // Car: an arrow along the route at the progress point.
+  // Car: the badge along the route at the progress point.
   if (st.route_xy.size() >= 2 && placed) {
     const int k = index_at(st.route_cum, s);
     const float seg = st.route_cum[k + 1] - st.route_cum[k];
@@ -1496,15 +1502,7 @@ void RouteMapView::draw(QPainter &p, const QRect &box, const cereal::EquinoxNavi
     const QPointF c = v.m2px(a + (b - a) * t) + QPointF(box.topLeft());
     const double ang = std::atan2(b.x() - a.x(), b.y() - a.y());   // 0 = north, clockwise
     const double ca = std::cos(ang), sa = std::sin(ang);
-    const QPointF tri[4] = {{0, -20}, {13, 14}, {0, 7}, {-13, 14}};
-    QPolygonF arrow;
-    for (const auto &q : tri) arrow << c + QPointF(q.x() * ca - q.y() * sa, q.x() * sa + q.y() * ca);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(255, 210, 0, 70));
-    p.drawEllipse(c, 22, 22);
-    p.setPen(QPen(Qt::black, 2));
-    p.setBrush(QColor(255, 210, 0));
-    p.drawPolygon(arrow);
+    drawCarBadge(p, c, ca, sa, 1.0);
   }
   p.restore();
 }
