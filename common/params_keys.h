@@ -238,6 +238,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxCoastLearn", {PERSISTENT, STRING}},  // Equinox custom: learned coast decel per speed (JSON, 0.8.14 CommaFollowLearn format)
     {"EquinoxLaunchBoost", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 ActiveStopAccelBoost
     {"EquinoxStandstillLaunch", {PERSISTENT, BOOL, "0", "0", 0}},  // Equinox custom: 0.8.14 StandstillAutoLaunch on/off (stops are logged either way)
+    {"EquinoxStopCoast", {PERSISTENT, INT, "1", "0", 0}},  // Equinox custom: stop coasting (docs/equinox/stop_coast_design.md), 0 off, 1 log only
     {"Fahrenheit", {PERSISTENT, BOOL, "0", "0", 3}},
     {"FavoriteDestinations", {PERSISTENT | DONT_LOG, JSON, "[]", "[]"}},
     {"ForceAutoTune", {PERSISTENT, BOOL, "0", "0", 3}},

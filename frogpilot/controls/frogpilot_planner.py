@@ -11,6 +11,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import A_CHANGE_COST, DANGER_ZONE_COST, J_EGO_COST, STOP_DISTANCE
 
@@ -18,6 +19,7 @@ from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.conditional_experimental_mode import ConditionalExperimentalMode
 from openpilot.frogpilot.controls.lib.equinox_coast_learner import PARAM_KEY as EQUINOX_COAST_PARAM, EquinoxCoastLearner
 from openpilot.frogpilot.controls.lib.equinox_pedal_level import LEVEL_IDS
+from openpilot.frogpilot.controls.lib.equinox_stop_coast import EquinoxStopCoastShadow
 from openpilot.frogpilot.controls.lib.frogpilot_acceleration import FrogPilotAcceleration
 from openpilot.frogpilot.controls.lib.frogpilot_events import FrogPilotEvents
 from openpilot.frogpilot.controls.lib.frogpilot_following import FrogPilotFollowing
@@ -80,6 +82,8 @@ class FrogPilotPlanner:
     equinox_bench = os.getenv("EQUINOX_BENCH") == "1"
     self.equinox_coast = EquinoxCoastLearner(self.params.get(EQUINOX_COAST_PARAM),
                                              None if equinox_bench else self.params.put_nonblocking, log=not equinox_bench)
+    # Equinox custom: stop coasting, log only (docs/equinox/stop_coast_design.md). Never reaches the plan or the pedal
+    self.equinox_stop_coast = EquinoxStopCoastShadow(log=not equinox_bench)
 
   def update(self, now, time_validated, sm, frogpilot_toggles):
     self.accel_pressed = sm["frogpilotCarState"].accelPressCount > self.accel_press_count
@@ -132,6 +136,19 @@ class FrogPilotPlanner:
       self.equinox_coast.update(time.monotonic(), DT_MDL, v_ego, sm["carState"].aEgo, sm["carOutput"].actuatorsOutput.gas,
                                 sm["carState"].gasPressed, sm["carState"].brakePressed, long_control_active,
                                 v_ego ** 2 * sm["controlsState"].curvature)
+
+    # Equinox custom: stop coasting shadow -- where it would hold / lift before a stop, logged per approach.
+    # A failure here only turns the shadow off for the drive; it never touches the plan.
+    if frogpilot_toggles.equinox_pedal and frogpilot_toggles.equinox_stop_coast >= 1 and self.equinox_stop_coast is not None:
+      try:
+        lead, model = sm["radarState"].leadOne, sm["modelV2"]
+        pedal_cmd = sm["carOutput"].actuatorsOutput.gas if sm.alive["carOutput"] else 1.
+        self.equinox_stop_coast.update(time.monotonic(), DT_MDL, v_ego, long_control_active, sm["carState"].gasPressed,
+                                       sm["carState"].brakePressed, pedal_cmd, lead.status, lead.modelProb, lead.dRel, lead.vLead,
+                                       lead.aLeadK, model.velocity.t, model.velocity.x, model.position.x, self.equinox_coast.coast_decel)
+      except Exception:
+        cloudlog.exception("equinox_stop_coast: shadow disabled")
+        self.equinox_stop_coast = None
 
     gps_location = sm[self.gps_location_service]
     self.gps_valid = frogpilot_utilities.is_gps_location_valid(self.gps_location_service, sm)
