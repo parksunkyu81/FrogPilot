@@ -74,12 +74,12 @@ EQUINOX_PEDAL_OFFSET_V = [0.08, 0.087, 0.092, 0.156, 0.207]  # 2026-12-15: 6 and
 # 10 km/h and 0.077 at 20 km/h; 20 and 30 m/s wait for a highway drive on the new values)
 
 # Equinox custom: pedal per m/s^2 of requested acceleration. OPGM uses 0.6 (Volt); the first comma 3
-# drive (2026-12-15) measured 0.11-0.21 on this car. Stepped down at most 15% per analysis.
+# drive (2026-12-15) measured 0.11-0.21 on this car.
 # The command it scales is 0.25 * aTarget + integrator (kf 0.25, kp 0), so the car still follows the
 # plan when this drops: 2026-12-16 closed-loop replay of 104 engaged min (incl. 109 km/h) put the
-# tracking optimum at 0.40-0.43 for any car lag 0.2-0.5 s; 0.51 -> 0.44 (-14%) cuts pedal direction
-# changes ~13% and keeps the car's answer to a 0.72 m/s^2 request at 0.72 (0.74 at 0.51).
-EQUINOX_PEDAL_GAIN = 0.44
+# tracking optimum at 0.41-0.42 for a car lag of 0.2-0.5 s. 0.51 -> 0.42 (-18%, owner's call past the
+# 15% step) cuts pedal direction changes ~15% and answers a 0.72 m/s^2 request with 0.71 (0.74 at 0.51).
+EQUINOX_PEDAL_GAIN = 0.42
 
 # Equinox custom: pedal rate limits from 0.8.14's CommaPedalRiseLimiter (pedal units per second).
 # card hands over the lead (gap, relative speed) and the comma-pedal level's rise scale from
