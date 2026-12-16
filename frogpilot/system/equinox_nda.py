@@ -9,7 +9,8 @@ What changed (docs/equinox/hud_port_design.md, section 2.1):
   - no Wi-Fi recovery (wpa_cli / svc wifi were EON-only) and no attempt to bind port 843;
   - the phone's GPS request is answered from the comma 3 GPS (gpsLocationExternal or gpsLocation);
   - the message is equinoxNavi, not roadLimitSpeed; roadLimitSpeed stays 0 as in 0.8.14;
-  - the auto turn control (AtcRunner) reads EquinoxAtc / EquinoxAtcTurnSpeed / EquinoxAtcDecelRate
+  - the auto turn control (AtcRunner) reads EquinoxAtc / EquinoxAtcTurnSpeed / EquinoxAtcTurnEnd /
+    EquinoxAtcDecelRate
     (0.8.14 AutoTurnControl / AutoTurnControlSpeedTurn / AutoNaviSpeedDecelRate; the turn end is
     0.8.14's default 6 s, and the decel rate is set, not learned: FrogPilot has no coast learner);
   - logs go to /data/log/equinox/.
@@ -614,6 +615,11 @@ ATC_LOG_PATH = os.getenv("AUTO_TURN_LOG_PATH", os.path.join(LOG_DIR, "auto_turn.
 ATC_LOG_INTERVAL_S = 1.0
 ATC_LOG_MAX_BYTES = 2 * 1024 * 1024
 ATC_PARAMS_INTERVAL_S = 1.0
+# EquinoxAtcTurnEnd [s]: seconds before the point the target speed is reached (0.8.14
+# AutoTurnControlTurnEnd, 0-30). The owner ran 3 s on 0.8.14, so 3 is the default here
+# (the ported module's own DEFAULT_TURN_END stays 6, as in 0.8.14).
+ATC_TURN_END_DEFAULT = 3
+
 # EquinoxAtcDecelRate [0.01 m/s^2] choices. ATC_DECEL_AUTO (the setting's first step, "Auto") and
 # 0 (0.8.14's value) are 자동: the slope from the learned coast decel (EquinoxCoastLearn).
 # Anything else reads as 자동.
@@ -673,7 +679,10 @@ class AtcRunner:
         self.auto_decel = auto_decel_rate(self.params.get(COAST_LEARN_PARAM))
       except Exception:
         self.auto_decel = AUTO_DECEL_FALLBACK
-    self.atc.set_params(mode, get_int("EquinoxAtcTurnSpeed", DEFAULT_SPEED_TURN), DEFAULT_TURN_END, decel,
+    turn_end = get_int("EquinoxAtcTurnEnd", ATC_TURN_END_DEFAULT)
+    if not 0 <= turn_end <= 30:
+      turn_end = ATC_TURN_END_DEFAULT
+    self.atc.set_params(mode, get_int("EquinoxAtcTurnSpeed", DEFAULT_SPEED_TURN), turn_end, decel,
                         self.auto_decel)
 
   def update(self, now, apilot, v_ego, steering_pressed=False, steering_torque=0.):

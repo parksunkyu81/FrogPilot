@@ -889,6 +889,7 @@ SETTING_LABELS = {
   "EquinoxTurnDesire": {"name": "Turn Steering", "values": {0: "Off", 1: "On"}},
   "EquinoxAtc": {"name": "Navigation Turn Assist", "values": {0: "Off", 1: "Lanes", 2: "Lanes + Slow", 3: "Slow"}},
   "EquinoxAtcTurnSpeed": {"name": "Navigation Turn Speed", "unit": " km/h"},
+  "EquinoxAtcTurnEnd": {"name": "Navigation Target Speed Timing", "unit": " s"},
   "EquinoxAtcDecelRate": {"name": "Navigation Slowdown Rate", "values": {10: "Auto", 15: "0.15 m/s²", 20: "0.20 m/s²", 25: "0.25 m/s²", 30: "0.30 m/s²", 35: "0.35 m/s²"}},
   "EquinoxCamera": {"name": "Speed Camera Slowdown"},
   "EquinoxCamDecelRate": {"name": "Speed Camera Slowdown Rate", "values": {16: "Auto", 17: "0.17 m/s²", 18: "0.18 m/s²", 19: "0.19 m/s²", 20: "0.20 m/s²"}},

@@ -2174,6 +2174,18 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>&lt;b&gt;교차로 회전 지점에서 맞출 속도이며, 지점을 20 m 지날 때까지 유지합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;이 차의 조향은 15 km/h에서 핸들 약 260°, 20~25 km/h에서 약 170°까지 돌 수 있고, 10 km/h 미만에서는 꺼집니다.</translation>
     </message>
     <message>
+        <source> s</source>
+        <translation>초</translation>
+    </message>
+    <message>
+        <source>Navigation Target Speed Timing</source>
+        <translation>목표 속도 도달 시점</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;How many seconds before a turn or fork point the car should already be at the target speed.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Larger slows down earlier. At 3 s the car reaches 15 km/h about 13 m before the point, at 6 s about 25 m before.</source>
+        <translation>&lt;b&gt;회전·갈림길 지점 몇 초 전까지 목표 속도가 되게 할지 정합니다(기본 3초).&lt;/b&gt;&lt;br&gt;&lt;br&gt;클수록 일찍 줄입니다. 3초면 15 km/h로 지점 약 13 m 전, 6초면 약 25 m 전에 목표 속도가 됩니다.</translation>
+    </message>
+    <message>
         <source>Navigation Slowdown Rate</source>
         <translation>내비 감속 정도</translation>
     </message>

@@ -233,6 +233,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxAtc", {PERSISTENT, INT, "0", "0", 0}},  // Equinox custom: 0.8.14 AutoTurnControl, 0 off, 1 lane/turn, 2 lane/turn + slowdown, 3 slowdown
     {"EquinoxAtcTurnSpeed", {PERSISTENT, INT, "15", "15", 0}},  // Equinox custom: 0.8.14 AutoTurnControlSpeedTurn [km/h], intersection turn target
     {"EquinoxAtcDecelRate", {PERSISTENT, INT, "10", "10", 0}},  // Equinox custom: ATC slowdown slope [0.01 m/s^2], 15-35; 10 = Auto (learned coast)
+    {"EquinoxAtcTurnEnd", {PERSISTENT, INT, "3", "3", 0}},  // Equinox custom: 0.8.14 AutoTurnControlTurnEnd [s], reach the turn/fork target this many seconds before the point
     {"EquinoxCamera", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 TmapNDA speed camera / section / speed bump slowdown
     {"EquinoxCamDecelRate", {PERSISTENT, INT, "16", "16", 0}},  // Equinox custom: camera slowdown slope [0.01 m/s^2], 17-20; 16 = Auto (learned coast)
     {"EquinoxCoastLearn", {PERSISTENT, STRING}},  // Equinox custom: learned coast decel per speed (JSON, 0.8.14 CommaFollowLearn format)
