@@ -67,9 +67,11 @@ EQUINOX_POST_BRAKE_RISE_SCALE = 0.5
 # already accelerates. Starting values: below the measured hold, the integrator supplies the rest.
 # Refit from FrogPilot drive logs (pedal vs aEgo at steady speed).
 EQUINOX_PEDAL_OFFSET_BP = [0., 3., 6., 20., 30.]
-EQUINOX_PEDAL_OFFSET_V = [0.08, 0.102, 0.101, 0.156, 0.207]  # 2026-12-15: 6 and 20 m/s -15% (first comma 3 drive)
+EQUINOX_PEDAL_OFFSET_V = [0.08, 0.087, 0.092, 0.156, 0.207]  # 2026-12-15: 6 and 20 m/s -15% (first comma 3 drive)
 # 2026-12-16: 3 and 6 m/s -15%, 20 and 30 m/s +15% (169 min incl. 109 km/h; measured hold 0.058 at 10 km/h
 # to 0.237 at 103 km/h, steeper than these knots; each knot capped at 15% per analysis, see tuning-log)
+# 2026-12-16 evening: 3 m/s -15%, 6 m/s -9% (route 00000010 on the new values still measured 0.055 at
+# 10 km/h and 0.077 at 20 km/h; 20 and 30 m/s wait for a highway drive on the new values)
 
 # Equinox custom: pedal per m/s^2 of requested acceleration. OPGM uses 0.6 (Volt); the first comma 3
 # drive (2026-12-15) measured 0.11-0.21 on this car. Stepped down at most 15% per analysis.
