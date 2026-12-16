@@ -64,6 +64,8 @@ const QColor LAND(60, 68, 82);           // overview: land over the BG sea
 const QColor BORDER(105, 112, 126);      // overview: 시·도 borders
 const QColor ROUTE_AHEAD(40, 170, 255);
 const QColor ROUTE_DONE(60, 220, 120);
+// The whole-route line and its dark edge (TASK-340: 8 / 12 was too thin to pick out).
+constexpr int ROUTE_W = 12, ROUTE_EDGE_W = 18;
 // OSM class (0 motorway .. 6 service) -> colour and width at this overview scale.
 const QColor ROAD_COL[7] = {QColor(200, 160, 90), QColor(175, 160, 120), QColor(150, 150, 150),
                             QColor(120, 124, 132), QColor(95, 100, 110), QColor(70, 76, 86),
@@ -661,7 +663,7 @@ public:
     for (const auto &t : taken) {
       if (grown.intersects(t)) return false;
     }
-    const QRectF band = b.adjusted(-10, -10, 10, 10);
+    const QRectF band = b.adjusted(-12, -12, 12, 12);   // clear of the route's edge (ROUTE_EDGE_W)
     for (const auto &q : samples) {
       if (band.contains(q)) return false;
     }
@@ -1047,9 +1049,9 @@ void build_layer(std::shared_ptr<RouteMapView::State> st, QSize size, QString go
     line.reserve((int)r.xy.size());
     for (const auto &q : r.xy) line << v.m2px(q);
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(QColor(0, 0, 0, 170), 12, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(QColor(0, 0, 0, 170), ROUTE_EDGE_W, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.drawPolyline(line);
-    p.setPen(QPen(ROUTE_AHEAD, 8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(ROUTE_AHEAD, ROUTE_W, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.drawPolyline(line);
     draw_labels(p, r, v, size, line, named, goal);
     // destination (the start dot goes over the driven part, see draw())
@@ -1441,9 +1443,9 @@ void RouteMapView::draw(QPainter &p, const QRect &box, const cereal::EquinoxNavi
       const QPointF a = st.route_xy[k], b = st.route_xy[k + 1];
       done << v.m2px(a + (b - a) * t);
       cp.setBrush(Qt::NoBrush);
-      cp.setPen(QPen(QColor(0, 0, 0, 170), 12, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      cp.setPen(QPen(QColor(0, 0, 0, 170), ROUTE_EDGE_W, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
       cp.drawPolyline(done);
-      cp.setPen(QPen(ROUTE_DONE, 8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      cp.setPen(QPen(ROUTE_DONE, ROUTE_W, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
       cp.drawPolyline(done);
     }
     if (st.route_xy.size() >= 2) {
