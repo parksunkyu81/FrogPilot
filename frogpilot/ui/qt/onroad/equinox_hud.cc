@@ -55,7 +55,8 @@ static constexpr int CSC_TURN_GAP = 22;
 
 // Status tiles: the panel's left edge and one cell. The device strip (TEMP /
 // CPU / MEM, TASK-208) sits DEVICE_STRIP_GAP above the panel at its left edge,
-// half as wide (two cells).
+// two cells wide. With the device column shown the panel has a fifth column,
+// 기어 over RPM, after 페달 상태 / 페달 강도 (TASK-275).
 static constexpr int TILE_LEFT = 30;
 static constexpr int CELL_W = 139;
 static constexpr int CELL_H = 136;
@@ -1066,12 +1067,19 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
   if (tile_anchor_top_ <= 0) return;
 
+  static const QColor LEVEL_COLORS[] = {QColor(60, 255, 90), QColor(255, 200, 0), QColor(255, 60, 60)};
+  // 기어 / RPM column (TASK-250, TASK-275) only with the device column: with a
+  // sidebar open the wider panel would reach the centre alert box.
+  const bool gear_col = deviceColumnShown();
+  const int n_cols = gear_col ? 5 : 4;
+  const int after_gear = gear_col ? 1 : 0;
+
   // Panel above the NDA / HDA badge's full-size box, at the left margin.
   const int tp_bottom = tile_anchor_top_ - TILE_BADGE_GAP + (2 * 126 * 13 + 50) / 100;
   const int tp_top = tp_bottom - 2 * CELL_H;
   const int tp_left = TILE_LEFT;
   auto cell = [&](int col, int row) { return QRect(tp_left + col * CELL_W, tp_top + row * CELL_H, CELL_W, CELL_H); };
-  const QRect panel(tp_left, tp_top, 4 * CELL_W, 2 * CELL_H);
+  const QRect panel(tp_left, tp_top, n_cols * CELL_W, 2 * CELL_H);
 
   p.save();
   p.setRenderHint(QPainter::Antialiasing);
@@ -1082,11 +1090,11 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   p.drawPath(panel_path);
   p.setClipPath(panel_path);
   for (int band = 0; band < 2; band++) {
-    p.fillRect(QRect(tp_left, tp_top + band * CELL_H, 4 * CELL_W, HEAD_H), TITLE_BAND);
+    p.fillRect(QRect(tp_left, tp_top + band * CELL_H, n_cols * CELL_W, HEAD_H), TITLE_BAND);
   }
   p.setPen(QPen(QColor(255, 255, 255, 45), 2));
   for (int line_row = 0; line_row < 2; line_row++) {
-    for (int line_col = 1; line_col < 4; line_col++) {
+    for (int line_col = 1; line_col < n_cols; line_col++) {
       const int line_x = tp_left + line_col * CELL_W;
       p.drawLine(line_x, tp_top + line_row * CELL_H + 6, line_x, tp_top + (line_row + 1) * CELL_H - 6);
     }
@@ -1094,7 +1102,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   p.setClipping(false);
   p.restore();
 
-  // Row 1: 페달 신호, 페달 상태, 조향 신호, ACC.
+  // Row 1: 페달 신호, 페달 상태, (기어,) 조향 신호, ACC.
   const QRect c_pedal_sig = cell(0, 0);
   cellTitle(c_pedal_sig, "페달 신호");
   cellValue(c_pedal_sig, QString::number(comma_pedal * 100.0f, 'f', 0), QColor(255, 255, 255, 245), "100", true);
@@ -1113,7 +1121,53 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     drawPedalIcon(p, QPointF(c_state.center().x(), c_state.top() + HEAD_H + (CELL_H - HEAD_H) / 2.0), box, kind, pedalStatusColor);
   }
 
-  const QRect c_steer = cell(2, 0);
+  if (gear_col) {
+    // P and N white, R orange, D with the gear green ("D-3"), a shift under way
+    // yellow ("3→4", while the gear being shifted to differs); RPM green, yellow
+    // from 3,000, red from 4,500; "--" grey without frogpilotCarState.
+    using GS = cereal::CarState::GearShifter;
+    const QColor GEAR_WHITE(245, 245, 245), GEAR_ORANGE(255, 150, 30), GEAR_GREY(150, 150, 150);
+    QString gear_str = "--";
+    QColor gear_color = GEAR_GREY;
+    QString rpm_str = "--";
+    QColor rpm_color = GEAR_GREY;
+    if (data_.gear_seen) {
+      const auto shifter = static_cast<GS>(data_.gear_shifter);
+      const bool gear_ok = data_.gear >= 1 && data_.gear <= 10;
+      if (shifter == GS::PARK || shifter == GS::NEUTRAL) {
+        gear_str = shifter == GS::PARK ? "P" : "N";
+        gear_color = GEAR_WHITE;
+      } else if (shifter == GS::REVERSE) {
+        gear_str = "R";
+        gear_color = GEAR_ORANGE;
+      } else if (shifter != GS::UNKNOWN) {
+        if (gear_ok && data_.gear_target >= 1 && data_.gear_target <= 10 && data_.gear_target != data_.gear) {
+          gear_str = QString("%1→%2").arg(data_.gear).arg(data_.gear_target);
+          gear_color = LEVEL_COLORS[1];
+        } else {
+          gear_str = gear_ok ? QString("D-%1").arg(data_.gear) : QString("D");
+          gear_color = LEVEL_COLORS[0];
+        }
+      }
+      rpm_str = QLocale(QLocale::English).toString(std::max(0, data_.engine_rpm));
+      rpm_color = LEVEL_COLORS[data_.engine_rpm >= 4500 ? 2 : data_.engine_rpm >= 3000 ? 1 : 0];
+    }
+    // One size for "D-4" and "3→4", so a shift does not resize the gear
+    static QString gear_widest;
+    if (gear_widest.isEmpty()) {
+      configFont(p, "Open Sans", 60, "Bold");
+      const QFontMetrics gear_fm(p.font());
+      gear_widest = gear_fm.horizontalAdvance("D-8") >= gear_fm.horizontalAdvance("8→8") ? "D-8" : "8→8";
+    }
+    const QRect c_gear = cell(2, 0);
+    cellTitle(c_gear, "기어");
+    cellValue(c_gear, gear_str, gear_color, gear_widest);
+    const QRect c_rpm = cell(2, 1);
+    cellTitle(c_rpm, "RPM");
+    cellValue(c_rpm, rpm_str, rpm_color, "8,888");
+  }
+
+  const QRect c_steer = cell(2 + after_gear, 0);
   if (steer_torque >= STEER_MAX_COUNTS) {
     p.fillRect(QRect(c_steer.left() + 1, c_steer.top() + HEAD_H, c_steer.width() - 2, c_steer.height() - HEAD_H),
                QColor(255, 140, 0, 230));
@@ -1122,12 +1176,12 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   cellValue(c_steer, QString::number(steer_torque), QColor(255, 255, 255, 245), "300", true);
   cellBar(c_steer, steer_ratio);
 
-  const QRect c_acc = cell(3, 0);
+  const QRect c_acc = cell(3 + after_gear, 0);
   cellTitle(c_acc, "ACC");
   cellValue(c_acc, data_.long_active ? "ON" : "OFF",
             data_.long_active ? QColor(120, 255, 120, 200) : QColor(254, 32, 32, 200), "OFF");
 
-  // Row 2: TR, 페달 강도, 자동 출발, LKAS. The first three take a tap (FrogPilotAnnotatedCameraWidget).
+  // Row 2: TR, 페달 강도, (RPM,) 자동 출발, LKAS. The first three take a tap (FrogPilotAnnotatedCameraWidget).
   const QRect c_tr = cell(0, 1);
   cellTitle(c_tr, tr_label);
   cellValue(c_tr, tr_str, QColor(120, 255, 120, 200), "8.88");
@@ -1136,23 +1190,21 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   cellTitle(c_profile, pedal_auto ? "페달 AUTO" : "페달 강도");
   cellValue(c_profile, pedal_profile, aiProfileColor, "HIGH");
 
-  const QRect c_launch = cell(2, 1);
+  const QRect c_launch = cell(2 + after_gear, 1);
   cellTitle(c_launch, "자동 출발");
   cellValue(c_launch, data_.launch_boost ? "ON" : "OFF",
             data_.launch_boost ? QColor(120, 255, 120, 220) : QColor(254, 32, 32, 220), "OFF");
 
-  const QRect c_lkas = cell(3, 1);
+  const QRect c_lkas = cell(3 + after_gear, 1);
   cellTitle(c_lkas, "LKAS");
   cellValue(c_lkas, lkas_str, lkas_color, "OFF");
 
-  // The strips above the tiles: TEMP / CPU / MEM and 기어 / RPM.
+  // The strip above the tiles: TEMP / CPU / MEM.
   if (deviceColumnShown()) {
-    static const QColor LEVEL_COLORS[] = {QColor(60, 255, 90), QColor(255, 200, 0), QColor(255, 60, 60)};
     struct StripCol { const char *name; QString value; QColor color; };
     constexpr int COL_PAD = 5;
     const int strip_top = tp_top - DEVICE_STRIP_GAP - DEVICE_STRIP_H;
-    // Both strips share the TEMP strip's sizes: name and value fitted to its
-    // 3-column width, so the two read as one row
+    // Name and value fitted to one of its three columns
     const int temp_text_w = DEVICE_STRIP_W / 3 - 2 * COL_PAD;
     int name_pt = 21;
     for (; name_pt > 12; name_pt--) {
@@ -1204,40 +1256,6 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     };
     drawStrip(QRect(TILE_LEFT, strip_top, DEVICE_STRIP_W, DEVICE_STRIP_H), device_cols, 3);
 
-    // 기어 / RPM (TASK-250): right of it, its right edge on the tiles'. P and N
-    // white, R orange, D with the gear green ("D3"), a shift under way yellow
-    // ("3→4", while the gear being shifted to differs); RPM green, yellow from
-    // 3,000, red from 4,500; "--" grey without frogpilotCarState.
-    using GS = cereal::CarState::GearShifter;
-    const QColor GEAR_WHITE(245, 245, 245), GEAR_ORANGE(255, 150, 30), GEAR_GREY(150, 150, 150);
-    QString gear_str = "--";
-    QColor gear_color = GEAR_GREY;
-    QString rpm_str = "--";
-    QColor rpm_color = GEAR_GREY;
-    if (data_.gear_seen) {
-      const auto shifter = static_cast<GS>(data_.gear_shifter);
-      const bool gear_ok = data_.gear >= 1 && data_.gear <= 10;
-      if (shifter == GS::PARK || shifter == GS::NEUTRAL) {
-        gear_str = shifter == GS::PARK ? "P" : "N";
-        gear_color = GEAR_WHITE;
-      } else if (shifter == GS::REVERSE) {
-        gear_str = "R";
-        gear_color = GEAR_ORANGE;
-      } else if (shifter != GS::UNKNOWN) {
-        if (gear_ok && data_.gear_target >= 1 && data_.gear_target <= 10 && data_.gear_target != data_.gear) {
-          gear_str = QString("%1→%2").arg(data_.gear).arg(data_.gear_target);
-          gear_color = LEVEL_COLORS[1];
-        } else {
-          gear_str = gear_ok ? QString("D%1").arg(data_.gear) : QString("D");
-          gear_color = LEVEL_COLORS[0];
-        }
-      }
-      rpm_str = QLocale(QLocale::English).toString(std::max(0, data_.engine_rpm));
-      rpm_color = LEVEL_COLORS[data_.engine_rpm >= 4500 ? 2 : data_.engine_rpm >= 3000 ? 1 : 0];
-    }
-    const StripCol gear_cols[] = {{"기어", gear_str, gear_color}, {"RPM", rpm_str, rpm_color}};
-    const int gear_left = TILE_LEFT + DEVICE_STRIP_W + DEVICE_STRIP_GAP;
-    drawStrip(QRect(gear_left, strip_top, TILE_LEFT + 4 * CELL_W - gear_left, DEVICE_STRIP_H), gear_cols, 2);
   }
 
   // Where the tappable tiles are, in widget pixels, for FrogPilotAnnotatedCameraWidget::mousePressEvent

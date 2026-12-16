@@ -53,7 +53,7 @@ struct EquinoxHudData {
   int cpu_level = 0;
   int memory_level = 0;
 
-  // Gear / RPM strip right of the device strip (TASK-250): frogpilotCarState's
+  // Gear / RPM tile column after 페달 상태 / 페달 강도 (TASK-250, TASK-275): frogpilotCarState's
   // Equinox gear (0 unknown), the gear being shifted to, and the engine speed
   bool gear_seen = false;
   int gear_shifter = 0;       // carState.gearShifter
