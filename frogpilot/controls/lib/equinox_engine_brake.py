@@ -1,8 +1,9 @@
 """Equinox custom: engine braking on the closing cue (docs/equinox/engine_brake_v2_design.md).
 
 On this car openpilot cannot brake. On 12-16 the driver pressed the brake 320 times in 94 engaged
-minutes, with a median of 0.54 m/s^2, about what engine braking alone gives (0.43-0.50 m/s^2 above
-25 km/h). The pedal was often still pressed at that moment (195 of 320). This finds the cues that come
+minutes, with a median of 0.54 m/s^2. Engine braking alone gives 0.4-0.5 m/s^2 at 30-40 km/h and only
+0.2-0.3 above 50 km/h (coast learner, 12-17), so a lift takes part of the slowing off the press rather
+than replacing it. The pedal was often still pressed at that moment (195 of 320). This finds the cues that come
 before those presses, and while one holds it asks controlsd to cap the PID output at LIFT_ACCEL.
 calc_pedal_command then gives zero pedal at once, the soft fall is skipped (request under -0.5), and
 the PID integrator cannot wind up against the cap.

@@ -9,9 +9,19 @@ Script: scratchpad `eb_redesign.py` (not in the repo), run on the comma 3 while 
 
 - The driver pressed the brake **320 times** while openpilot drove the pedal (3.4 per minute).
   - 128 of them took off less than 5 km/h, and 86 lasted under 2 s: short corrections, not stops.
-  - The median driver deceleration was **0.54 m/s²**. Engine braking alone gives 0.43-0.50 m/s² above
-    25 km/h. Most of these presses ask for no more than the engine brake can give, so the pedal could
-    have done them if it had been lifted in time.
+  - The median driver deceleration was **0.54 m/s²**.
+  - Engine braking alone is weaker than that. The coast learner's grade-corrected curve on the car
+    (`EquinoxCoastLearn`, 12-17):
+
+    | Speed (km/h) | 10 | 20 | 30 | 40 | 50 | 60 | 70 | 80 | 90 |
+    |---|---|---|---|---|---|---|---|---|---|
+    | Coast decel (m/s²) | 0.14 | 0.30 | 0.54 | 0.40 | 0.20 | 0.30 | 0.30 | 0.24 | 0.18 |
+    | Samples | 331 | 1156 | 524 | 864 | 715 | 570 | 365 | 280 | 177 |
+
+    The earlier 0.43-0.50 (TASK-195) was the 30-40 km/h range only. Above 50 km/h it is 0.2-0.3, about
+    half the median press.
+  - So lifting earlier cannot replace these presses. It takes some of the slowing off them: a lift
+    about 1.5 s early sheds roughly 1-2 km/h before the driver brakes.
   - 106 presses took off 10 km/h or more; 28 ended in a stop.
 - When the driver braked:
   - A lead was there in 270 of 320 (84%).
