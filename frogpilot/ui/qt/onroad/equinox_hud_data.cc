@@ -59,7 +59,6 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.brake_pressed = car_state.getBrakePressed();
   d.engaged = selfdrive_state.getEnabled();
   d.launch_active = frogpilot_plan.getEquinoxLaunchActive();
-  d.long_active = car_control.getLongActive();
   d.lat_active = car_control.getLatActive();
   d.t_follow = frogpilot_plan.getTFollow();
   d.personality = std::clamp(static_cast<int>(selfdrive_state.getPersonality()), 0, 2);
@@ -91,6 +90,10 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.gear = fp_car_state.getEquinoxGear();
   d.gear_target = fp_car_state.getEquinoxGearTarget();
   d.engine_rpm = static_cast<int>(std::lround(fp_car_state.getEquinoxEngineRpm()));
+
+  // ACC tile: on while openpilot is engaged and MAIN has not paused the pedal, as 0.8.14 showed it.
+  // Not carControl.longActive: that drops for every brake press, while openpilot stays engaged (TASK-269).
+  d.long_active = d.engaged && !fp_car_state.getPauseLongitudinal();
 
   // Wheel
   d.steering_angle = car_state.getSteeringAngleDeg();
