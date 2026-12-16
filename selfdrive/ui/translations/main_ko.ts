@@ -3305,6 +3305,22 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>&lt;b&gt;가다 서다 하는 길에서 앞차가 움직이면 빠르게 따라 출발합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;출발해 1 km/h를 넘으면 25 km/h까지, 앞차가 멀어지는 속도에 맞춰 페달을 더 밀어 주고 출발하는 동안 차간 시간을 1.0초로 줄입니다. 브레이크를 밟거나, 앞차가 다시 서거나, 앞차와 가까워지면 바로 멈춥니다. 완전히 멈춘 상태에서 openpilot이 차를 출발시키는 것은 "콤마 페달 정차 후 자동 출발"이 켜져 있을 때뿐입니다.</translation>
     </message>
     <message>
+        <source>Comma Pedal Engine Braking</source>
+        <translation>콤마 페달 엔진브레이크</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Let the engine brake instead of you when the car ahead slows or you close in on it.&lt;/b&gt;&lt;br&gt;&lt;br&gt;The comma pedal comes fully off at once when you are closing in on the car ahead, it brakes hard, the driving model expects a brake, or a stop is coming. It comes back when the gap stops closing, the car ahead pulls away, or you fall 8 km/h under its speed. "Relaxed" only reacts to clear cues; "Normal" also follows the plan slowing down. "Log Only" changes nothing and only records where it would lift. Braking is still yours.</source>
+        <translation>&lt;b&gt;앞차가 속도를 줄이거나 앞차에 다가갈 때, 브레이크 대신 엔진브레이크가 먼저 줄이게 합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;앞차에 다가가거나, 앞차가 세게 줄이거나, 주행 모델이 브레이크를 예상하거나, 정지가 다가오면 콤마 페달을 바로 완전히 뗍니다. 더 다가가지 않거나, 앞차가 멀어지거나, 앞차보다 8 km/h 넘게 느려지면 다시 밟습니다. "편안한"은 분명한 신호에만, "보통"은 계획이 감속하려 할 때도 뗍니다. "기록만"은 아무것도 바꾸지 않고 뗐을 지점만 기록합니다. 브레이크는 여전히 운전자가 밟습니다.</translation>
+    </message>
+    <message>
+        <source>Log Only</source>
+        <translation>기록만</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>보통</translation>
+    </message>
+    <message>
         <source>Comma Pedal Auto Launch From Stop</source>
         <translation>콤마 페달 정차 후 자동 출발</translation>
     </message>

@@ -256,6 +256,11 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxSpeedSource @62 :UInt8;
   equinoxSpeedLimitKph @63 :Int16;
   equinoxSpeedLeftDist @64 :Float32;
+
+  # Equinox custom: engine braking on the closing cue (equinox_engine_brake.py). controlsd caps the PID
+  # output below the zero-pedal line while equinoxEngineBrakeLift is set.
+  equinoxEngineBrakeLift @65 :Bool;
+  equinoxEngineBrakeCue @66 :UInt8;  # 0 none, 1 closing, 2 lead braking, 3 brake predicted, 4 plan slowing, 5 stop ahead
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {

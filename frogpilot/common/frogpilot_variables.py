@@ -898,6 +898,7 @@ SETTING_LABELS = {
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
   "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "On"}},
   "EquinoxStopCoast": {"name": "Comma Pedal Stop Coasting", "values": {0: "Off", 1: "Log Only"}},
+  "EquinoxEngineBrake": {"name": "Comma Pedal Engine Braking", "values": {0: "Off", 1: "Log Only", 2: "Relaxed", 3: "Normal"}},
   "ExperimentalMode": {"name": "Experimental Mode"},
   "Fahrenheit": {"name": "Numerical Temperature Gauge (Fahrenheit)"},
   "ForceAutoTune": {"name": "Force Auto-Tune On"},
@@ -1726,6 +1727,7 @@ class FrogPilotVariables:
     toggle.equinox_standstill_launch = self.get_value("EquinoxStandstillLaunch", condition=toggle.equinox_launch_boost)
     # Equinox custom: stop coasting (docs/equinox/stop_coast_design.md). 1 = log only: it never touches the plan or the pedal
     toggle.equinox_stop_coast = self.get_value("EquinoxStopCoast", cast=int, condition=toggle.equinox_pedal)
+    toggle.equinox_engine_brake = self.get_value("EquinoxEngineBrake", cast=int, condition=toggle.equinox_pedal)
 
     toggle.long_pitch = self.get_value("LongPitch", condition=toggle.openpilot_longitudinal and toggle.car_make == "gm" and not toggle.is_gm_cc_only)
 

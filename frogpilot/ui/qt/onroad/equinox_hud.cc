@@ -312,6 +312,8 @@ void EquinoxHud::updateState(const UIState &s, const FrogPilotUIState &fs, const
 
 // 페달 상태: what the car is doing. The driver's brake, the launch assist, the
 // pedal command actually sent (or the driver's gas), otherwise 감속 (coasting).
+// 엔진브레이크 while the planner holds the pedal off (TASK-331; never at Log Only,
+// which does not lift); the driver's gas releases the lift, so 가속 wins.
 // 가속 -> 감속 waits 500 ms so a brief dip does not flash the red arrow.
 // 0.8.14 also showed AUTO HOLD from carState.autoHold, which FrogPilot does not have.
 void EquinoxHud::updatePedalIcon() {
@@ -327,7 +329,11 @@ void EquinoxHud::updatePedalIcon() {
     pedal_state_ = PedalIcon::Brake;
   } else if (data_.launch_active) {
     pedal_state_ = PedalIcon::Boost;
-  } else if (data_.gas_pressed || data_.pedal_out > PEDAL_ON) {
+  } else if (data_.gas_pressed) {
+    pedal_state_ = PedalIcon::Accel;
+  } else if (data_.engine_brake_lift) {
+    pedal_state_ = PedalIcon::EngineBrake;
+  } else if (data_.pedal_out > PEDAL_ON) {
     pedal_state_ = PedalIcon::Accel;
   } else if (pedal_state_ == PedalIcon::Accel || pedal_state_ == PedalIcon::Boost) {
     if (pedal_low_since_ >= 0. && now - pedal_low_since_ >= PEDAL_DECEL_HOLD_MS) {
@@ -771,7 +777,8 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
 // 가속 / 감속 / BOOST as Material Design arrows, fitted to a box s wide centred
 // on c; 브레이크 as a bold disc brake (solid rotor with holes and a caliper,
 // TASK-319) in a box s wide: the ISO tell-tale and the line-drawn disc
-// (TASK-282) were hard to make out at tile size.
+// (TASK-282) were hard to make out at tile size. 엔진브레이크 (TASK-331): a pedal
+// outline with three treads and an arrow up beside it, "the foot comes off".
 static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColor &color) {
   static const QPointF ARROW_UP[] = {{4, 12}, {5.41, 13.41}, {11, 7.83}, {11, 20}, {13, 20},
                                      {13, 7.83}, {18.58, 13.42}, {20, 12}, {12, 4}};
@@ -803,6 +810,29 @@ static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColo
       material(DOUBLE_UP_LOW, 6);
       material(DOUBLE_UP_HIGH, 6);
       break;
+    case 4: {
+      // In the 24-unit box (ink 3..21.5 x 2..22): a pedal leaning back with
+      // three treads, and a solid arrow above its top right.
+      auto pt = [&](float x, float y) { return QPointF(cx + (x - 12) * s / 24, cy + (y - 12) * s / 24); };
+      const float lw = s * 1.4f / 24;
+      p.setPen(QPen(color, lw, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(Qt::NoBrush);
+      QPolygonF pedal;
+      pedal << pt(3, 22) << pt(6.5f, 7.5f) << pt(13, 7.5f) << pt(12, 22);
+      p.drawPolygon(pedal);
+      p.setPen(QPen(color, lw * 0.75f, Qt::SolidLine, Qt::FlatCap));
+      for (float y : {11.4f, 14.9f, 18.4f}) {
+        const float k = (y - 7.5f) / 14.5f;   // side to side, following the slanted sides
+        p.drawLine(pt(6.5f - 3.5f * k, y), pt(13 - k, y));
+      }
+      p.setPen(Qt::NoPen);
+      p.setBrush(color);
+      QPolygonF arrow;
+      arrow << pt(18, 2) << pt(21.5f, 6.8f) << pt(19.2f, 6.8f) << pt(19.2f, 11.5f)
+            << pt(16.8f, 11.5f) << pt(16.8f, 6.8f) << pt(14.5f, 6.8f);
+      p.drawPolygon(arrow);
+      break;
+    }
     case 2:
     default: {
       // In a unit box [-1, 1]: a solid rotor with a hub hole and five bolt
@@ -872,6 +902,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     case PedalIcon::Accel: pedalStatusColor = QColor(120, 255, 120, 255); break;
     case PedalIcon::Brake: pedalStatusColor = QColor(255, 185, 15, 255); break;
     case PedalIcon::Boost: pedalStatusColor = QColor(225, 255, 239, 255); break;
+    case PedalIcon::EngineBrake: pedalStatusColor = QColor(60, 210, 240, 255); break;
     case PedalIcon::Decel:
     default:
       pedalStatusColor = data_.engaged ? QColor(254, 32, 32, 255) : QColor(200, 200, 200, 200);
@@ -1131,8 +1162,9 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     float box = icon_ink_h * 24.f / 16.f;
     if (pedal_state_ == PedalIcon::Boost) box = icon_ink_h * 24.f / 14.f;
     else if (pedal_state_ == PedalIcon::Brake) box = (CELL_H - HEAD_H) - 8;   // nearly the whole value area, a size up on the arrows
+    else if (pedal_state_ == PedalIcon::EngineBrake) box = icon_ink_h * 24.f / 20.f;   // the drawing fills 2..22 of its 24 units
     const int kind = pedal_state_ == PedalIcon::Accel ? 0 : pedal_state_ == PedalIcon::Decel ? 1
-                     : pedal_state_ == PedalIcon::Brake ? 2 : 3;
+                     : pedal_state_ == PedalIcon::Brake ? 2 : pedal_state_ == PedalIcon::EngineBrake ? 4 : 3;
     drawPedalIcon(p, QPointF(c_state.center().x(), c_state.top() + HEAD_H + (CELL_H - HEAD_H) / 2.0), box, kind, pedalStatusColor);
   }
 
