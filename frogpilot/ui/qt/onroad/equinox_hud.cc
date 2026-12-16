@@ -769,8 +769,9 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
 }
 
 // 가속 / 감속 / BOOST as Material Design arrows, fitted to a box s wide centred
-// on c; 브레이크 as a line-drawn disc brake (rotor, vanes, hub and caliper,
-// TASK-282) in a box s wide: the ISO tell-tale was hard to make out at tile size.
+// on c; 브레이크 as a bold disc brake (solid rotor with holes and a caliper,
+// TASK-319) in a box s wide: the ISO tell-tale and the line-drawn disc
+// (TASK-282) were hard to make out at tile size.
 static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColor &color) {
   static const QPointF ARROW_UP[] = {{4, 12}, {5.41, 13.41}, {11, 7.83}, {11, 20}, {13, 20},
                                      {13, 7.83}, {18.58, 13.42}, {20, 12}, {12, 4}};
@@ -804,43 +805,32 @@ static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColo
       break;
     case 2:
     default: {
-      // In a unit box [-1, 1]: two rotor rings, six curved vanes, the hub with a
-      // centre dot, and the caliper over the top right with two bolts.
+      // In a unit box [-1, 1]: a solid rotor with a hub hole and five bolt
+      // holes, and a solid caliper over the top right cut out of the rotor by a
+      // black gap. Few, large shapes, so it still reads at tile size (TASK-319).
       const float half = s / 2;
       auto at = [&](float r, float deg) {
         const float a = deg * M_PI / 180.f;
         return QPointF(cx + r * std::cos(a) * half, cy + r * std::sin(a) * half);
       };
-      const QColor bg(0, 0, 0);
-      p.setPen(QPen(color, std::max(1.5f, 0.11f * half), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      auto ring = [&](float r, const QBrush &fill) {
+      auto disc = [&](QPointF ctr, float r, const QColor &fill) {
         p.setBrush(fill);
-        p.drawEllipse(QPointF(cx, cy), r * half, r * half);
+        p.drawEllipse(ctr, r * half, r * half);
       };
-      ring(0.88f, Qt::NoBrush);
-      ring(0.70f, Qt::NoBrush);
-      for (int i = 0; i < 6; i++) {
-        QPainterPath vane;
-        for (int k = 0; k <= 20; k++) {
-          const float t = k / 20.f;
-          const QPointF pt = at(0.32f + 0.40f * t, i * 60.f + 45.f * t * t);
-          if (k == 0) vane.moveTo(pt); else vane.lineTo(pt);
-        }
-        p.setBrush(Qt::NoBrush);
-        p.drawPath(vane);
-      }
-      ring(0.30f, bg);
-      ring(0.15f, Qt::NoBrush);
-      ring(0.06f, color);
-      QPolygonF caliper;
-      for (int k = 0; k <= 24; k++) caliper << at(0.96f, -84.f + 78.f * k / 24);
-      for (int k = 0; k <= 24; k++) caliper << at(0.56f, -6.f - 78.f * k / 24);
-      p.setBrush(bg);
-      p.drawPolygon(caliper);
-      p.setBrush(Qt::NoBrush);
-      for (const float deg : {-70.f, -20.f}) {
-        p.drawEllipse(at(0.80f, deg), 0.09f * half, 0.09f * half);
-      }
+      auto sector = [&](float r0, float r1, float a0, float a1, const QColor &fill) {
+        QPolygonF poly;
+        for (int k = 0; k <= 20; k++) poly << at(r1, a0 + (a1 - a0) * k / 20);
+        for (int k = 0; k <= 20; k++) poly << at(r0, a1 - (a1 - a0) * k / 20);
+        p.setBrush(fill);
+        p.drawPolygon(poly);
+      };
+      const QColor bg(0, 0, 0);
+      p.setPen(Qt::NoPen);
+      disc(c, 0.86f, color);
+      disc(c, 0.30f, bg);
+      for (int i = 0; i < 5; i++) disc(at(0.58f, 90.f + i * 72.f), 0.11f, bg);
+      sector(0.50f, 1.00f, -80.f, -10.f, bg);
+      sector(0.58f, 0.94f, -74.f, -16.f, QColor(255, 90, 40));
       break;
     }
   }
