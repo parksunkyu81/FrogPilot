@@ -374,7 +374,9 @@ struct FrogPilotSelfdriveState @0xf416ec09499d9d19 {
     equinoxAtcSlowToll @30;  # 톨게이트 감속
     equinoxAtcSlowUturn @31;  # 유턴 감속
     equinoxAtcSlowArrive @32;  # 목적지 도착 감속
-    equinoxPrompt @33;  # 0.8.14 prompt chime, for the lane-move guide
+    equinoxPrompt @33;  # 0.8.14 prompt chime (no longer used by the lane-move guide)
+    equinoxAtcLaneLeft @34;  # 좌측 차선으로 이동 (lane-move guide, TASK-311)
+    equinoxAtcLaneRight @35;  # 우측 차선으로 이동
   }
 }
 

@@ -444,7 +444,9 @@ def custom_startup_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
 def equinox_atc_prompt_alert(left: bool) -> AlertCallbackType:
   def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
     plan = sm["frogpilotPlan"]
-    sound = FrogPilotAudibleAlert.equinoxPrompt
+    # The lane-move guide speaks its line instead of the 0.8.14 chime: the chime and the box alone
+    # were missed (12-16: about 8 guides passed with no blinker, TASK-311).
+    sound = FrogPilotAudibleAlert.equinoxAtcLaneLeft if left else FrogPilotAudibleAlert.equinoxAtcLaneRight
     if plan.equinoxAtcPromptKind == 2:  # the turn stage: the blinker starts the turn
       text1, text2 = ("좌회전 준비" if left else "우회전 준비"), "내비 안내 · 깜빡이를 켜 주세요"
       sound = ((FrogPilotAudibleAlert.equinoxAtcTurnLeft if left else FrogPilotAudibleAlert.equinoxAtcTurnRight)
@@ -453,7 +455,7 @@ def equinox_atc_prompt_alert(left: bool) -> AlertCallbackType:
       text1 = f"{'좌측' if left else '우측'} 차선으로 이동하세요"
       text2 = plan.equinoxAtcPromptLine2 or ("깜빡이를 톡 치면 차가 옮깁니다" if plan.equinoxAtcPromptKind == 1 else "내비 안내 · 직접 옮겨 주세요")
       if plan.equinoxAtcPromptLine2Changed:
-        sound = FrogPilotAudibleAlert.none   # one chime per prompt
+        sound = FrogPilotAudibleAlert.none   # one voice per prompt
     return Alert(text1, text2, AlertStatus.userPrompt, AlertSize.mid,
                  Priority.MID, VisualAlert.none, sound, .1)
   return func
