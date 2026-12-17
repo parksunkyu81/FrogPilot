@@ -36,8 +36,9 @@ AudibleAlert = car.CarControl.HUDControl.AudibleAlert
 FrogPilotAudibleAlert = custom.FrogPilotSelfdriveState.AudibleAlert
 
 # Equinox voices: never quieter than this, louder with cabin noise as the auto volume
-# rises. The auto volume alone left them at 13 % in a quiet car (TASK-276).
-EQUINOX_VOICE_MIN_VOLUME = 0.5
+# rises. The auto volume alone left them at 13 % in a quiet car (TASK-276); 50 % was still
+# too quiet for the navigation voices on the road, so 80 % (TASK-367, 2026-12-17).
+EQUINOX_VOICE_MIN_VOLUME = 0.8
 EQUINOX_VOICES = {
   FrogPilotAudibleAlert.equinoxSteerRequired,
   FrogPilotAudibleAlert.equinoxAtcTurnLeft, FrogPilotAudibleAlert.equinoxAtcTurnRight,
