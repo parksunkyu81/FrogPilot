@@ -383,6 +383,17 @@ DRIVER_TURN_BLINKER_OFF_S = 0.5   # blinker back off (lever self-cancel): turn o
 # 6 (sharp bends, a fork), so 45. Ends like the other driver turn (blinker off 0.5 s, done, 120 m).
 DRIVER_TURN_WHEEL_SPEED_MAX = 25 * CV.KPH_TO_MS
 DRIVER_TURN_WHEEL_DEG = 45.
+# ... or (2026-12-17, TASK-385/389) a low-speed lane change already moving: the driver's first small push
+# at a corner starts laneChangeStarting before the wheel reaches DRIVER_TURN_WHEEL_DEG, and the rule above
+# only looks at off / preLaneChange, so the corner ran as a lane change (6 of 38 blinker turns on 12-17).
+# Within DRIVER_TURN_LC_WINDOW_S of that start, under DRIVER_TURN_WHEEL_SPEED_MAX, the wheel at
+# DRIVER_TURN_LC_WHEEL_DEG or more toward the change for DRIVER_TURN_OPEN_FRAMES turns it into the turn.
+# 12-16/17 rlogs, 27 lane changes started under 25 km/h: 90 deg caught all 9 real turns 0.2-1.7 s in,
+# the car 2.5-7.5 deg into the turn; of 17 real lane changes it took 2 (one already in a bend, wheel 254
+# deg; one swerve round an obstacle at 10 km/h, which the turn cancel ends as the wheel comes back).
+# 45 / 60 deg took 4 / 3. No press needed: at that angle the hand rests on an assisted wheel.
+DRIVER_TURN_LC_WINDOW_S = 3.
+DRIVER_TURN_LC_WHEEL_DEG = 90.
 
 DESIRES = {
   LaneChangeDirection.none: {
@@ -745,6 +756,7 @@ class DesireHelper:
     # driver-blinker turn (see DRIVER_TURN_*)
     self.turn_by_driver = False     # the latched turn came from the driver's blinker alone
     self.driver_turn_open = 0       # frames the blinker side has read as open road
+    self.driver_turn_lc_open = 0    # frames a moving low-speed lane change has read as a turn (DRIVER_TURN_LC_*)
     self.driver_turn_off_t = 0.     # blinker off this long during a driver turn
     # turn desire re-pulse (TURN_REPULSE_*)
     self.turn_stop_t = 0.
@@ -838,6 +850,7 @@ class DesireHelper:
     if (self.turn_by_driver or self.turn_latched != TURN_NONE or self.turn_cancel_lock or
         self.turn_early_pause):
       self.driver_turn_open = 0
+      self.driver_turn_lc_open = 0
       return
     left = driver_st == BLINKER_LEFT
     side = self.left if left else (self.right if driver_st == BLINKER_RIGHT else None)
@@ -854,8 +867,18 @@ class DesireHelper:
                  self.turn_disable_count == 0 and
                  DRIVER_TURN_SPEED_MIN <= carstate.vEgo < DRIVER_TURN_WHEEL_SPEED_MAX and
                  pressing_toward and DRIVER_TURN_WHEEL_DEG <= wheel_toward < DRIVER_TURN_MAX_WHEEL_DEG)
+    lc_toward = self.lane_change_direction == (LaneChangeDirection.left if left else LaneChangeDirection.right)
+    lc_turn_now = (side is not None and active and self.lane_change_enabled and lc_toward and
+                   self.lane_change_state == LaneChangeState.laneChangeStarting and
+                   self.lane_change_timer < DRIVER_TURN_LC_WINDOW_S and self.turn_disable_count == 0 and
+                   DRIVER_TURN_SPEED_MIN <= carstate.vEgo < DRIVER_TURN_WHEEL_SPEED_MAX and
+                   wheel_toward >= DRIVER_TURN_LC_WHEEL_DEG)
+    self.driver_turn_lc_open = self.driver_turn_lc_open + 1 if lc_turn_now else 0
+    lc_turn = self.driver_turn_lc_open >= DRIVER_TURN_OPEN_FRAMES
+    if lc_turn:
+      self.lane_change_ll_prob = 1.0   # the lane lines come back as the change is dropped
     self.driver_turn_open = self.driver_turn_open + 1 if (open_now or wheel_now) else 0
-    if self.driver_turn_open >= DRIVER_TURN_OPEN_FRAMES and wheel_toward < DRIVER_TURN_MAX_WHEEL_DEG:
+    if lc_turn or (self.driver_turn_open >= DRIVER_TURN_OPEN_FRAMES and wheel_toward < DRIVER_TURN_MAX_WHEEL_DEG):
       self.turn_direction = TURN_LEFT if left else TURN_RIGHT
       self.lane_change_direction = LaneChangeDirection.left if left else LaneChangeDirection.right
       # Drop a waiting lane change; the legacy path re-arms only on a new blinker.
@@ -863,6 +886,7 @@ class DesireHelper:
       self.turn_by_driver = True
       self.driver_turn_off_t = 0.
       self.driver_turn_open = 0
+      self.driver_turn_lc_open = 0
 
   def _turn_repulse(self, carstate):
     """Blink a held turn desire to none so modeld re-pulses it (TURN_REPULSE_*)."""
