@@ -50,8 +50,10 @@ static constexpr int WHEEL_GAP = 22;
 // The CEM box's bottom sits this many widget pixels above the angle badge's,
 // as in the approved layout (docs/equinox/hud_layout_cem.html, TASK-093).
 static constexpr int CEM_BADGE_LIFT = 3;
-// Gap between the CSC box and the turn-info box right of it
+// Gap between the turn-info box and what keeps left of it (the road name)
 static constexpr int CSC_TURN_GAP = 22;
+// The CSC box sits on the CEM box, this many widget pixels above it (TASK-362)
+static constexpr int CSC_CEM_GAP = 16;
 
 // Status tiles: the panel's left edge and one cell. The device strip (TEMP /
 // CPU / MEM, TASK-208) sits DEVICE_STRIP_GAP above the panel at its left edge,
@@ -998,25 +1000,45 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
       int nda_left = std::max(board_cx - nda_w / 2, nda_badge_right + 10);
       nda_left = std::clamp(nda_left, 12, std::max(12, width() - nda_w - 12));
       const int board_top = speed_board_top_ > 0 ? speed_board_top_ : wheel_cy - wheel_d / 2;
-      const QRect nda_rect(nda_left, board_top - 10 - angle_h, nda_w, angle_h);
+      QRect nda_rect(nda_left, board_top - 10 - angle_h, nda_w, angle_h);
+      // Kept clear of the CSC box over the CEM box (TASK-362): a line long
+      // enough to reach it keeps its place and gets a smaller font instead
+      // (moving it up would cover the status tiles).
+      bool nda_shrunk = false;
+      {
+        const float ws = widget_size / scale_;
+        const float csc_bottom = angle_badge_bottom - (CEM_BADGE_LIFT + widget_size + CSC_CEM_GAP) / scale_;
+        const QRectF csc_rect(wheel_cx + wheel_unit_w / 2 + WHEEL_GAP, csc_bottom - ws, ws, ws);
+        if (QRectF(nda_rect).intersects(csc_rect)) {
+          const int max_w = static_cast<int>(csc_rect.left()) - 12 - nda_rect.left();
+          int w = nda_w;
+          for (int size = 42; size >= 26 && w > max_w; size--) {
+            configFont(p, "Open Sans", size, "Bold");
+            w = QFontMetrics(p.font()).horizontalAdvance(nda_text) + 38;
+          }
+          nda_rect.setWidth(std::max(std::min(w, max_w), badge_min_w));
+          nda_shrunk = true;
+        }
+      }
 
       p.setBrush(QColor(0, 0, 0, 160));
       p.drawRoundedRect(nda_rect, 10, 10);
       p.setPen(event ? QColor(255, 200, 0, 255) : QColor(0, 255, 0, 255));
       p.drawText(nda_rect, Qt::AlignCenter, nda_text);
       p.setPen(Qt::NoPen);
+      if (nda_shrunk) configFont(p, "Open Sans", 43, "Bold");
     }
   }
 
   // FrogPilot's CEM box goes right of the wheel unit, its bottom by the angle
-  // badge's; the CSC box, level with it, left of the turn-info box (its place
-  // stays the same without a route). Widget pixels.
+  // badge's; the CSC box on top of it (TASK-362; it was left of the turn-info
+  // box), and the road name keeps left of the turn-info box. Widget pixels.
   if (frogpilot_nvg != nullptr) {
     const int cem_left = static_cast<int>(std::lround((wheel_cx + wheel_unit_w / 2 + WHEEL_GAP) * scale_));
     const int cem_bottom = static_cast<int>(std::lround(angle_badge_bottom * scale_)) - CEM_BADGE_LIFT;
-    const int csc_right = static_cast<int>(std::lround((turnBox().left() - CSC_TURN_GAP) * scale_));
     frogpilot_nvg->equinoxCemPosition = QPoint(cem_left, cem_bottom - widget_size);
-    frogpilot_nvg->equinoxCscPosition = QPoint(csc_right - widget_size, cem_bottom - widget_size);
+    frogpilot_nvg->equinoxCscPosition = QPoint(cem_left, cem_bottom - 2 * widget_size - CSC_CEM_GAP);
+    frogpilot_nvg->equinoxRoadNameRight = static_cast<int>(std::lround((turnBox().left() - CSC_TURN_GAP) * scale_));
   }
 
   // The eight status tiles: one panel of 139 x 136 cells, a blue title band

@@ -694,9 +694,9 @@ void FrogPilotAnnotatedCameraWidget::equinoxTileTapped(int tile) {
   }
 }
 
-// Equinox custom: the CSC box, as large as the CEM box and level with it, left
-// of the turn-info box (TASK-153): the curve icon in its upper part, the target
-// speed or "Training..." under it.
+// Equinox custom: the CSC box, as large as the CEM box, on top of it (TASK-362;
+// TASK-153 had it left of the turn-info box): the curve icon in its upper part,
+// the target speed or "Training..." under it.
 void FrogPilotAnnotatedCameraWidget::paintEquinoxCurveSpeed(QPainter &p) {
   QRect boxRect(equinoxCscPosition, QSize(widget_size, widget_size));
   QRect iconRect(boxRect.left(), boxRect.top() + 10, boxRect.width(), boxRect.height() * 3 / 5 - 10);
@@ -970,13 +970,13 @@ void FrogPilotAnnotatedCameraWidget::paintRoadName(QPainter &p) {
   roadNameRect = QStyle::alignedRect(Qt::LeftToRight, Qt::AlignHCenter | Qt::AlignBottom, size, rect().adjusted(0, 0, 0, -10));
 
   // Equinox custom: the bottom centre is the HUD's, so the name goes in the
-  // gap between the CEM box (right of the wheel) and the CSC box (left of the
-  // turn-info box), bottom level with them, cut short with "…" when too long.
+  // gap between the CEM box (right of the wheel) and the turn-info box, bottom
+  // level with the CEM box, cut short with "…" when too long.
   QString text = roadName;
-  if (equinoxHud && !equinoxCemPosition.isNull() && !equinoxCscPosition.isNull()) {
+  if (equinoxHud && !equinoxCemPosition.isNull() && equinoxRoadNameRight > 0) {
     constexpr int GAP = 16;
     const int left = equinoxCemPosition.x() + widget_size + GAP;
-    const int right = equinoxCscPosition.x() - GAP;
+    const int right = equinoxRoadNameRight;
     const int max_w = right - left;
     if (max_w > 100) {
       text = QFontMetrics(font).elidedText(roadName, Qt::ElideRight, max_w - 100);
