@@ -130,6 +130,10 @@ class Controls:
            self.frogpilot_toggles.use_custom_friction or self.frogpilot_toggles.use_custom_latAccelFactor:
         self.LaC.update_live_torque_params(self.frogpilot_toggles.latAccelFactor, self.CP.lateralTuning.torque.latAccelOffset, self.frogpilot_toggles.friction)
         self.using_custom_torque_params = self.frogpilot_toggles.use_custom_friction or self.frogpilot_toggles.use_custom_latAccelFactor
+      # Equinox custom: NNFF gets the learned lat accel offset even with useParams off (neural_network_feedforward.py EQX_*)
+      if hasattr(self.LaC, "set_equinox_lat_accel_offset"):
+        self.LaC.set_equinox_lat_accel_offset(torque_params.latAccelOffsetFiltered,
+                                              self.sm.all_checks(['liveTorqueParameters']) and torque_params.liveValid)
 
     long_plan = self.sm['longitudinalPlan']
     model_v2 = self.sm['modelV2']
