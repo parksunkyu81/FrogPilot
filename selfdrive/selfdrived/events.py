@@ -895,14 +895,19 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   # Equinox custom: the brake pauses longitudinal, so no disengage sound. No
   # banner either: the HUD's pedal tile already shows the brake.
+  # No NO_ENTRY either (TASK-404): SET / RES with the brake held engages straight into
+  # overriding, and openpilot drives once the brake is released. The panda already takes
+  # that press (the brake only pauses longitudinal there too); refusing it here left the
+  # panda allowed and openpilot off until the panda's heartbeat check dropped controls, so
+  # the next press engaged openpilot alone and it fell out 2 s later on controlsMismatch
+  # (12-17 afternoon, 5 km/h). At standstill preEnableStandstill still holds it in
+  # preEnabled until the brake is released.
   EventName.brakePressedOverride: {
     ET.OVERRIDE_LONGITUDINAL: Alert(
       "",
       "",
       AlertStatus.normal, AlertSize.none,
       Priority.LOWEST, VisualAlert.none, AudibleAlert.none, .1),
-    ET.NO_ENTRY: NoEntryAlert("Pedal Pressed",
-                              visual_alert=VisualAlert.brakePressed),
   },
 
   EventName.steerOverride: {
