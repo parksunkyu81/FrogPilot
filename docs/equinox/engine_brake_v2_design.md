@@ -154,12 +154,12 @@ Result:
   - On release the pedal comes back through the normal rise limit.
   - The pedal code (carcontroller) is unchanged.
 - **Setting** `EquinoxEngineBrake` (Longitudinal settings, comma pedal only): 0 Off, 1 Log Only,
-  2 Relaxed (default), 3 Normal.
+  2 Relaxed (default), 3 Normal, 4 Auto.
 
 | Level | Closing | Time gap | Lead braking | Brake prediction (4 s) | Plan slowing |
 |---|---|---|---|---|---|
-| Relaxed | ≥ 1.5 m/s | ≤ 2.5 s | ≤ -1.0 within 2.0 s | ≥ 0.85 | off |
-| Normal / Log Only | ≥ 1.0 m/s | ≤ 3.0 s | ≤ -0.5 within 2.5 s | ≥ 0.8 | ≤ -0.6 |
+| Relaxed (Auto while congested) | ≥ 1.5 m/s | ≤ 2.5 s | ≤ -1.0 within 2.0 s | ≥ 0.85 | off |
+| Normal / Log Only / Auto | ≥ 1.0 m/s | ≤ 3.0 s | ≤ -0.5 within 2.5 s | ≥ 0.8 | ≤ -0.6 |
 
 Until 2026-12-17 brake prediction was 0.7 / 0.6 and the plan cue -0.3 (see the 12-17 replay below).
 
@@ -191,3 +191,16 @@ Normal's plan cue was moved to -0.3 after this run. That value has not been repl
 
 Raising brake prediction alone mostly hands the same lifts to the plan cue, which fires in the same
 moments, so both moved.
+
+**Congestion (2026-12-17, TASK-369).** In stop-and-go the closing cues fire on a queue that moves again a
+moment later. On the 12-17 drives (292 lifts) 38 of the 65 lifts made while the 2 min mean speed was under
+20 km/h ended in a gas press (58%), against 30 of 227 elsewhere (13%). `CongestionDetector` tracks that mean
+(enter under 20 km/h, leave over 25 km/h). A fifth level, **Auto** (4), runs the Normal cues and, while
+congested, the Relaxed ones; Normal itself is unchanged. The lift log gets `cong`. Replay through
+`EquinoxEngineBrake`:
+
+| | Gas during a lift | Driver brake within 5 s after a lift |
+|---|---|---|
+| Normal | 62 | 132 |
+| Auto (Normal, Relaxed cues while congested) | 51 | 125 |
+| Relaxed all the time | 45 | 108 |

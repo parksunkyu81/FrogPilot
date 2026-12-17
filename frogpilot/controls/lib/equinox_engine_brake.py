@@ -14,6 +14,7 @@ Cues (thresholds per level; level 1 logs only):
   brake_predict  modelV2.meta.disengagePredictions.brakePressProbs within 4 s >= brake_prob
   plan_slowing   the longitudinal plan's accel over the next 1 s averages <= plan_decel (normal and log only)
   stop_ahead     the stop coast shadow (equinox_stop_coast.py) is in its lift phase
+Auto (level 4): the Normal cues, and while the 2 min mean speed is under 20 km/h the Relaxed ones (CONGESTION_*).
 Release: no cue for HOLD_S; the lead pulling away by >= OPEN_MS for OPEN_S; falling GUARD_MS or more
 under the lead's speed (the car behind); gas; below MIN_SPEED_MS.
 """
@@ -21,13 +22,14 @@ import json
 import math
 import os
 import threading
+from collections import deque
 
 import numpy as np
 
 LOG_PATH = os.getenv("EQUINOX_ENGINE_BRAKE_LOG_PATH", os.path.join(os.getenv("EQUINOX_LOG_DIR", "/data/log/equinox"), "engine_brake.jsonl"))
 LOG_MAX_BYTES = 2 * 1024 * 1024
 
-OFF, LOG_ONLY, RELAXED, NORMAL = 0, 1, 2, 3
+OFF, LOG_ONLY, RELAXED, NORMAL, AUTO = 0, 1, 2, 3, 4
 LIFT_ACCEL = -0.6            # PID output cap while lifting: below calc_pedal_command's -0.5 zero-pedal line
 LEAD_MIN_PROB = 0.5
 MIN_SPEED_MS = 15. / 3.6
@@ -53,6 +55,43 @@ LEVEL_PARAMS = {
   RELAXED: dict(closing_ms=1.5, thw_s=2.5, lead_decel=-1.0, lead_thw_s=2.0, brake_prob=0.85, plan_decel=None),
   NORMAL: dict(closing_ms=1.0, thw_s=3.0, lead_decel=-0.5, lead_thw_s=2.5, brake_prob=0.8, plan_decel=-0.6),
 }
+
+
+# CONGESTION (2026-12-17, TASK-369): in stop-and-go the closing cues fire on a queue that moves again a
+# moment later, and the driver presses the gas. 12-17 drives (292 lifts): with the 2 min mean speed under
+# 20 km/h, 38 of 65 lifts ended in a gas press (58%), elsewhere 30 of 227 (13%). The Auto level runs the
+# Normal cues and, while congested, the Relaxed ones; leaving needs the mean back over 25 km/h. Replay of the
+# same drives through this class (open loop, episodes as logged): gas during a lift Normal 62, Auto 51,
+# Relaxed 45; lifts followed by a driver brake within 5 s 132 / 125 / 108. Normal, Relaxed and Log Only
+# themselves are unchanged.
+CONGESTION_WINDOW_S = 120.
+CONGESTION_ENTER_KPH = 20.
+CONGESTION_LEAVE_KPH = 25.
+
+
+class CongestionDetector:
+  """Stop-and-go traffic: the mean speed over the last CONGESTION_WINDOW_S, with hysteresis."""
+
+  def __init__(self):
+    self.samples = None
+    self.total = 0.
+    self.congested = False
+
+  def update(self, dt, v_ego):
+    if self.samples is None:
+      self.samples = deque(maxlen=max(1, int(round(CONGESTION_WINDOW_S / max(dt, 1e-3)))))
+    kph = max(float(v_ego), 0.) * 3.6
+    if len(self.samples) == self.samples.maxlen:
+      self.total -= self.samples[0]
+    self.samples.append(kph)
+    self.total += kph
+    if len(self.samples) == self.samples.maxlen:
+      mean = self.total / len(self.samples)
+      if not self.congested and mean < CONGESTION_ENTER_KPH:
+        self.congested = True
+      elif self.congested and mean > CONGESTION_LEAVE_KPH:
+        self.congested = False
+    return self.congested
 
 
 def plan_accel_ahead(t_idxs, accels, horizon=PLAN_LOOKAHEAD_S):
@@ -91,16 +130,23 @@ class EquinoxEngineBrake:
     self.since_cue = math.inf
     self.open_t = 0.
     self.ep = None
+    self.congestion = CongestionDetector()
+    self.congested = False
 
   def update(self, now, dt, level, v_ego, long_active, gas, brake, lead_status, lead_prob, lead_d, lead_v, lead_a,
              brake_prob4, plan_a1, stop_lift):
     v_ego = max(float(v_ego), 0.)
+    self.congested = self.congestion.update(dt, v_ego)
     if level <= OFF:
       self.lift = self.would_lift = False
       self.cue = 0
       self._episode_end(now, v_ego, "off")
       return False
-    p = LEVEL_PARAMS.get(level, LEVEL_PARAMS[NORMAL])
+    # Auto: the Normal cues, the Relaxed ones while congested (see CONGESTION_*)
+    if level == AUTO:
+      p = LEVEL_PARAMS[RELAXED] if self.congested else LEVEL_PARAMS[NORMAL]
+    else:
+      p = LEVEL_PARAMS.get(level, LEVEL_PARAMS[NORMAL])
     cues = find_cues(p, v_ego, lead_status, lead_prob, lead_d, lead_v, lead_a, brake_prob4, plan_a1, stop_lift) if v_ego >= MIN_SPEED_MS else []
     self.cue = CUES.index(cues[0]) + 1 if cues else 0
     self.since_cue = 0. if cues else self.since_cue + dt
@@ -136,7 +182,8 @@ class EquinoxEngineBrake:
         return
       ep = self.ep = {"t0": round(now, 1), "level": level, "v0": round(v * 3.6, 1), "cue0": cues[0] if cues else "",
                       "cues": set(cues), "acted": False, "dur": 0., "brake_t": None, "brake_v": None, "v_min": v * 3.6,
-                      "lead0": [round(lead_d, 1), round(lead_v * 3.6, 1)] if lead else None, "gas": False}
+                      "lead0": [round(lead_d, 1), round(lead_v * 3.6, 1)] if lead else None, "gas": False,
+                      "cong": self.congested}
     ep["dur"] += dt
     ep["cues"].update(cues)
     ep["acted"] |= self.lift
@@ -168,7 +215,7 @@ class EquinoxEngineBrake:
 
   def _finish(self):
     ep, self.ep = self.ep, None
-    out = {k: ep.get(k) for k in ("t0", "level", "acted", "v0", "cue0", "lead0", "end", "v_end", "lead_end", "brake_t", "brake_v", "gas")}
+    out = {k: ep.get(k) for k in ("t0", "level", "acted", "v0", "cue0", "lead0", "end", "v_end", "lead_end", "brake_t", "brake_v", "gas", "cong")}
     out["dur"] = round(ep["dur"] - (ep.get("after") or 0.), 1)
     out["cues"] = sorted(ep["cues"])
     out["v_min"] = round(ep["v_min"], 1)
