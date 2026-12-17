@@ -202,6 +202,19 @@ LAUNCH_GO_EARLY_PLAN_MS = 0.5
 # good launches none is lost, 27 start later (3 by more than 1 s). The 1.5 m
 # rule has no such check and is unchanged.
 LAUNCH_GO_EARLY_LEAD_SPEED_MS = 0.8
+# SPEED GO (2026-12-17, on request: "the car is late after the lead pulls away"). Both GO rules
+# above wait for the gap to open, and a lead starting at ~1.5 m/s^2 needs ~0.9 s to open 0.6 m, so
+# on 12-16/17 GO came 1.18 s (median) after the lead started and the car rolled ~1 s after that.
+# A lead the filtered track reads at >= 1.0 m/s for 0.25 s, with the gap not shrinking and the
+# model's plan v(2 s) >= 0.5 m/s, is driving off: GO without waiting for the opening. The lead
+# confidence, plan gate, standstill lead checks and the vetoes still apply. 1.0 m/s sits above
+# every stopped-lead reading the rules above were tuned on except the 11-21 dusk flicker
+# (0.7-1.9 m/s), which the plan (<= 0.3 m/s there) refuses. Replay of 12-16/17 (78 stops, 61 with
+# the lead leaving): lead -> GO 1.18 -> 0.70 s (median), p75 1.65 -> 0.90 s, GOs 36 -> 37, GO before
+# the lead moved 0 -> 0, a lead stopping again within 4 s of GO 1 -> 0.
+LAUNCH_GO_SPEED_LEAD_MS = 1.0
+LAUNCH_GO_SPEED_HOLD_S = 0.25
+LAUNCH_GO_SPEED_PLAN_MS = 0.5
 # MODEL CONFIRM: a second way to latch a standstill launch, from the driving
 # model's own plan instead of the lead track. The lead detector in
 # dynamic_follow only arms on a lead that reads stopped and steady; on
@@ -535,6 +548,7 @@ class StopAccelBoostLatch:
     self.gap_last_raw = 0.0
     self.go_elapsed = 0.0
     self.go_early_elapsed = 0.0
+    self.go_speed_elapsed = 0.0
     self.model_go_elapsed = 0.0
     self.model_go = False
     self.plan_gate_elapsed = 0.0
@@ -718,10 +732,18 @@ class StopAccelBoostLatch:
     early_go = bool(self.go_early_elapsed >= LAUNCH_GO_EARLY_HOLD_S and
                     math.isfinite(plan_speed) and plan_speed >= LAUNCH_GO_EARLY_PLAN_MS and
                     lead_speed >= LAUNCH_GO_EARLY_LEAD_SPEED_MS)
+    # SPEED GO (see LAUNCH_GO_SPEED_*): a lead clearly driving off, before it has opened the gap.
+    if (v_ego < STOP_ACCEL_BOOST_MIN_SPEED_MS and lead_valid and lead_speed >= LAUNCH_GO_SPEED_LEAD_MS and
+        self.gap_filtered >= self.stop_gap):
+      self.go_speed_elapsed += self.dt
+    else:
+      self.go_speed_elapsed = 0.0
+    speed_go = bool(self.go_speed_elapsed >= LAUNCH_GO_SPEED_HOLD_S and
+                    math.isfinite(plan_speed) and plan_speed >= LAUNCH_GO_SPEED_PLAN_MS)
     self.guard = follow_guard(v_ego, lead_distance)
     self.standstill_launch = bool(
       standstill_launch_enabled and self.latched and
-      (((self.go_elapsed >= LAUNCH_GO_HOLD_S or early_go) and self.plan_gate_ok) or
+      (((self.go_elapsed >= LAUNCH_GO_HOLD_S or early_go or speed_go) and self.plan_gate_ok) or
        self.standstill_launch) and
       not gas_pressed and not brake_pressed and
       v_ego < STOP_ACCEL_BOOST_MIN_SPEED_MS and

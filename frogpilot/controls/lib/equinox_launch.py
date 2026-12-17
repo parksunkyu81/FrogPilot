@@ -393,6 +393,15 @@ SHADOW_MIN_EPISODE_S = 1.0
 SHADOW_AFTER_GO_S = 4.0       # 0.8.14 replays judged a GO by the next 4 s
 SHADOW_LEAD_MOVE_SPEED = 0.5  # m/s, "the lead has started"
 SHADOW_LEAD_RESTOP_SPEED = 0.2
+# Plan sources the standstill GO accepts. The floor's context gate wants a lead plan (lead0/lead1),
+# but at a stop the MPC switches to "cruise" exactly when the lead pulls far enough away that it no
+# longer binds -- the moment the car should go. 2026-12-17 (30 stops, replayed frame for frame
+# against the logged GO): that gate held the GO back 1-33 frames in 11 launches and dropped it
+# again before the car moved in 9 of 21, so the pedal fell to 0 mid-launch and the car crept off on
+# Auto Hold alone (logged "moving after 0.6 s, pedal 0.000"). The lead (speed, opening, prob), the
+# plan gate and the red-light / model-stop vetoes still decide; e2e (the model's own stop plan)
+# stays refused.
+SHADOW_PLAN_SOURCES = ('lead0', 'lead1', 'cruise')
 SHADOW_PEDAL_PER_ACCEL = 0.186  # 0.8.14 acc_mult below 1 km/h: the pedal the floor would have sent
 
 SHADOW_LOG_PATH = os.getenv("EQUINOX_STANDSTILL_LOG_PATH", "/data/log/equinox_standstill_launch.jsonl")
@@ -442,7 +451,8 @@ class StandstillShadow:
       can_valid=context["can_valid"], radar_valid=context["radar_valid"], radar_error=context["radar_error"],
       driver_aware=True, curv_driving=False, curve_active=context["curve_active"], curve_target=context["curve_target"],
       speed_limit_active=True, speed_limit_target=context["speed_limit_target"], v_ego=v_ego, fcw=context["fcw"],
-      plan_valid=context["plan_valid"], plan_age=0.0, plan_full=True, plan_source=context["plan_source"],
+      plan_valid=context["plan_valid"], plan_age=0.0, plan_full=True,
+      plan_source="lead0" if str(context["plan_source"]) in SHADOW_PLAN_SOURCES else context["plan_source"],
     )) if self.latch.floor_allowed else ()
     self.floor_accel = self.latch.update_hill_response(bool(self.latch.floor_allowed and not self.block_reasons), a_ego)
 
