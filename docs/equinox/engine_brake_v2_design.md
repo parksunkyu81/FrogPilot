@@ -158,8 +158,10 @@ Result:
 
 | Level | Closing | Time gap | Lead braking | Brake prediction (4 s) | Plan slowing |
 |---|---|---|---|---|---|
-| Relaxed | ≥ 1.5 m/s | ≤ 2.5 s | ≤ -1.0 within 2.0 s | ≥ 0.7 | off |
-| Normal / Log Only | ≥ 1.0 m/s | ≤ 3.0 s | ≤ -0.5 within 2.5 s | ≥ 0.6 | ≤ -0.3 |
+| Relaxed | ≥ 1.5 m/s | ≤ 2.5 s | ≤ -1.0 within 2.0 s | ≥ 0.85 | off |
+| Normal / Log Only | ≥ 1.0 m/s | ≤ 3.0 s | ≤ -0.5 within 2.5 s | ≥ 0.8 | ≤ -0.6 |
+
+Until 2026-12-17 brake prediction was 0.7 / 0.6 and the plan cue -0.3 (see the 12-17 replay below).
 
 Release, at every level: no cue for 1 s, the lead pulling away by 0.5 m/s for 0.5 s, 8 km/h under the
 lead's speed, gas, or below 15 km/h.
@@ -176,3 +178,16 @@ lifts here run longer than they would on the road.
 | Driver brake after the lift start | median 1.2-2.3 s | median 2.9-3.4 s |
 
 Normal's plan cue was moved to -0.3 after this run. That value has not been replayed yet.
+
+**12-17 drives** (150 min, real lifts at 0.7 / 0.6 and -0.3; TASK-352). The driver pressed the gas during
+31 of 216 lifts, 13 of the 35 that brake prediction started. Replayed through `EquinoxEngineBrake`:
+
+| Brake prediction (relaxed / normal), plan cue | Gas during a lift | Driver brake within 5 s after a lift |
+|---|---|---|
+| 0.7 / 0.6, -0.3 (before) | 26 | 88 |
+| 0.85 / 0.8, -0.3 | 24 | 76 |
+| 0.85 / 0.8, -0.6 (now) | 13 | 74 |
+| both cues off | 8 | 66 |
+
+Raising brake prediction alone mostly hands the same lifts to the plan cue, which fires in the same
+moments, so both moved.

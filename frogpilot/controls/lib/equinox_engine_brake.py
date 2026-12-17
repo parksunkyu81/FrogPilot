@@ -43,10 +43,15 @@ CUES = ("closing", "lead_braking", "brake_predict", "plan_slowing", "stop_ahead"
 # min): relaxed lifts 23.5 times / 10 min, 7.2 of them with no driver brake in 5 s (~2 km/h each), 11% of the
 # time, about 1.5 s before the driver brakes. Normal with the plan cue at -0.15 lifted 32% of the time
 # (the plan cue alone started 117 of 328 lifts), so normal waits for -0.3; the log-only lines refine both.
+# 12-17 drives (TASK-352, 150 min): the driver pressed the gas during 31 of 216 lifts, 13 of the 35 that
+# brake_predict started. Replay of the same drives through this class: brake_prob 0.6 -> 0.8 alone moves
+# most of those lifts to plan_slowing (it fires in the same moments), total gas 26 -> 24; with plan_decel
+# -0.3 -> -0.6 as well, gas during a lift 26 -> 13 while lifts the driver followed with a brake within 5 s
+# drop 88 -> 74. Relaxed keeps its 0.1 margin over normal (0.7 -> 0.85).
 LEVEL_PARAMS = {
-  LOG_ONLY: dict(closing_ms=1.0, thw_s=3.0, lead_decel=-0.5, lead_thw_s=2.5, brake_prob=0.6, plan_decel=-0.3),
-  RELAXED: dict(closing_ms=1.5, thw_s=2.5, lead_decel=-1.0, lead_thw_s=2.0, brake_prob=0.7, plan_decel=None),
-  NORMAL: dict(closing_ms=1.0, thw_s=3.0, lead_decel=-0.5, lead_thw_s=2.5, brake_prob=0.6, plan_decel=-0.3),
+  LOG_ONLY: dict(closing_ms=1.0, thw_s=3.0, lead_decel=-0.5, lead_thw_s=2.5, brake_prob=0.8, plan_decel=-0.6),
+  RELAXED: dict(closing_ms=1.5, thw_s=2.5, lead_decel=-1.0, lead_thw_s=2.0, brake_prob=0.85, plan_decel=None),
+  NORMAL: dict(closing_ms=1.0, thw_s=3.0, lead_decel=-0.5, lead_thw_s=2.5, brake_prob=0.8, plan_decel=-0.6),
 }
 
 
