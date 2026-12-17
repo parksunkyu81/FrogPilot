@@ -92,7 +92,7 @@ EQUINOX_PEDAL_GAIN = 0.42
 # Equinox custom: slope feedforward on the comma pedal (TASK-373). FrogPilot's LongPitch adds g * pitch to
 # the ASCM gas/brake command, which this car does not use; the pedal saw none of it, so the integrator had to
 # catch every hill (12-16/17 drives, closed-loop replay: request-vs-car error +0.125 m/s^2 on slopes under -2
-# deg, -0.058 above +2 deg). With LongPitch on, the pedal now adds EQUINOX_PITCH_FF of the grade, from a pitch
+# deg, -0.058 above +2 deg). On the comma-pedal Equinox the pedal now adds EQUINOX_PITCH_FF of the grade, from a pitch
 # low-passed over EQUINOX_PITCH_TAU_S (the raw one carries body pitch and moved the pedal back and forth).
 # Replay of 341 engaged min: 0.25 / 1 s takes those to +0.073 / +0.004 and the overall error 0.1285 ->
 # 0.1271, pedal direction changes 8.36 -> 8.55 /min. More (0.5-1.0) overshoots uphill and doubles the
@@ -397,7 +397,9 @@ class CarController(CarControllerBase):
         if len(CC.orientationNED) == 3:
           self.pitch.update(CC.orientationNED[1])
           self.equinox_pitch.update(CC.orientationNED[1])
-          if self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC and self.frogpilot_toggles.long_pitch:
+          # not gated on long_pitch: FrogPilot forces that off (and hides its menu) on CC-only GM cars like this
+          # one, so the 12-17 evening drives (5c9466a2) never got the feedforward (TASK-377)
+          if getattr(self.frogpilot_toggles, "equinox_pedal", False):
             equinox_slope_accel = EQUINOX_PITCH_FF * ACCELERATION_DUE_TO_GRAVITY * apply_deadzone(self.equinox_pitch.x, PITCH_DEADZONE)
           if self.frogpilot_toggles.long_pitch:
             accel_due_to_pitch = ACCELERATION_DUE_TO_GRAVITY * apply_deadzone(self.pitch.x, PITCH_DEADZONE)
