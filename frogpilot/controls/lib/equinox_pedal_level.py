@@ -15,6 +15,15 @@ AUTO starts every drive at MID and steps one level at a time by how the driver a
 openpilot's acceleration: a gas press while openpilot accelerates votes "more", a short brake
 tap votes "less". Nothing is voted in a traffic jam.
 
+Since 2026-12-18 (TASK-400) AUTO keeps two of those learners: one for the motorway, starting at
+HIGH, and one for every other road, starting at MID (ZONE_*). The owner switched to HIGH by hand on
+motorways; 12-16/17 logs: MID's ceiling there (0.5-0.54 m/s^2 over 80 km/h) drew the only run of
+"more" votes (3 in 16 s at 80-109 km/h), while on other roads MID matched the driver's own
+acceleration (its 75th percentile 1.21 / 0.90 / 0.89 m/s^2 at 0-20 / 20-40 / 40-60 km/h against
+MID 1.22 / 0.85 / 0.76). "Motorway" is TmapNDA's isHighway with the car at HIGHWAY_MIN_KPH or more,
+held ZONE_HOLD_S before it switches (an interchange or a flicker does not swap the level); a 60-80
+km/h arterial road without that flag stays on MID.
+
 0.8.14 ran its PID on speed error, so its accel command carried ~1.0 just to hold speed on the
 highway and the learner had to subtract that hold level. FrogPilot's command is the acceleration
 itself, so "accelerating" is simply the command above PUSH_ACCEL.
@@ -71,6 +80,11 @@ LOG_INTERVAL_S = 300.0
 LOG_PATH = os.getenv("EQUINOX_PEDAL_AUTO_LOG_PATH", "/data/log/equinox_pedal_auto.jsonl")
 LOG_MAX_BYTES = 2 * 1024 * 1024
 
+# ---- motorway / other roads (AUTO only) ----
+HIGHWAY_MIN_KPH = 60.0
+ZONE_HOLD_S = 10.0
+ZONE_START_LEVEL = {"city": "mid", "highway": "high"}
+
 # ---- traffic jam (0.8.14 traffic_state.py) ----
 JAM_WINDOW_S = 60
 JAM_MIN_SAMPLES = 20
@@ -117,9 +131,10 @@ class JamDetector:
 class PedalAutoLearner:
   """One drive of AUTO: starts at MID, steps LOW / MID / HIGH on the driver's votes."""
 
-  def __init__(self, log=True):
+  def __init__(self, log=True, start="mid", zone="city"):
     self.log_enabled = log
-    self.level = "mid"
+    self.level = start
+    self.zone = zone
     self.more = 0.0
     self.less = 0.0
 
@@ -132,6 +147,13 @@ class PedalAutoLearner:
     self._last_change_t = -1e9
     self._last_log_t = None
     self.counts = {"more": 0, "less": 0, "brake_ignored": 0, "jam_skipped": 0, "steps": 0}
+
+  def resume(self, gas_pressed, brake_pressed):
+    """Hand the pedal back to this learner after the other road type had it: no stale edges."""
+    self._push_s = 0.0
+    self._pending_brake = None
+    self._prev_gas = bool(gas_pressed)
+    self._prev_brake = bool(brake_pressed)
 
   def update(self, now, dt, v_ego, gas_pressed, brake_pressed, engaged, long_active,
              op_accel, lead_closing, lat_accel, lane_change, jam=False):
@@ -244,7 +266,7 @@ class PedalAutoLearner:
     self._last_log_t = now
     if not self.log_enabled:
       return
-    entry = {"reason": reason, "t": round(now, 1), "level": self.level,
+    entry = {"reason": reason, "t": round(now, 1), "zone": self.zone, "level": self.level,
              "more": round(self.more, 2), "less": round(self.less, 2), "counts": dict(self.counts)}
     entry.update(extra)
     line = json.dumps(entry, separators=(",", ":"))
@@ -265,7 +287,10 @@ class EquinoxPedalLevel:
   """Per-drive level state for the FrogPilot planner (20 Hz, one instance per drive)."""
 
   def __init__(self, log=True):
-    self.auto = PedalAutoLearner(log=log)
+    self.learners = {zone: PedalAutoLearner(log=log, start=start, zone=zone) for zone, start in ZONE_START_LEVEL.items()}
+    self.zone = "city"
+    self._zone_t = 0.0
+    self.auto = self.learners[self.zone]
     self.jam_detector = JamDetector()
 
     self.t = 0.0
@@ -276,8 +301,21 @@ class EquinoxPedalLevel:
     self.max_accel = mid_ceiling(0.)
     self.rise_scale = RISE_SCALE["mid"]
 
+  def update_zone(self, dt, v_ego, highway, gas_pressed, brake_pressed):
+    """Motorway or other road (ZONE_*), switching only after ZONE_HOLD_S of the other reading."""
+    want = "highway" if (highway and v_ego * 3.6 >= HIGHWAY_MIN_KPH) else "city"
+    if want == self.zone:
+      self._zone_t = 0.0
+      return
+    self._zone_t += dt
+    if self._zone_t >= ZONE_HOLD_S:
+      self.zone = want
+      self._zone_t = 0.0
+      self.auto = self.learners[want]
+      self.auto.resume(gas_pressed, brake_pressed)
+
   def update(self, dt, param_value, v_ego, gas_pressed, brake_pressed, engaged, long_active,
-             op_accel, lead_status, lead_v_rel, lat_accel, lane_change):
+             op_accel, lead_status, lead_v_rel, lat_accel, lane_change, highway=False):
     self.t += dt
     now = self.t
     try:
@@ -286,6 +324,7 @@ class EquinoxPedalLevel:
       self.is_auto = False
 
     jam = self.jam_detector.update(v_ego, dt)
+    self.update_zone(dt, v_ego, highway, gas_pressed, brake_pressed)
     if self.is_auto:
       self.auto.update(now, dt, v_ego, gas_pressed, brake_pressed, engaged, long_active, op_accel,
                        lead_closing=bool(lead_status) and lead_v_rel < LEAD_CLOSING_MS,

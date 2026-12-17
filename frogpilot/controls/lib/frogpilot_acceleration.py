@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import time
+
 import numpy as np
 
 from cereal import log
@@ -8,6 +10,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import CRUIS
 from openpilot.selfdrive.controls.lib.longitudinal_planner import ACCEL_MIN, get_coast_accel, get_max_accel
 
 from openpilot.frogpilot.common import frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
 from openpilot.frogpilot.controls.lib.equinox_pedal_level import EquinoxPedalLevel
 
 LaneChangeState = log.LaneChangeState
@@ -34,6 +37,15 @@ def get_max_accel_ramp_off(max_accel, v_cruise, v_ego):
 
 def get_max_allowed_accel(v_ego):
   return np.interp(v_ego, [0., 5., 20.], [frogpilot_variables.MAX_ACCELERATION, frogpilot_variables.MAX_ACCELERATION, frogpilot_variables.MAX_ACCELERATION / 2])
+
+def equinox_on_highway(sm):
+  """Equinox custom: TmapNDA says the car is on a motorway (fresh equinoxNavi, phone linked)."""
+  try:
+    navi = sm["equinoxNavi"]
+    return bool(navi_fresh(sm, time.monotonic()) and navi.active > 0 and navi.isHighway)
+  except Exception:
+    return False
+
 
 class FrogPilotAcceleration:
   def __init__(self, FrogPilotPlanner):
@@ -63,7 +75,8 @@ class FrogPilotAcceleration:
         DT_MDL, frogpilot_toggles.equinox_pedal_level, v_ego,
         sm["carState"].gasPressed, sm["carState"].brakePressed, sm["carControl"].enabled, sm["carControl"].longActive,
         sm["carControl"].actuators.accel, lead.status, lead.vRel, self.frogpilot_planner.lateral_acceleration,
-        sm["modelV2"].meta.laneChangeState != LaneChangeState.off)
+        sm["modelV2"].meta.laneChangeState != LaneChangeState.off,
+        highway=equinox_on_highway(sm))
     elif acceleration_profile == frogpilot_variables.ACCELERATION_PROFILES["ECO"]:
       self.max_accel = get_max_accel_eco(v_ego)
     elif acceleration_profile == frogpilot_variables.ACCELERATION_PROFILES["SPORT"]:

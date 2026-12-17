@@ -3293,8 +3293,8 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>콤마 페달 단계</translation>
     </message>
     <message>
-        <source>&lt;b&gt;How hard the comma pedal accelerates, tuned for this Equinox.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"LOW" is gentle, "MID" is the everyday setting, "HIGH" is firmer, and "AUTO" starts every drive at MID and steps up when you press the gas while openpilot accelerates, or down when you tap the brake. Replaces "Acceleration Profile" and "Human-Like Acceleration" on this car.</source>
-        <translation>&lt;b&gt;이 이퀴녹스에 맞춰 콤마 페달의 가속 세기를 정합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"낮음"(LOW)은 부드럽고, "중간"(MID)은 평소용, "높음"(HIGH)은 더 힘 있게 가속합니다. "자동"(AUTO)은 주행할 때마다 중간에서 시작해, openpilot이 가속하는 동안 가속 페달을 밟으면 한 단계 올리고 브레이크를 살짝 밟으면 내립니다. 이 차에서는 "가속 프로필"과 "사람과 유사한 가속"을 대신합니다.</translation>
+        <source>&lt;b&gt;How hard the comma pedal accelerates, tuned for this Equinox.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"LOW" is gentle, "MID" is the everyday setting, "HIGH" is firmer, and "AUTO" starts at HIGH on the motorway (TmapNDA, 60 km/h or more) and at MID on every other road, and on each it steps up when you press the gas while openpilot accelerates, or down when you tap the brake. Replaces "Acceleration Profile" and "Human-Like Acceleration" on this car.</source>
+        <translation>&lt;b&gt;이 이퀴녹스에 맞춰 콤마 페달의 가속 세기를 정합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"낮음"(LOW)은 부드럽고, "중간"(MID)은 평소용, "높음"(HIGH)은 더 힘 있게 가속합니다. "자동"(AUTO)은 고속도로(T맵 고속도로 표시, 60 km/h 이상)에서는 높음, 그 밖의 도로에서는 중간으로 시작하고, 각각 openpilot이 가속하는 동안 가속 페달을 밟으면 한 단계 올리고 브레이크를 살짝 밟으면 내립니다. 이 차에서는 "가속 프로필"과 "사람과 유사한 가속"을 대신합니다.</translation>
     </message>
     <message>
         <source>Comma Pedal Launch Assist</source>
