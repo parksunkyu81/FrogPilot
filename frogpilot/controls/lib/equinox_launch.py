@@ -550,3 +550,59 @@ class StandstillShadow:
         except Exception:
           pass
       threading.Thread(target=write, daemon=True).start()
+
+
+# ---- "앞차가 출발했습니다" (TASK-372) ----
+# Spoken once per stop when the car ahead, stopped within DEPART_NEAR_M of us, has pulled DEPART_OPEN_M away
+# at DEPART_SPEED_MS or more, and DEPART_WAIT_S later our car is still standing with no gas and no auto
+# launch GO. 12-16/17 drives (95 stops): a 1.0 m/s / 3 m rule never fired (the driver or the auto launch had
+# always gone within 2 s); this one fired 4 times in 5.6 h, all in queues where the car ahead rolled on and
+# the driver set off 5-20 s later. FrogPilot's own Lead Departing Alert chimed the moment the lead moved 1 m,
+# auto launch or not; on this car the same toggle turns this on instead.
+DEPART_NEAR_M = 15.
+DEPART_STOPPED_MS = 0.5
+DEPART_SPEED_MS = 0.5
+DEPART_OPEN_M = 2.0
+DEPART_WAIT_S = 2.0
+DEPART_MIN_PROB = 0.5
+DEPART_CAR_STOPPED_MS = 0.3
+
+
+class EquinoxLeadDepart:
+  def __init__(self):
+    self.now = 0.
+    self._reset()
+
+  def _reset(self):
+    self.armed = False
+    self.gap0 = math.inf
+    self.depart_t = None
+    self.done = False
+    self.speeds = deque(maxlen=5)
+
+  def update(self, dt, v_ego, lead_status, lead_prob, lead_d, lead_v, gas, go):
+    """True on the one frame the voice should play."""
+    self.now += dt
+    if v_ego >= DEPART_CAR_STOPPED_MS:
+      self._reset()
+      return False
+    if self.done:
+      return False
+    lead = bool(lead_status) and lead_prob >= DEPART_MIN_PROB and lead_d > 0.
+    if lead:
+      self.speeds.append(float(lead_v))
+      v_lead = float(np.median(self.speeds))
+      if lead_d <= DEPART_NEAR_M and v_lead <= DEPART_STOPPED_MS:
+        self.armed = True
+        self.gap0 = min(self.gap0, float(lead_d))
+      if self.armed and self.depart_t is None and v_lead >= DEPART_SPEED_MS and lead_d >= self.gap0 + DEPART_OPEN_M:
+        self.depart_t = self.now
+    if self.depart_t is None:
+      return False
+    if gas or go:
+      self.done = True   # the driver or the auto launch is already going
+      return False
+    if self.now - self.depart_t >= DEPART_WAIT_S:
+      self.done = True
+      return True
+    return False

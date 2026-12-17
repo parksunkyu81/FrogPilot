@@ -1392,6 +1392,15 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlert.promptRepeat, .1),
   },
 
+  # Equinox custom: the car ahead pulled away 2 s ago and we are still standing (TASK-372)
+  FrogPilotEventName.equinoxLeadDeparted: {
+    ET.PERMANENT: Alert(
+      "앞차가 출발했습니다",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, FrogPilotAudibleAlert.equinoxLeadDeparted, 2.),
+  },
+
   # Equinox custom: stands in for steerTempUnavailableSilent (same text, priority and
   # duration, warning only), speaking the 0.8.14 "핸들을 잡아주세요" voice in place of the chime
   FrogPilotEventName.equinoxSteerRequired: {

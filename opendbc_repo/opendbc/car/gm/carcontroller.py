@@ -40,11 +40,16 @@ EQUINOX_PEDAL_MIN_SPEED = 1. * CV.KPH_TO_MS
 # against a car that does not move:
 # - the pedal is the 0.8.14 launch floor (floor x 0.186) kept within 0.16-0.22. Auto Hold releases
 #   under the driver's foot at 0.10-0.21 (2026-12-15 rlogs, 14 stops), 0.8.14 launched at 0.15-0.19
-# - it rises at 0.5/s, so 0.16 is reached in about 0.3 s
+# - it rises at 0.5/s from 0.10, so 0.16 is reached in about 0.1 s
 # - not moving 1.5 s after the GO: one step to 0.24 (a slope or a slow Auto Hold release)
 # - still not moving after 3.0 s: the pedal goes to 0 and the auto launch gives up until the
 #   driver brakes or moves the car; the driver starts the car with the gas as before
 # - brake, gas, MAIN pause, disengage or the GO ending drop it at once (no ramp down)
+# - (TASK-371) the pedal starts at EQUINOX_STANDSTILL_PEDAL_START instead of 0: 12-16/17 drives, the car
+#   rolled 0.85 s (median, 41 auto launches) after the pedal passed 0.10 whatever came before, and the 0.5/s
+#   rise spent 0.2 s getting there; the driver's own launches took 0.8 s from the press. 0.10 is the lowest
+#   pedal Auto Hold was seen to release at, and it is sent only once GO is out, never before.
+EQUINOX_STANDSTILL_PEDAL_START = 0.10
 EQUINOX_STANDSTILL_PEDAL_MIN = 0.16
 EQUINOX_STANDSTILL_PEDAL_MAX = 0.22
 EQUINOX_STANDSTILL_PEDAL_STALL = 0.24
@@ -83,6 +88,17 @@ EQUINOX_PEDAL_OFFSET_V = [0.058, 0.058, 0.087, 0.156, 0.207]
 # tracking optimum at 0.41-0.42 for a car lag of 0.2-0.5 s. 0.51 -> 0.42 (-18%, owner's call past the
 # 15% step) cuts pedal direction changes ~15% and answers a 0.72 m/s^2 request with 0.71 (0.74 at 0.51).
 EQUINOX_PEDAL_GAIN = 0.42
+
+# Equinox custom: slope feedforward on the comma pedal (TASK-373). FrogPilot's LongPitch adds g * pitch to
+# the ASCM gas/brake command, which this car does not use; the pedal saw none of it, so the integrator had to
+# catch every hill (12-16/17 drives, closed-loop replay: request-vs-car error +0.125 m/s^2 on slopes under -2
+# deg, -0.058 above +2 deg). With LongPitch on, the pedal now adds EQUINOX_PITCH_FF of the grade, from a pitch
+# low-passed over EQUINOX_PITCH_TAU_S (the raw one carries body pitch and moved the pedal back and forth).
+# Replay of 341 engaged min: 0.25 / 1 s takes those to +0.073 / +0.004 and the overall error 0.1285 ->
+# 0.1271, pedal direction changes 8.36 -> 8.55 /min. More (0.5-1.0) overshoots uphill and doubles the
+# direction changes. The zero-pedal line (request under -0.5) still reads the plan's own request.
+EQUINOX_PITCH_FF = 0.25
+EQUINOX_PITCH_TAU_S = 1.0
 
 # Equinox custom: pedal rate limits from 0.8.14's CommaPedalRiseLimiter (pedal units per second).
 # card hands over the lead (gap, relative speed) and the comma-pedal level's rise scale from
@@ -195,6 +211,7 @@ class CarController(CarControllerBase):
     self.send_main_off = self.CP.carFingerprint in CAMERA_ACC_CAR
 
     self.pitch = FirstOrderFilter(0., PITCH_FILTER_TIME_CONSTANT, DT_CTRL * LONGITUDINAL_STEP)
+    self.equinox_pitch = FirstOrderFilter(0., EQUINOX_PITCH_TAU_S, DT_CTRL * LONGITUDINAL_STEP)  # see EQUINOX_PITCH_FF
 
     # Equinox custom
     self.equinox_post_brake = False
@@ -256,7 +273,7 @@ class CarController(CarControllerBase):
     target = float(np.clip(acc_mult * self.equinox_launch_floor, EQUINOX_STANDSTILL_PEDAL_MIN, EQUINOX_STANDSTILL_PEDAL_MAX))
     if self.equinox_ss_t > EQUINOX_STANDSTILL_STALL_S:
       target = EQUINOX_STANDSTILL_PEDAL_STALL
-    self.equinox_ss_pedal = min(target, self.equinox_ss_pedal + EQUINOX_STANDSTILL_RISE_PER_S * dt)
+    self.equinox_ss_pedal = min(target, max(self.equinox_ss_pedal + EQUINOX_STANDSTILL_RISE_PER_S * dt, EQUINOX_STANDSTILL_PEDAL_START))
     return self.equinox_ss_pedal
 
   def set_equinox_plan(self, rise_scale: float, lead_distance: float, lead_v_rel: float) -> None:
@@ -308,7 +325,7 @@ class CarController(CarControllerBase):
 
   # OPGM variables
   @staticmethod
-  def calc_pedal_command(accel: float, v_ego: float, equinox: bool = False) -> float:
+  def calc_pedal_command(accel: float, v_ego: float, equinox: bool = False, slope_accel: float = 0.) -> float:
     if accel < -0.5:
       pedal_gas = 0
     else:
@@ -318,7 +335,8 @@ class CarController(CarControllerBase):
       else:
         pedaloffset = np.interp(v_ego, [0., 3, 6, 30], [0.10, 0.175, 0.240, 0.240])
         pedal_gain = 0.6
-      pedal_gas = np.clip((pedaloffset + accel * pedal_gain), 0.0, 1.0)
+      # Equinox custom: slope_accel is the grade feedforward (EQUINOX_PITCH_FF), 0 elsewhere
+      pedal_gas = np.clip((pedaloffset + (accel + slope_accel) * pedal_gain), 0.0, 1.0)
 
     return pedal_gas
 
@@ -375,8 +393,12 @@ class CarController(CarControllerBase):
         # FrogPilot variables
         accel = actuators.accel
         brake_accel = actuators.accel
+        equinox_slope_accel = 0.
         if len(CC.orientationNED) == 3:
           self.pitch.update(CC.orientationNED[1])
+          self.equinox_pitch.update(CC.orientationNED[1])
+          if self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC and self.frogpilot_toggles.long_pitch:
+            equinox_slope_accel = EQUINOX_PITCH_FF * ACCELERATION_DUE_TO_GRAVITY * apply_deadzone(self.equinox_pitch.x, PITCH_DEADZONE)
           if self.frogpilot_toggles.long_pitch:
             accel_due_to_pitch = ACCELERATION_DUE_TO_GRAVITY * apply_deadzone(self.pitch.x, PITCH_DEADZONE)
             accel += accel_due_to_pitch
@@ -398,7 +420,8 @@ class CarController(CarControllerBase):
           if self.CP.carFingerprint in CC_ONLY_CAR:
             # gas interceptor only used for full long control on cars without ACC
             interceptor_gas_cmd = self.calc_pedal_command(actuators.accel, CS.out.vEgo,
-                                                          self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC)
+                                                          self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC,
+                                                          equinox_slope_accel)
 
         # FrogPilot variables
         if self.CP.enableGasInterceptorDEPRECATED and self.apply_gas > self.params.INACTIVE_REGEN and CS.out.cruiseState.standstill:

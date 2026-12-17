@@ -174,6 +174,8 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     equinoxTurningRight @45;
     # Equinox custom: the standstill auto launch gave up, the driver has to press the gas
     equinoxStandstillLaunchFailed @46;
+    # Equinox custom: the car ahead pulled away and we are still standing (equinox_launch.EquinoxLeadDepart)
+    equinoxLeadDeparted @47;
   }
 }
 
@@ -382,6 +384,7 @@ struct FrogPilotSelfdriveState @0xf416ec09499d9d19 {
     equinoxPrompt @33;  # 0.8.14 prompt chime (no longer used by the lane-move guide)
     equinoxAtcLaneLeft @34;  # 좌측 차선으로 이동 (lane-move guide, TASK-311)
     equinoxAtcLaneRight @35;  # 우측 차선으로 이동
+    equinoxLeadDeparted @36;  # 앞차가 출발했습니다 (TASK-372)
   }
 }
 

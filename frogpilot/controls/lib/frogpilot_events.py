@@ -9,6 +9,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import TurnDirection
 from openpilot.selfdrive.selfdrived.events import ET, EVENT_NAME, FROGPILOT_EVENT_NAME, AlertSize, EventName, FrogPilotEventName, Events
 
 from openpilot.frogpilot.common import frogpilot_paths, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_launch import EquinoxLeadDepart
 
 ALWAYS_ON_LATERAL_WAITING_ALERT_TIME = 10
 DEJA_VU_G_FORCE = 0.75
@@ -43,6 +44,7 @@ class FrogPilotEvents:
     self.max_acceleration = 0
     self.random_event_timer = 0
     self.tracked_lead_distance = 0
+    self.equinox_lead_depart = EquinoxLeadDepart()  # Equinox custom
 
     self.played_events = set()
 
@@ -95,7 +97,16 @@ class FrogPilotEvents:
     if "holidayActive" not in self.played_events and self.startup_seen and alerts_empty and len(self.events) == 0 and frogpilot_toggles.current_holiday_theme != "stock":
       self.events.add(FrogPilotEventName.holidayActive)
 
-    if not sm["carState"].standstill:
+    # Equinox custom: on the comma-pedal Equinox the Lead Departing Alert toggle plays "앞차가 출발했습니다"
+    # only when the car is still standing 2 s after the lead left (equinox_launch.EquinoxLeadDepart)
+    if frogpilot_toggles.equinox_pedal:
+      lead = self.frogpilot_planner.lead_one
+      launch = self.frogpilot_planner.frogpilot_following.equinox_launch
+      depart = self.equinox_lead_depart.update(DT_MDL, sm["carState"].vEgo, lead.status, lead.modelProb, lead.dRel, lead.vLead,
+                                               sm["carState"].gasPressed, launch.standstill_go or launch.shadow.would_go)
+      if depart and frogpilot_toggles.lead_departing_alert and sm["carState"].gearShifter not in frogpilot_variables.NON_DRIVING_GEARS:
+        self.events.add(FrogPilotEventName.equinoxLeadDeparted)
+    elif not sm["carState"].standstill:
       self.tracked_lead_distance = self.frogpilot_planner.lead_one.dRel if self.frogpilot_planner.lead_one.status else 0
     elif self.frogpilot_planner.lead_one.status and sm["carState"].gearShifter not in frogpilot_variables.NON_DRIVING_GEARS:
       if self.tracked_lead_distance == 0:
