@@ -26,10 +26,14 @@ class CurveSpeedController:
 
     self.target = None
 
+    self.equinox = False  # Equinox custom: right corners at what the steering can hold (equinox_corner.py)
+
     self.max_limit_learner = MaxLateralAccelerationLearner(self)
     self.profile_learner = CurveSpeedProfileLearner(self)
 
   def update_lateral_acceleration(self, frogpilot_toggles):
+    self.equinox = frogpilot_toggles.equinox_pedal
+
     if frogpilot_toggles.curve_speed_profile == frogpilot_variables.CURVE_SPEED_PROFILES["AUTO"]:
       self.lateral_acceleration = self.profile_learner.calibrated_lateral_acceleration
     elif frogpilot_toggles.curve_speed_profile == frogpilot_variables.CURVE_SPEED_PROFILES["SPORT"]:
@@ -57,7 +61,7 @@ class CurveSpeedController:
       self.target = None
       return v_cruise
 
-    csc_speed = float(frogpilot_utilities.calculate_curve_speed(self.frogpilot_planner.road_curvature, self.lateral_acceleration, self.frogpilot_planner.roll_compensation))
+    csc_speed = float(frogpilot_utilities.calculate_curve_speed(self.frogpilot_planner.road_curvature, self.lateral_acceleration, self.frogpilot_planner.roll_compensation, self.equinox))
 
     if self.target is None:
       self.target = max(v_ego, csc_speed)

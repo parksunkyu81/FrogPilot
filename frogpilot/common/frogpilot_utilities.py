@@ -32,6 +32,7 @@ from openpilot.system.version import get_build_metadata
 from panda import Panda
 
 from openpilot.frogpilot.common import frogpilot_paths, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_corner import corner_lat_accel
 
 class ThreadManager:
   def __init__(self):
@@ -188,7 +189,9 @@ def block_user():
   return get_build_metadata().channel == frogpilot_variables.PR_BRANCH and not is_FrogsGoMoo()
 
 
-def calculate_curve_speed(road_curvature, lateral_acceleration, roll_compensation):
+def calculate_curve_speed(road_curvature, lateral_acceleration, roll_compensation, equinox=False):
+  if equinox:  # Equinox custom: right corners at what the steering can hold (equinox_corner.py)
+    lateral_acceleration = corner_lat_accel(road_curvature, lateral_acceleration)
   geometric_lateral_acceleration = np.maximum(lateral_acceleration + np.sign(road_curvature) * roll_compensation, 0)
   return np.maximum(np.sqrt(geometric_lateral_acceleration / np.maximum(np.abs(road_curvature), 1e-6)), frogpilot_variables.CRUISING_SPEED)
 
@@ -219,14 +222,14 @@ def calculate_lane_widths(model_data):
   return lane_widths, road_edge_distances
 
 
-def calculate_road_curvature(model_data, v_ego, lateral_acceleration, roll_compensation):
+def calculate_road_curvature(model_data, v_ego, lateral_acceleration, roll_compensation, equinox=False):
   velocity = np.asarray(model_data.velocity.x)
   road_curvature = np.where(velocity >= frogpilot_variables.MINIMUM_PLANNED_SPEED, np.asarray(model_data.orientationRate.z) / np.maximum(velocity, 1), 0)
 
   distance_to_point = np.concatenate(([0], np.cumsum(np.hypot(np.diff(model_data.position.x), np.diff(model_data.position.y)))))
   time_to_point = distance_to_point / max(v_ego, frogpilot_variables.CRUISING_SPEED)
 
-  curve_speed = calculate_curve_speed(road_curvature, lateral_acceleration, roll_compensation)
+  curve_speed = calculate_curve_speed(road_curvature, lateral_acceleration, roll_compensation, equinox)
   required_deceleration = (v_ego - curve_speed) / np.maximum(time_to_point, 1)
   index = np.argmax(required_deceleration) if required_deceleration.max() > 0 else np.argmin(curve_speed)
 

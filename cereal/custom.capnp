@@ -176,6 +176,8 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     equinoxStandstillLaunchFailed @46;
     # Equinox custom: the car ahead pulled away and we are still standing (equinox_launch.EquinoxLeadDepart)
     equinoxLeadDeparted @47;
+    # Equinox custom: a corner the steering cannot hold is coming, or it is about to cut out at 10 km/h (equinox_corner.py)
+    equinoxHoldWheel @48;
   }
 }
 

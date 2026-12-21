@@ -9,6 +9,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import TurnDirection
 from openpilot.selfdrive.selfdrived.events import ET, EVENT_NAME, FROGPILOT_EVENT_NAME, AlertSize, EventName, FrogPilotEventName, Events
 
 from openpilot.frogpilot.common import frogpilot_paths, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_corner import EquinoxCornerWarning, plan_at_horizons
 from openpilot.frogpilot.controls.lib.equinox_launch import EquinoxLeadDepart
 
 ALWAYS_ON_LATERAL_WAITING_ALERT_TIME = 10
@@ -44,6 +45,7 @@ class FrogPilotEvents:
     self.max_acceleration = 0
     self.random_event_timer = 0
     self.tracked_lead_distance = 0
+    self.equinox_corner_warning = EquinoxCornerWarning()  # Equinox custom
     self.equinox_lead_depart = EquinoxLeadDepart()  # Equinox custom
 
     self.played_events = set()
@@ -106,6 +108,12 @@ class FrogPilotEvents:
                                                sm["carState"].gasPressed, launch.standstill_go or launch.shadow.would_go)
       if depart and frogpilot_toggles.lead_departing_alert and sm["carState"].gearShifter not in frogpilot_variables.NON_DRIVING_GEARS:
         self.events.add(FrogPilotEventName.equinoxLeadDeparted)
+
+      # Equinox custom: hands on the wheel before a corner the steering cannot hold, or before it cuts out at 10 km/h
+      curvatures, speeds = plan_at_horizons(sm["modelV2"])
+      if self.equinox_corner_warning.update(DT_MDL, sm["carControl"].latActive, sm["carState"].steeringPressed, sm["carState"].vEgo,
+                                            sm["carState"].aEgo, sm["carState"].steeringAngleDeg, curvatures, speeds):
+        self.events.add(FrogPilotEventName.equinoxHoldWheel)
     elif not sm["carState"].standstill:
       self.tracked_lead_distance = self.frogpilot_planner.lead_one.dRel if self.frogpilot_planner.lead_one.status else 0
     elif self.frogpilot_planner.lead_one.status and sm["carState"].gearShifter not in frogpilot_variables.NON_DRIVING_GEARS:

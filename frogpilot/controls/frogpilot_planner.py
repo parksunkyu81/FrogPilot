@@ -195,7 +195,8 @@ class FrogPilotPlanner:
     self.frogpilot_vcruise.csc.update_lateral_acceleration(frogpilot_toggles)
 
     self.road_curvature, self.time_to_curve, self.road_curvature_peak = frogpilot_utilities.calculate_road_curvature(
-      sm["modelV2"], v_ego, self.frogpilot_vcruise.csc.lateral_acceleration, self.roll_compensation
+      sm["modelV2"], v_ego, self.frogpilot_vcruise.csc.lateral_acceleration, self.roll_compensation,
+      frogpilot_toggles.equinox_pedal
     )
     self.peak_lateral_acceleration = v_ego**2 * self.road_curvature_peak
 

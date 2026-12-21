@@ -1406,6 +1406,16 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, FrogPilotAudibleAlert.equinoxLeadDeparted, 2.),
   },
 
+  # Equinox custom: a corner the steering cannot hold, or the 10 km/h steering cutoff, is coming
+  # (equinox_corner.py). PERMANENT: most of these corners are driven with steering only.
+  FrogPilotEventName.equinoxHoldWheel: {
+    ET.PERMANENT: Alert(
+      "핸들을 잡아주세요",
+      "",
+      AlertStatus.userPrompt, AlertSize.small,
+      Priority.LOW, VisualAlert.none, FrogPilotAudibleAlert.equinoxSteerRequired, 1.8),
+  },
+
   # Equinox custom: stands in for steerTempUnavailableSilent (same text, priority and
   # duration, warning only), speaking the 0.8.14 "핸들을 잡아주세요" voice in place of the chime
   FrogPilotEventName.equinoxSteerRequired: {
