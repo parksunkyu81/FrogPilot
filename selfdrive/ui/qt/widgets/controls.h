@@ -249,13 +249,6 @@ public:
     button_group->button(id)->setChecked(true);
   }
 
-  // FrogPilot variables (Equinox custom): hide one choice but keep every button's id = param value
-  void setButtonVisible(int id, bool visible) {
-    if (QAbstractButton *button = button_group->button(id)) {
-      button->setVisible(visible);
-    }
-  }
-
 signals:
   void buttonClicked(int id);
 

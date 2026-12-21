@@ -19,8 +19,6 @@ from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.conditional_experimental_mode import ConditionalExperimentalMode
 from openpilot.frogpilot.controls.lib.equinox_coast_learner import PARAM_KEY as EQUINOX_COAST_PARAM, EquinoxCoastLearner
 from openpilot.frogpilot.controls.lib.equinox_pedal_level import LEVEL_IDS
-from openpilot.frogpilot.controls.lib.equinox_engine_brake import EquinoxEngineBrake, plan_accel_ahead, BRAKE_PROB_IDX
-from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.frogpilot.controls.lib.equinox_stop_coast import EquinoxStopCoastShadow
 from openpilot.frogpilot.controls.lib.frogpilot_acceleration import FrogPilotAcceleration
 from openpilot.frogpilot.controls.lib.frogpilot_events import FrogPilotEvents
@@ -86,8 +84,6 @@ class FrogPilotPlanner:
                                              None if equinox_bench else self.params.put_nonblocking, log=not equinox_bench)
     # Equinox custom: stop coasting, log only (docs/equinox/stop_coast_design.md). Never reaches the plan or the pedal
     self.equinox_stop_coast = EquinoxStopCoastShadow(log=not equinox_bench)
-    # Equinox custom: engine braking on the closing cue (docs/equinox/engine_brake_v2_design.md)
-    self.equinox_engine_brake = EquinoxEngineBrake(log=not equinox_bench)
 
   def update(self, now, time_validated, sm, frogpilot_toggles):
     self.accel_pressed = sm["frogpilotCarState"].accelPressCount > self.accel_press_count
@@ -153,22 +149,6 @@ class FrogPilotPlanner:
       except Exception:
         cloudlog.exception("equinox_stop_coast: shadow disabled")
         self.equinox_stop_coast = None
-
-    # Equinox custom: engine braking on the closing cue. A failure turns it off for the drive (no lift).
-    if frogpilot_toggles.equinox_pedal and self.equinox_engine_brake is not None:
-      try:
-        lead, model, long_plan = sm["radarState"].leadOne, sm["modelV2"], sm["longitudinalPlan"]
-        probs = model.meta.disengagePredictions.brakePressProbs
-        accels = list(long_plan.accels)
-        stop_lift = self.equinox_stop_coast is not None and self.equinox_stop_coast.phase == "lift"
-        self.equinox_engine_brake.update(time.monotonic(), DT_MDL, frogpilot_toggles.equinox_engine_brake, v_ego,
-                                         long_control_active, sm["carState"].gasPressed, sm["carState"].brakePressed,
-                                         lead.status, lead.modelProb, lead.dRel, lead.vLead, lead.aLeadK,
-                                         probs[BRAKE_PROB_IDX] if len(probs) > BRAKE_PROB_IDX else None,
-                                         plan_accel_ahead(ModelConstants.T_IDXS[:len(accels)], accels), stop_lift)
-      except Exception:
-        cloudlog.exception("equinox_engine_brake: disabled")
-        self.equinox_engine_brake = None
 
     gps_location = sm[self.gps_location_service]
     self.gps_valid = frogpilot_utilities.is_gps_location_valid(self.gps_location_service, sm)
@@ -297,9 +277,6 @@ class FrogPilotPlanner:
       frogpilotPlan.equinoxPedalLevel = LEVEL_IDS[equinox_pedal.level]
       frogpilotPlan.equinoxPedalAuto = equinox_pedal.is_auto
       frogpilotPlan.equinoxPedalRiseScale = float(equinox_pedal.rise_scale)
-      if self.equinox_engine_brake is not None:
-        frogpilotPlan.equinoxEngineBrakeLift = self.equinox_engine_brake.lift
-        frogpilotPlan.equinoxEngineBrakeCue = self.equinox_engine_brake.cue
       if self.lead_one.status:
         frogpilotPlan.equinoxLeadDistance = float(self.lead_one.dRel)
         frogpilotPlan.equinoxLeadVRel = float(self.lead_one.vRel)

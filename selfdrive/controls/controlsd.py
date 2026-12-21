@@ -18,7 +18,6 @@ from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.frogpilot.controls.lib.equinox_engine_brake import LIFT_ACCEL as EQUINOX_ENGINE_BRAKE_ACCEL
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
@@ -173,12 +172,6 @@ class Controls:
 
     # FrogPilot variables
     pid_accel_limits = (pid_accel_limits[0], min(pid_accel_limits[1], self.frogpilot_toggles.max_desired_acceleration))
-
-    # Equinox custom: engine braking on the closing cue (equinox_engine_brake.py). Capping the PID output under
-    # calc_pedal_command's zero-pedal line takes the comma pedal to zero at once, skips its soft fall, and keeps
-    # the integrator from winding up while the car coasts. A stale plan never keeps the pedal off.
-    if self.sm['frogpilotPlan'].equinoxEngineBrakeLift and self.sm.alive['frogpilotPlan'] and CC.longActive:
-      pid_accel_limits = (pid_accel_limits[0], min(pid_accel_limits[1], EQUINOX_ENGINE_BRAKE_ACCEL))
 
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits, self.frogpilot_toggles))
 
