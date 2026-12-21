@@ -404,6 +404,7 @@ struct FrogPilotUIEvent @0xc2243c65e0340384 {
     experimentalModePressed @1 :Void;
     screenRecorderEvent @2 :FrogPilotOnroadEvent.EventName;
     speedLimitAccepted @3 :Void;
+    equinoxTrafficMode @4 :Bool;  # Equinox custom: the HUD's TR tile turns Traffic on / off
   }
 }
 

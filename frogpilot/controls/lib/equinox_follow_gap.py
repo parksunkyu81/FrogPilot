@@ -6,18 +6,26 @@ and the gap_scale half of follow_learner.py). On this car openpilot drives the c
 only, so every deceleration beyond coasting is the driver's brake. The gap is not one fixed
 time per personality but an elastic band per speed:
 
-* floor_tr(v): the closest the car may run. Below 20 km/h it is the gap level
-  (SHT 0.8 / MID 0.9 / LONG 1.0 s); 30-70 km/h 1.0 s, rising to 1.3 s at 140 km/h.
-  The gap level comes from the driving personality: aggressive = SHT, standard = MID,
-  relaxed = LONG, so the onroad personality button picks it.
+* Each driving profile has its own band (PROFILES), picked with the onroad TR tile: Traffic,
+  Aggressive, Standard or Relaxed. Standard is the 0.8.14 MID level unchanged. Its middle
+  (the gap the car settles toward, at gap_scale 1.0), in seconds:
+      km/h          20    40    60    80    100   120
+      Traffic      1.00  1.15  1.25  1.28  1.30  1.38   close at low speed, Standard from 60 km/h
+      Aggressive   1.00  1.10  1.10  1.15  1.20  1.30   Standard's floor, a narrow band above it
+      Standard     1.13  1.25  1.25  1.28  1.30  1.38
+      Relaxed      1.35  1.55  1.60  1.68  1.70  1.75   room to coast (~0.35 m/s^2) instead of braking
+* floor_tr(v): the closest the car may run. No profile goes under Standard's floor (0.9 s up to
+  20 km/h, 1.0 s from 30 km/h, 1.3 s at 140 km/h): this car cannot brake under openpilot.
 * The band runs from the floor to floor + width * gap_scale. A lead pulling away makes
   the target lean to the middle of the band (never wider), so the car follows it; a lead
   closing or slowing holds or raises the target, never lowers it. The TR moves at most
-  +0.30 / -0.25 s per second.
+  +0.30 / -0.25 s per second, also when the profile changes.
 * gap_scale (0.6-1.3) is learned: a gas press while following a lead that is not closing,
   with the gap already past the floor, shrinks it; a brake press while really running close
   to a moving lead widens it. Not learned in a jam, in corners or lane changes, within 2 s of
   a new lead, or within 10 s of the last correction. Saved to the EquinoxFollowLearn param.
+  It is learned in Standard only and used by every profile: a gas press because Relaxed feels
+  slow must not shrink the Standard gap.
 
 Not ported: the 0.8.14 lead-launch TR blend (stop-and-go boost) and the lift-margin /
 coast-deceleration half of the learner (that belongs to predictive coasting, TASK-009).
@@ -40,18 +48,26 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import COMFO
 
 # ---- band (follow_gap.py) ----
 FLOOR_BP_KPH = (0.0, 20.0, 30.0, 60.0, 70.0, 80.0, 100.0, 120.0, 140.0)
-FLOOR_TR_S = (0.9, 0.9, 1.0, 1.0, 1.0, 1.05, 1.1, 1.2, 1.3)   # MID
+FLOOR_TR_S = (0.9, 0.9, 1.0, 1.0, 1.0, 1.05, 1.1, 1.2, 1.3)   # 0.8.14 MID
+RELAXED_FLOOR_TR_S = (1.10, 1.12, 1.275, 1.35, 1.39, 1.45, 1.50, 1.575, 1.65)
 
-GAP_LEVELS = ("sht", "mid", "long")
-LOW_SPEED_FLOOR_S = {"sht": 0.8, "mid": 0.9, "long": 1.0}
-PERSONALITY_TO_LEVEL = {
-  log.LongitudinalPersonality.aggressive: "sht",
-  log.LongitudinalPersonality.standard: "mid",
-  log.LongitudinalPersonality.relaxed: "long",
+BAND_BP_KPH = (0.0, 20.0, 30.0, 40.0, 60.0, 100.0, 140.0)
+BAND_WIDTH_S = (0.4, 0.4 + 0.1 * 20.0 / 30.0, 0.5, 0.5, 0.5, 0.4, 0.3)   # 0.8.14: 0.4 at 0, 0.5 at 30-60 km/h
+
+STANDARD = "standard"
+TRAFFIC = "traffic"
+# profile: (floor per FLOOR_BP_KPH, band width per BAND_BP_KPH)
+PROFILES = {
+  TRAFFIC: (FLOOR_TR_S, (0.2, 0.2, 0.25, 0.3, 0.5, 0.4, 0.3)),
+  "aggressive": (FLOOR_TR_S, (0.2,) * len(BAND_BP_KPH)),
+  STANDARD: (FLOOR_TR_S, BAND_WIDTH_S),
+  "relaxed": (RELAXED_FLOOR_TR_S, BAND_WIDTH_S),
 }
-
-BAND_BP_KPH = (0.0, 30.0, 60.0, 100.0, 140.0)
-BAND_WIDTH_S = (0.4, 0.5, 0.5, 0.4, 0.3)
+PERSONALITY_TO_PROFILE = {
+  log.LongitudinalPersonality.aggressive: "aggressive",
+  log.LongitudinalPersonality.standard: STANDARD,
+  log.LongitudinalPersonality.relaxed: "relaxed",
+}
 
 SCALE_MIN = 0.6
 SCALE_MAX = 1.3
@@ -89,24 +105,24 @@ LOG_PATH = os.getenv("EQUINOX_FOLLOW_LOG_PATH", "/data/log/equinox_follow_learn.
 LOG_MAX_BYTES = 2 * 1024 * 1024
 
 
-def gap_level(personality):
+def gap_profile(personality, traffic_mode=False):
+  if traffic_mode:
+    return TRAFFIC
   # selfdriveState.personality is a capnp enum, not an int: use its raw value
   try:
-    return PERSONALITY_TO_LEVEL.get(int(getattr(personality, "raw", personality)), "mid")
+    return PERSONALITY_TO_PROFILE.get(int(getattr(personality, "raw", personality)), STANDARD)
   except (TypeError, ValueError):
-    return "mid"
+    return STANDARD
 
 
-def floor_tr(v_ego, level="mid"):
-  low = LOW_SPEED_FLOOR_S.get(level, LOW_SPEED_FLOOR_S["mid"])
-  table = (low, low) + FLOOR_TR_S[2:]
-  return float(np.interp(max(0.0, float(v_ego)) * 3.6, FLOOR_BP_KPH, table))
+def floor_tr(v_ego, profile=STANDARD):
+  return float(np.interp(max(0.0, float(v_ego)) * 3.6, FLOOR_BP_KPH, PROFILES[profile][0]))
 
 
-def band(v_ego, scale=1.0, level="mid"):
+def band(v_ego, scale=1.0, profile=STANDARD):
   """(low, mid, high) time gaps for this speed."""
-  low = floor_tr(v_ego, level)
-  width = float(np.interp(max(0.0, float(v_ego)) * 3.6, BAND_BP_KPH, BAND_WIDTH_S))
+  low = floor_tr(v_ego, profile)
+  width = float(np.interp(max(0.0, float(v_ego)) * 3.6, BAND_BP_KPH, PROFILES[profile][1]))
   width *= float(np.clip(scale, SCALE_MIN, SCALE_MAX))
   return low, low + 0.5 * width, low + width
 
@@ -133,12 +149,17 @@ class FollowGap:
     self._prev_x = None
     self.phase = "no_lead"
     self.eq_tr = 0.0
+    self.profile = None
+    self.easing = False   # the profile changed and tr is still on its way into the new band
 
-  def update(self, v_ego, lead_status, x_lead, v_lead, a_lead, scale, dt, level="mid"):
+  def update(self, v_ego, lead_status, x_lead, v_lead, a_lead, scale, dt, profile=STANDARD):
     v_ego = max(0.0, float(v_ego))
-    low, mid, high = band(v_ego, scale, level)
+    low, mid, high = band(v_ego, scale, profile)
     if self.tr is None:
       self.tr = mid
+    elif profile != self.profile:
+      self.easing = True
+    self.profile = profile
 
     if not lead_status:
       self._prev_x = None
@@ -167,8 +188,14 @@ class FollowGap:
         self.phase = "stable"
         target = float(np.clip(eq + np.clip(mid - eq, -STABLE_DRIFT_S, STABLE_DRIFT_S), low, high))
 
+    if self.easing:
+      self.easing = not low <= self.tr <= high
+    if self.easing:
+      target = float(np.clip(target, low, high))
     step = float(np.clip(target - self.tr, -TR_FALL_PER_S * dt, TR_RISE_PER_S * dt))
-    self.tr = float(np.clip(self.tr + step, low, high))
+    self.tr += step
+    if not self.easing:
+      self.tr = float(np.clip(self.tr, low, high))
     return self.tr
 
 
@@ -192,6 +219,8 @@ class GapScaleLearner:
     self.brakes_counted = 0
     self.gas_counted = 0
     self.jam_skipped = 0
+    # per profile, every following km / brake press / gas press (jams included), to compare the profiles
+    self.by_profile = {name: [0.0, 0, 0] for name in PROFILES}
     self._dirty = False
     self._last_save_t = None
     self._last_log_t = None
@@ -200,7 +229,7 @@ class GapScaleLearner:
     return json.dumps({"v": 1, "s": round(self.gap_scale, 3)}, separators=(",", ":"))
 
   def update(self, now, dt, v_ego, gas_pressed, brake_pressed, long_active, op_accel, lat_accel, lane_change,
-             lead_status, lead_dist, lead_vrel, level="mid"):
+             lead_status, lead_dist, lead_vrel, profile=STANDARD):
     v_ego = max(0.0, float(v_ego))
     gas = bool(gas_pressed)
     brake = bool(brake_pressed)
@@ -208,13 +237,18 @@ class GapScaleLearner:
 
     following = bool(long_active and lead_status and 0.0 < lead_dist < FOLLOW_MAX_DIST_M)
     self._lead_age = self._lead_age + dt if (lead_status and lead_dist > 0.0) else 0.0
+    learn = profile == STANDARD
+    totals = self.by_profile[profile]
     if following:
       self.follow_m += v_ego * dt
+      totals[0] += v_ego * dt / 1000.0
+      totals[1] += int(brake and not self._prev_brake)
+      totals[2] += int(gas and not self._prev_gas)
     if following and lead_vrel < CLOSING_VREL_MS:
       self._last_closing_t = now
     calm = abs(lat_accel) < LAT_MAX and not lane_change
     seasoned = self._lead_age >= LEAD_MIN_AGE_S
-    floor_gap = STOP_DISTANCE + v_ego * floor_tr(v_ego, level)
+    floor_gap = STOP_DISTANCE + v_ego * floor_tr(v_ego, profile)
 
     if jam and following and ((brake and not self._prev_brake) or (gas and not self._prev_gas)):
       self.jam_skipped += 1
@@ -222,7 +256,7 @@ class GapScaleLearner:
     if brake and not self._prev_brake and following:
       self.follow_brakes += 1
       lead_speed_kph = (v_ego + lead_vrel) * 3.6
-      if (not jam and seasoned and calm and v_ego * 3.6 >= BRAKE_MIN_KPH and
+      if (learn and not jam and seasoned and calm and v_ego * 3.6 >= BRAKE_MIN_KPH and
           lead_speed_kph >= BRAKE_LEAD_MIN_KPH and
           now - self._last_closing_t <= CLOSING_MEMORY_S and
           now - self._last_feedback_t >= FEEDBACK_COOLDOWN_S):
@@ -235,7 +269,7 @@ class GapScaleLearner:
         self.brakes_counted += 1
 
     if gas and not self._prev_gas and following:
-      if (not jam and seasoned and calm and v_ego * 3.6 >= GAS_MIN_KPH and lead_vrel > CLOSING_VREL_MS and
+      if (learn and not jam and seasoned and calm and v_ego * 3.6 >= GAS_MIN_KPH and lead_vrel > CLOSING_VREL_MS and
           lead_dist > floor_gap * 1.1 and op_accel < GAS_OP_ACCEL_MAX and
           now - self._last_brake_t > GAS_AFTER_BRAKE_S and
           now - self._last_feedback_t >= FEEDBACK_COOLDOWN_S):
@@ -272,6 +306,7 @@ class GapScaleLearner:
       "t": round(now, 1), "reason": reason, "gap_scale": round(self.gap_scale, 3),
       "follow_km": round(self.follow_m / 1000.0, 2), "follow_brakes": self.follow_brakes,
       "brakes_counted": self.brakes_counted, "gas_counted": self.gas_counted, "jam_skipped": self.jam_skipped,
+      "by_profile": {name: [round(km, 2), brakes, gas] for name, (km, brakes, gas) in self.by_profile.items() if km > 0.0},
     }
     entry.update(extra)
     line = json.dumps(entry, separators=(",", ":"))
@@ -294,7 +329,7 @@ class EquinoxFollowGap:
     self.t = 0.0
     self.gap = FollowGap()
     self.learner = GapScaleLearner(stats, put_fn, log)
-    self.level = "mid"
+    self.profile = STANDARD
     self.tr = None
 
   @property
@@ -306,15 +341,16 @@ class EquinoxFollowGap:
     return self.learner.gap_scale
 
   def update(self, dt, v_ego, personality, lead_status, lead_dist, lead_v_lead, lead_a_lead,
-             long_active, gas_pressed, brake_pressed, op_accel, lat_accel, lane_change):
+             long_active, gas_pressed, brake_pressed, op_accel, lat_accel, lane_change, traffic_mode=False):
     self.t += dt
-    self.level = gap_level(personality)
+    self.profile = gap_profile(personality, traffic_mode)
     lead_status = bool(lead_status) and math.isfinite(float(lead_dist)) and math.isfinite(float(lead_v_lead))
     lead_vrel = float(lead_v_lead) - float(v_ego) if lead_status else 0.0
 
     self.learner.update(self.t, dt, v_ego, gas_pressed, brake_pressed, long_active, op_accel, lat_accel, lane_change,
-                        lead_status, float(lead_dist) if lead_status else 0.0, lead_vrel, self.level)
+                        lead_status, float(lead_dist) if lead_status else 0.0, lead_vrel, self.profile)
 
-    raw = self.gap.update(v_ego, lead_status, lead_dist, lead_v_lead, lead_a_lead, self.learner.gap_scale, dt, self.level)
-    self.tr = max(floor_tr(v_ego, self.level), min(TR_MAX, raw))
+    raw = self.gap.update(v_ego, lead_status, lead_dist, lead_v_lead, lead_a_lead, self.learner.gap_scale, dt, self.profile)
+    # Standard's floor is the hard one; a profile's own higher floor is kept by its band
+    self.tr = max(floor_tr(v_ego), min(TR_MAX, raw))
     return self.tr

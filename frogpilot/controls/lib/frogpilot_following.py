@@ -46,15 +46,15 @@ class FrogPilotFollowing:
   def update(self, long_control_active, v_ego, sm, frogpilot_toggles):
     self.equinox_follow_active = False
     self.equinox_launch_active = False
-    if sm["frogpilotCarState"].trafficModeEnabled:
+    personality = sm["selfdriveState"].personality
+    traffic_mode = sm["frogpilotCarState"].trafficModeEnabled
+    if traffic_mode:
       self.acceleration_jerk = TRAFFIC_ACCELERATION_JERK
       self.danger_jerk = TRAFFIC_DANGER_JERK
       self.speed_jerk = TRAFFIC_SPEED_JERK
 
       self.t_follow = TRAFFIC_FOLLOW
     else:
-      personality = sm["selfdriveState"].personality
-
       if personality == log.LongitudinalPersonality.aggressive:
         if sm["carState"].aEgo >= 0:
           self.acceleration_jerk = frogpilot_toggles.aggressive_jerk_acceleration
@@ -86,15 +86,16 @@ class FrogPilotFollowing:
         self.danger_jerk = frogpilot_toggles.relaxed_jerk_danger
         self.t_follow = frogpilot_toggles.relaxed_follow
 
-      self.equinox_follow_active = frogpilot_toggles.equinox_pedal
-      if self.equinox_follow_active:
-        lead = self.frogpilot_planner.lead_one
-        self.t_follow = self.equinox_follow.update(
-          DT_MDL, v_ego, personality, lead.status, lead.dRel, lead.vLead, lead.aLeadK,
-          sm["carControl"].longActive, sm["carState"].gasPressed, sm["carState"].brakePressed,
-          sm["carControl"].actuators.accel, self.frogpilot_planner.lateral_acceleration,
-          sm["modelV2"].meta.laneChangeState != log.LaneChangeState.off)
-        self.t_follow = launch_tr(self.t_follow, self.update_equinox_launch(v_ego, sm, frogpilot_toggles))
+    # Equinox custom: every profile, Traffic included, has its own band and keeps the launch assist
+    self.equinox_follow_active = frogpilot_toggles.equinox_pedal
+    if self.equinox_follow_active:
+      lead = self.frogpilot_planner.lead_one
+      self.t_follow = self.equinox_follow.update(
+        DT_MDL, v_ego, personality, lead.status, lead.dRel, lead.vLead, lead.aLeadK,
+        sm["carControl"].longActive, sm["carState"].gasPressed, sm["carState"].brakePressed,
+        sm["carControl"].actuators.accel, self.frogpilot_planner.lateral_acceleration,
+        sm["modelV2"].meta.laneChangeState != log.LaneChangeState.off, traffic_mode)
+      self.t_follow = launch_tr(self.t_follow, self.update_equinox_launch(v_ego, sm, frogpilot_toggles))
 
     self.following_lead = self.frogpilot_planner.lead_one.status
     self.following_lead &= self.frogpilot_planner.lead_one.dRel < (self.t_follow * 2) * v_ego
@@ -144,9 +145,12 @@ class FrogPilotFollowing:
     car_state = sm["carState"]
     model_valid = sm.valid["modelV2"]
     # radard already took IncreasedStoppedDistance off dRel; the 0.8.14 launch rules want the real gap
-    increased_stop = frogpilot_toggles.increase_stopped_distance
-    if planner.frogpilot_weather.weather_id != 0:
-      increased_stop += planner.frogpilot_weather.increase_stopped_distance
+    # (the planner publishes 0 for it in Traffic)
+    increased_stop = 0
+    if not sm["frogpilotCarState"].trafficModeEnabled:
+      increased_stop = frogpilot_toggles.increase_stopped_distance
+      if planner.frogpilot_weather.weather_id != 0:
+        increased_stop += planner.frogpilot_weather.increase_stopped_distance
     blend = self.equinox_launch.update(
       DT_MDL, frogpilot_toggles.equinox_launch_boost,
       cruise_enabled=sm["carControl"].enabled,

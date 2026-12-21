@@ -225,6 +225,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EngageVolume", {PERSISTENT, INT, "101", "101", 2}},
     {"EquinoxNda", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: TmapNDA receiver (equinox_nda)
     {"EquinoxPedalLevel", {PERSISTENT, INT, "1", "1", 0}},  // Equinox custom: 0 LOW, 1 MID, 2 HIGH, 3 AUTO
+    {"EquinoxTrafficMode", {PERSISTENT, BOOL, "0", "0", 0}},  // Equinox custom: the TR tile is on Traffic (else LongitudinalPersonality)
     {"EquinoxFollowLearn", {PERSISTENT, STRING}},  // Equinox custom: learned following-gap scale (JSON)
     {"EquinoxHud", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 onroad HUD in place of the stock / FrogPilot one
     {"EquinoxLaneChange", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 lane change / turn desire (equinox_desire.py)

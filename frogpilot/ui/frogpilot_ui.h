@@ -37,6 +37,7 @@ public:
   void downloadMaps();
   void downloadModels(const QStringList &models);
   void downloadTheme(const QString &component, const QStringList &themes);
+  void equinoxTrafficMode(bool enabled);
   void experimentalModePressed();
   void flashPanda();
   void reportIssue(const QString &report);
