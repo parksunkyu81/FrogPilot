@@ -11,9 +11,9 @@ description: On-demand drive-log analysis and tuning for the user's comma-pedal 
 - `requirements.md`와 `tuning-log.md`를 읽는다. 마지막으로 분석한 세그먼트와 지금 코드 값을 확인한다.
 - **작업 현황 페이지의 남은 TASK(상태가 대기, 진행, 보류)를 `db_list`로 읽는다. 이번 분석의 기준이 된다.**
   - TASK마다 주행 로그로 진행할 수 있는지 판단한다. 예: 페달 보정은 로그로 진행할 수 있다. 주행 검증 대기 항목은 로그로 확인한다. 차량 CAN 점검은 로그에 CAN이 있으면 진행할 수 있다.
-  - 로그로 진행할 수 있는 TASK는 이번 분석에서 다루고, 진행률과 결과를 갱신한다.
+  - 로그로 진행할 수 있는 TASK는 이번 분석에서 다루고, 결과는 보고서에 적는다(페이지는 고치지 않는다).
   - 로그와 상관없는 TASK나 사용자 승인이 필요한 TASK(예: 새 기능 구현)는 건드리지 않는다. 보고서에 "승인 필요" 또는 "로그와 무관"으로 남겨 둔다.
-  - 완료된 TASK라도 `next`에 주행 검증이 적혀 있으면(예: 페달 기본값 변경 후 가속 느낌 확인) 로그로 검증하고 결과를 `notes`에 추가한다.
+  - 완료된 TASK라도 `next`에 주행 검증이 적혀 있으면(예: 페달 기본값 변경 후 가속 느낌 확인) 로그로 검증하고 결과를 보고서에 적는다.
 - 기기에 접속한다: `ssh -i "D:/OPENPILOT/.ssh/id_rsa" -o BatchMode=yes comma@172.30.1.5`.
   - 접속이 안 되면 이유(전원, 네트워크)를 알리고 멈춘다.
 - **기기가 주행 중이면 멈춘다.** `pandaStates`의 ignitionLine이나 ignitionCan이 켜져 있고 속도가 0보다 크면 분석하지 않는다.
@@ -50,7 +50,7 @@ description: On-demand drive-log analysis and tuning for the user's comma-pedal 
   - `equinox-custom`에는 푸시하지 않는다. 기기와 FrogPilot 자동 업데이트가 이 브랜치를 받아 가기 때문이다.
 
 ## 5. 보고 (한국어, 쉽고 간결하게)
-- 남은 TASK별 결과: 이번에 진행한 것, 진행률 변화, 남은 것(승인 필요 / 로그 부족 / 로그와 무관)
+- 남은 TASK별 결과: 이번에 진행한 것, 남은 것(승인 필요 / 로그 부족 / 로그와 무관)
 - 분석한 주행: 세그먼트 수, 주행 시간, 페달을 쓴 시간
 - 발견: 구간별 정속 페달과 게인, 탄력 감속, 지금 코드 값과의 차이
 - 제안: 무엇을 얼마나 바꾸는지, 왜 바꾸는지, 예상 효과
@@ -62,13 +62,9 @@ description: On-demand drive-log analysis and tuning for the user's comma-pedal 
 - 기기에서 `git pull`을 한다. 기기가 정차 상태일 때만 한다. C++이나 capnp가 바뀌었으면 빌드 규칙(스왑, -j1~2)을 따른다.
 - `tuning-log.md`에 날짜, 분석한 세그먼트, 바꾼 값, 근거, 결과(반영 또는 보류)를 추가한다.
 
-## 작업 현황 페이지 (모든 요청에 적용)
-사용자가 확인하는 웹페이지: https://claude.ai/artifact/1RksRRn2RXivNUob9YQcaw (artifact slug `0374e2cb-59d5-458e-8ab6-b72481a19fa4`, 원본 HTML은 이 폴더의 `task-board.html`).
-- 자동 분석뿐 아니라 **사용자가 요청하는 모든 작업**을 TASK로 기록한다. `db_write`로 `tasks/TASK-NNN` 문서를 만들거나 고친다. 번호는 기존 최댓값 + 1이다(`db_list`로 확인).
-- 필드: `requested`(요청일 YYYY-MM-DD), `category`, `title`, `status`(대기 / 진행 / 완료 / 보류), `progress`(0~100), `result`, `ref`(커밋, 파일), `next`(다음 할 일, 사용자 몫이면 "사용자:"로 시작), `notes`, `updated`(갱신일), `checked`(사용자가 페이지에서 체크함. 덮어쓰지 않는다).
-- 작업을 시작하면 진행으로 바꾸고, 단계가 끝날 때마다 progress를 올리고, 끝나면 결과와 커밋을 적는다.
-- 기존 문서를 고칠 때는 `db_get`으로 version을 읽고 `update`에 ifVersion을 넣는다. `checked`는 건드리지 않는다.
-- 자동 분석을 한 번 할 때마다 TASK를 하나 만든다. 예: "자동 분석 2026-12-10".
+## 작업 현황 페이지 (읽기 전용)
+사용자가 2026-12-22에 작업 현황 기록을 중단하라고 했다. 자동 분석을 포함해 어떤 요청도 TASK로 만들거나 고치지 않는다. 사용자가 다시 요청할 때만 기록한다.
+- 0단계에서 남은 TASK를 읽는 것만 한다(`db_list`, artifact slug `0374e2cb-59d5-458e-8ab6-b72481a19fa4`, 컬렉션 `tasks`). 기존 기록은 그대로 둔다.
 
 ## 기록
 분석할 때마다 결과가 "변경 없음"이어도 `tuning-log.md`에 한 줄은 남긴다. 다음 분석에서 같은 세그먼트를 다시 새 주행으로 세지 않게 하기 위해서다.
