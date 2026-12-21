@@ -22,6 +22,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxPedalResume
 from openpilot.frogpilot.controls.lib.equinox_turn_help import EquinoxTurnHelp, limit_turn_opposite, plan_floor, turn_dir_from_desire
 from openpilot.frogpilot.controls.lib.neural_network_feedforward import LatControlNNFF
 
@@ -58,6 +59,10 @@ class Controls:
     self.calibrated_pose: Pose | None = None
 
     self.LoC = LongControl(self.CP)
+    # Equinox custom: no integrator windup while the comma pedal comes back after a driver press
+    self.equinox_pedal_resume = None
+    if self.CP.carFingerprint == "CHEVROLET_EQUINOX_CC" and self.CP.enableGasInterceptorDEPRECATED:
+      self.equinox_pedal_resume = EquinoxPedalResume()
     self.VM = VehicleModel(self.CP)
     self.LaC: LatControl
     if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
@@ -173,7 +178,14 @@ class Controls:
     # FrogPilot variables
     pid_accel_limits = (pid_accel_limits[0], min(pid_accel_limits[1], self.frogpilot_toggles.max_desired_acceleration))
 
-    actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits, self.frogpilot_toggles))
+    # Equinox custom
+    equinox_no_windup = False
+    if self.equinox_pedal_resume is not None:
+      pedal_request = float(self.CI.CC.calc_pedal_command(self.LoC.last_output_accel, CS.vEgo, True))
+      equinox_no_windup = self.equinox_pedal_resume.update(CC.longActive, CS.vEgo, self.sm['carOutput'].actuatorsOutput.gas, pedal_request, DT_CTRL)
+
+    actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits, self.frogpilot_toggles,
+                                            equinox_no_windup))
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage

@@ -1,0 +1,52 @@
+"""Equinox custom: no integrator windup while the comma pedal comes back after a driver press.
+
+After a brake or gas press the pedal starts again from zero: it is held for 0.2-0.3 s and then rises at a
+limited rate (carcontroller equinox_pedal_limit). The accel PID does not see that limit, so it kept adding
+up the missing acceleration, and the pedal then went past what the plan asked for. 2026-12-17 and 12-21
+drives, presses released at 10-40 km/h with a target over 0.4 m/s^2: the car peaked more than 0.5 m/s^2
+over the target in 32% of them (44 cases).
+
+While the pedal is still coming back, the integrator may go down but not up. The window ends as soon as the
+pedal has caught up with the request, when the request leaves it at zero, or after MAX_S. The request handed in
+leaves out the slope feedforward: downhill the pedal can settle under it, so a pedal that stopped rising counts
+as caught up too.
+Everything after that, and every start under MIN_SPEED_MS (launches), is unchanged.
+"""
+MIN_SPEED_MS = 10. / 3.6
+PEDAL_ON = 0.001      # pedal units
+CAUGHT_UP = 0.01      # pedal units under the request
+RISE_EPS = 1e-4       # pedal units; the slowest limited rise is about 0.002 per 25 Hz step
+SETTLED_S = 0.12      # no rise for three 25 Hz steps: caught up
+ZERO_S = 0.6          # past the 0.3 s hold and still no pedal: none is being asked for
+MAX_S = 3.0
+
+
+class EquinoxPedalResume:
+  def __init__(self):
+    self.active = False
+    self.long_active_last = False
+    self.t = 0.
+    self.flat_t = 0.
+    self.pedal_last = 0.
+
+  def update(self, long_active: bool, v_ego: float, pedal_sent: float, pedal_request: float, dt: float) -> bool:
+    """True while the integrator must not wind up. pedal_sent is carOutput.actuatorsOutput.gas, pedal_request
+    the pedal the last accel command asks for before the rate limits."""
+    if long_active and not self.long_active_last:
+      self.active = v_ego >= MIN_SPEED_MS
+      self.t = 0.
+      self.flat_t = 0.
+      self.pedal_last = pedal_sent
+    self.long_active_last = long_active
+
+    if not long_active:
+      self.active = False
+    elif self.active:
+      self.t += dt
+      self.flat_t = 0. if pedal_sent > self.pedal_last + RISE_EPS else self.flat_t + dt
+      self.pedal_last = pedal_sent
+      caught_up = pedal_sent > PEDAL_ON and (pedal_sent >= pedal_request - CAUGHT_UP or self.flat_t >= SETTLED_S)
+      not_asked = pedal_sent <= PEDAL_ON and self.t >= ZERO_S
+      if caught_up or not_asked or self.t >= MAX_S:
+        self.active = False
+    return self.active

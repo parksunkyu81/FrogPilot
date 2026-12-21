@@ -59,7 +59,7 @@ class LongControl:
   def reset(self):
     self.pid.reset()
 
-  def update(self, active, CS, a_target, should_stop, accel_limits, frogpilot_toggles):
+  def update(self, active, CS, a_target, should_stop, accel_limits, frogpilot_toggles, equinox_no_windup=False):
     """Update longitudinal control. This updates the state machine and runs a PID loop"""
     self.pid.neg_limit = accel_limits[0]
     self.pid.pos_limit = accel_limits[1]
@@ -85,7 +85,9 @@ class LongControl:
     else:  # LongCtrlState.pid
       error = a_target - CS.aEgo
       output_accel = self.pid.update(error, speed=CS.vEgo,
-                                     feedforward=a_target * (self.CP.longitudinalTuning.kfDEPRECATED or 1.0))
+                                     feedforward=a_target * (self.CP.longitudinalTuning.kfDEPRECATED or 1.0),
+                                     # Equinox custom: see equinox_pedal_resume.py, False elsewhere
+                                     freeze_integrator=equinox_no_windup and error > 0.)
 
     self.last_output_accel = np.clip(output_accel, accel_limits[0], accel_limits[1])
     return self.last_output_accel
