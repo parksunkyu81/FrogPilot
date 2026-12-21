@@ -68,6 +68,9 @@ static constexpr int DEVICE_STRIP_HEAD = 33;
 static constexpr int DEVICE_STRIP_GAP = 12;
 // Narrower than this a sidebar is open (full screen 2141, with it 1835)
 static constexpr int DEVICE_COL_MIN_WIDTH = 2000;
+// The one green and the one red of every tile and the device strip
+static const QColor TILE_GREEN(120, 255, 120, 200);
+static const QColor TILE_RED(254, 32, 32, 200);
 
 // Right column (0.8.14 onroad.h): the turn-info box and the route map above it,
 // RIGHT_COLUMN_W wide, everything in the box scaled by RIGHT_COLUMN_K.
@@ -871,19 +874,19 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
   QColor pedalStatusColor;
   switch (pedal_state_) {
-    case PedalIcon::Accel: pedalStatusColor = QColor(120, 255, 120, 255); break;
+    case PedalIcon::Accel: pedalStatusColor = TILE_GREEN; break;
     case PedalIcon::Brake: pedalStatusColor = QColor(255, 185, 15, 255); break;
     case PedalIcon::Boost: pedalStatusColor = QColor(225, 255, 239, 255); break;
     case PedalIcon::Decel:
     default:
-      pedalStatusColor = data_.engaged ? QColor(254, 32, 32, 255) : QColor(200, 200, 200, 200);
+      pedalStatusColor = data_.engaged ? TILE_RED : QColor(200, 200, 200, 200);
       break;
   }
 
   // LKAS: carControl.latActive, the flag the GM controller steers on.
   const QString lkas_str = data_.lat_active ? "ON" : "OFF";
   // Same colours as the ACC tile: green ON, red OFF.
-  const QColor lkas_color = data_.lat_active ? QColor(120, 255, 120, 200) : QColor(254, 32, 32, 200);
+  const QColor lkas_color = data_.lat_active ? TILE_GREEN : TILE_RED;
 
   // 페달 강도: EquinoxPedalLevel; under AUTO the tile reads 페달 AUTO and shows
   // the level the learner picked.
@@ -893,7 +896,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   const QString pedal_profile = LEVEL_NAMES[pedal_level];
   QColor aiProfileColor;
   if (pedal_level == 2) {
-    aiProfileColor = QColor(254, 32, 32, 220);
+    aiProfileColor = TILE_RED;
   } else if (pedal_level == 1) {
     aiProfileColor = QColor(255, 185, 15, 220);
   } else {
@@ -1104,7 +1107,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
   if (tile_anchor_top_ <= 0) return;
 
-  static const QColor LEVEL_COLORS[] = {QColor(60, 255, 90), QColor(255, 200, 0), QColor(255, 60, 60)};
+  static const QColor LEVEL_COLORS[] = {TILE_GREEN, QColor(255, 200, 0), TILE_RED};
   // 기어 / RPM column (TASK-250, TASK-275) only with the device column: with a
   // sidebar open the wider panel would reach the centre alert box.
   const bool gear_col = deviceColumnShown();
@@ -1216,12 +1219,12 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   const QRect c_acc = cell(3 + after_gear, 0);
   cellTitle(c_acc, "ACC");
   cellValue(c_acc, data_.long_active ? "ON" : "OFF",
-            data_.long_active ? QColor(120, 255, 120, 200) : QColor(254, 32, 32, 200), "OFF");
+            data_.long_active ? TILE_GREEN : TILE_RED, "OFF");
 
   // Row 2: TR, 페달 강도, (RPM,) 자동 출발, LKAS. The first three take a tap (FrogPilotAnnotatedCameraWidget).
   const QRect c_tr = cell(0, 1);
   cellTitle(c_tr, tr_label);
-  cellValue(c_tr, tr_str, QColor(120, 255, 120, 200), "8.88");
+  cellValue(c_tr, tr_str, TILE_GREEN, "8.88");
 
   const QRect c_profile = cell(1, 1);
   cellTitle(c_profile, pedal_auto ? "페달 AUTO" : "페달 강도");
@@ -1230,7 +1233,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   const QRect c_launch = cell(2 + after_gear, 1);
   cellTitle(c_launch, "자동 출발");
   cellValue(c_launch, data_.launch_boost ? "ON" : "OFF",
-            data_.launch_boost ? QColor(120, 255, 120, 220) : QColor(254, 32, 32, 220), "OFF");
+            data_.launch_boost ? TILE_GREEN : TILE_RED, "OFF");
 
   const QRect c_lkas = cell(3 + after_gear, 1);
   cellTitle(c_lkas, "LKAS");
