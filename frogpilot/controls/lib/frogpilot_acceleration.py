@@ -1,19 +1,13 @@
 #!/usr/bin/env python3
-import time
-
 import numpy as np
 
-from cereal import log
 from openpilot.common.realtime import DT_MDL
 
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import CRUISE_MIN_ACCEL
 from openpilot.selfdrive.controls.lib.longitudinal_planner import ACCEL_MIN, get_coast_accel, get_max_accel
 
 from openpilot.frogpilot.common import frogpilot_variables
-from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
 from openpilot.frogpilot.controls.lib.equinox_pedal_level import EquinoxPedalLevel
-
-LaneChangeState = log.LaneChangeState
 
 A_CRUISE_MIN_ECO = CRUISE_MIN_ACCEL / 2
 A_CRUISE_MIN_COAST = -0.05
@@ -38,15 +32,6 @@ def get_max_accel_ramp_off(max_accel, v_cruise, v_ego):
 def get_max_allowed_accel(v_ego):
   return np.interp(v_ego, [0., 5., 20.], [frogpilot_variables.MAX_ACCELERATION, frogpilot_variables.MAX_ACCELERATION, frogpilot_variables.MAX_ACCELERATION / 2])
 
-def equinox_on_highway(sm):
-  """Equinox custom: TmapNDA says the car is on a motorway (fresh equinoxNavi, phone linked)."""
-  try:
-    navi = sm["equinoxNavi"]
-    return bool(navi_fresh(sm, time.monotonic()) and navi.active > 0 and navi.isHighway)
-  except Exception:
-    return False
-
-
 class FrogPilotAcceleration:
   def __init__(self, FrogPilotPlanner):
     self.frogpilot_planner = FrogPilotPlanner
@@ -54,7 +39,8 @@ class FrogPilotAcceleration:
     self.max_accel = 0
     self.min_accel = 0
 
-    # Equinox custom: the 0.8.14 comma-pedal level replaces the acceleration profile on this car
+    # Equinox custom: the Acceleration Profile uses this car's comma-pedal tables (Eco LOW, Standard MID,
+    # Sport HIGH, Sport+ above HIGH) and their pedal rise rates
     self.equinox_pedal = EquinoxPedalLevel()
 
   def update(self, v_ego, sm, frogpilot_toggles):
@@ -68,15 +54,9 @@ class FrogPilotAcceleration:
       acceleration_profile = frogpilot_variables.ACCELERATION_PROFILES["SPORT"]
 
     if frogpilot_toggles.equinox_pedal:
-      # Equinox custom: LOW / MID / HIGH / AUTO ceiling; Acceleration Profile, gear mapping and
-      # Human-Like Acceleration are not used on this car (they would undo the 0.8.14 tuning)
-      lead = sm["radarState"].leadOne
-      self.max_accel = self.equinox_pedal.update(
-        DT_MDL, frogpilot_toggles.equinox_pedal_level, v_ego,
-        sm["carState"].gasPressed, sm["carState"].brakePressed, sm["carControl"].enabled, sm["carControl"].longActive,
-        sm["carControl"].actuators.accel, lead.status, lead.vRel, self.frogpilot_planner.lateral_acceleration,
-        sm["modelV2"].meta.laneChangeState != LaneChangeState.off,
-        highway=equinox_on_highway(sm))
+      # Equinox custom: the profile (after the drive-mode mapping above) picks this car's table;
+      # Human-Like Acceleration below then applies as on any car
+      self.max_accel = self.equinox_pedal.update_profile(DT_MDL, acceleration_profile, v_ego, sm["carControl"].longActive)
     elif acceleration_profile == frogpilot_variables.ACCELERATION_PROFILES["ECO"]:
       self.max_accel = get_max_accel_eco(v_ego)
     elif acceleration_profile == frogpilot_variables.ACCELERATION_PROFILES["SPORT"]:
@@ -86,7 +66,7 @@ class FrogPilotAcceleration:
     else:
       self.max_accel = get_max_accel(v_ego)
 
-    if frogpilot_toggles.human_acceleration and not frogpilot_toggles.equinox_pedal:
+    if frogpilot_toggles.human_acceleration:
       self.max_accel = get_max_accel_low_speeds(self.max_accel, self.frogpilot_planner.v_cruise)
       self.max_accel = min(get_max_accel_ramp_off(self.max_accel, self.frogpilot_planner.v_cruise, v_ego), self.max_accel)
 

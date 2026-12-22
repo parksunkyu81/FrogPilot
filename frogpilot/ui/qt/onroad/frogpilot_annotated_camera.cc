@@ -676,7 +676,7 @@ void FrogPilotAnnotatedCameraWidget::paintCurveSpeedControl(QPainter &p) {
 }
 
 // Equinox custom: 0 TR steps the driving profile Traffic -> Aggressive -> Standard -> Relaxed (selfdrived
-// re-reads the personality every 0.1 s; card holds and saves Traffic, which sits on top of it), 1 페달 강도 steps EquinoxPedalLevel HIGH -> MID -> LOW -> AUTO in the 0.8.14 order, 2 자동 출발
+// re-reads the personality every 0.1 s; card holds and saves Traffic, which sits on top of it), 1 가속 프로필 steps AccelerationProfile Eco -> Standard -> Sport -> Sport+ -> Eco, 2 자동 출발
 // flips EquinoxLaunchBoost. The last two are toggles, so frogpilot_process is asked to reload them.
 void FrogPilotAnnotatedCameraWidget::equinoxTileTapped(int tile) {
   Params params;
@@ -691,9 +691,9 @@ void FrogPilotAnnotatedCameraWidget::equinoxTileTapped(int tile) {
       params.putInt("LongitudinalPersonality", personality + 1);
     }
   } else if (tile == 1) {
-    static constexpr int NEXT_LEVEL[4] = {3, 0, 1, 2};  // LOW -> AUTO, MID -> LOW, HIGH -> MID, AUTO -> HIGH
-    const int level = std::clamp(params.getInt("EquinoxPedalLevel"), 0, 3);
-    params.putInt("EquinoxPedalLevel", NEXT_LEVEL[level]);
+    static constexpr int NEXT_PROFILE[4] = {2, 0, 3, 1};  // Standard -> Sport, Eco -> Standard, Sport -> Sport+, Sport+ -> Eco
+    const int profile = std::clamp(params.getInt("AccelerationProfile"), 0, 3);
+    params.putInt("AccelerationProfile", NEXT_PROFILE[profile]);
     frogpilotUIState()->updateToggles();
   } else if (tile == 2) {
     params.putBool("EquinoxLaunchBoost", !params.getBool("EquinoxLaunchBoost"));

@@ -53,7 +53,7 @@ public:
   QPoint equinoxCscPosition;  // Equinox custom: set by EquinoxHud, on top of the CEM box
   int equinoxRoadNameRight = 0;  // Equinox custom: set by EquinoxHud, the road name keeps left of this
   EquinoxBlink equinoxBlink;  // Equinox custom: the blinker border strip and its label (EquinoxHud on)
-  // Equinox custom: the HUD's TR, 페달 강도 and 자동 출발 tiles (camera widget pixels) and when they were drawn
+  // Equinox custom: the HUD's TR, 가속 프로필 and 자동 출발 tiles (camera widget pixels) and when they were drawn
   QRect equinoxTileRects[3];
   double equinoxTilesDrawnMs = 0.0;
   QPoint experimentalButtonPosition;

@@ -78,7 +78,6 @@ FrogPilotLongitudinalPanel::FrogPilotLongitudinalPanel(FrogPilotSettingsWindow *
   const std::vector<std::tuple<QString, QString, QString, QString>> longitudinalToggles {
     {"LongitudinalTune", tr("Acceleration and Braking"), tr("<b>Change how openpilot speeds up and slows down.</b>"), "../../frogpilot/assets/toggle_icons/icon_longitudinal_tune.svg"},
     {"AccelerationProfile", tr("Acceleration Profile"), tr("<b>How quickly openpilot speeds up.</b><br><br>\"Standard\" is openpilot's normal acceleration, \"Eco\" is gentle and efficient, \"Sport\" is firmer and more responsive, and \"Sport+\" accelerates as hard as your car allows. None of these apply while \"Experimental Mode\" is running, including when \"Conditional Experimental Mode\" switches it on for you."), ""},
-    {"EquinoxPedalLevel", tr("Comma Pedal Level"), tr("<b>How hard the comma pedal accelerates, tuned for this Equinox.</b><br><br>\"LOW\" is gentle, \"MID\" is the everyday setting, \"HIGH\" is firmer, and \"AUTO\" starts at HIGH on the motorway (TmapNDA, 60 km/h or more) and at MID on every other road, and on each it steps up when you press the gas while openpilot accelerates, or down when you tap the brake. Replaces \"Acceleration Profile\" and \"Human-Like Acceleration\" on this car."), ""},
     {"EquinoxLaunchBoost", tr("Comma Pedal Launch Assist"), tr("<b>Pull away briskly when the car ahead starts moving in stop-and-go traffic.</b><br><br>Once you have started the car (above 1 km/h), up to 25 km/h the pedal gets a push sized by how fast the car ahead is pulling away, and the gap shortens to 1.0 s for the launch. It stops at once when you brake, the car ahead stops again, or you close in on it. openpilot only starts the car from a standstill with \"Comma Pedal Auto Launch From Stop\" on."), ""},
     {"EquinoxStandstillLaunch", tr("Comma Pedal Auto Launch From Stop"), tr("<b>Start the car from a stop when the car ahead pulls away.</b><br><br>When on, it starts the car itself, only when the car that stopped in front of you pulls away and the driving model agrees; never at the front of a queue, at a red light or with a foot on a pedal. If the car has not moved 3 seconds after the pedal goes out (Auto Hold, a slope), it lets go and you start with the gas as before. Needs \"Comma Pedal Launch Assist\"."), ""},
     {"DecelerationProfile", tr("Deceleration Profile"), tr("<b>How gently openpilot slows down when the road ahead is clear.</b><br><br>\"Standard\" is openpilot's normal braking, \"Eco\" brakes about half as hard so you coast more, and \"Eco+\" just lets off the gas and coasts, so it slows quicker uphill and barely slows on a steep downhill until the road levels out. Whenever there is a car ahead, or while \"Experimental Mode\" is running, openpilot goes back to full-strength braking so it can still stop in time."), ""},
@@ -376,9 +375,6 @@ FrogPilotLongitudinalPanel::FrogPilotLongitudinalPanel(FrogPilotSettingsWindow *
         equinoxCamDecelLabels[i] = QString::number(i / 100.0, 'f', 2) + " m/s²";
       }
       longitudinalToggle = new FrogPilotParamValueControl(param, title, desc, icon, 16, 20, QString(), equinoxCamDecelLabels, 1);
-    } else if (param == "EquinoxPedalLevel") {
-      std::vector<QString> equinoxPedalLevels{tr("LOW"), tr("MID"), tr("HIGH"), tr("AUTO")};
-      longitudinalToggle = new ButtonParamControl(param, title, desc, icon, equinoxPedalLevels);
     } else if (param == "DecelerationProfile") {
       std::vector<QString> decelerationProfiles{tr("Standard"), tr("Eco"), tr("Eco+")};
       longitudinalToggle = new ButtonParamControl(param, title, desc, icon, decelerationProfiles);
@@ -978,17 +974,12 @@ void FrogPilotLongitudinalPanel::updateToggles() {
       setVisible &= !parent->hasPCMCruise;
     }
 
-    // Equinox custom: the comma-pedal level replaces these on the pedal Equinox
-    else if (key == "AccelerationProfile" || key == "HumanAcceleration") {
-      setVisible &= !(parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal);
-    }
-
     // Equinox custom: the 0.8.14 following-gap band replaces the fixed per-personality time
     else if (key == "AggressiveFollow" || key == "StandardFollow" || key == "RelaxedFollow") {
       setVisible &= !(parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal);
     }
 
-    else if (key == "EquinoxPedalLevel" || key == "EquinoxLaunchBoost") {
+    else if (key == "EquinoxLaunchBoost") {
       setVisible &= parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal;
     }
 
@@ -1023,8 +1014,7 @@ void FrogPilotLongitudinalPanel::updateToggles() {
 
     else if (key == "StartAccel") {
       setVisible &= parent->hasStartingState;
-      setVisible &= !(params.getBool("LongitudinalTune") && params.getBool("HumanAcceleration") &&
-                      !(parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal));
+      setVisible &= !(params.getBool("LongitudinalTune") && params.getBool("HumanAcceleration"));
     }
 
     else if (key == "StoppingDecelRate" || key == "VEgoStopping") {
