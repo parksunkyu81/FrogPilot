@@ -49,7 +49,7 @@ LAT_PLAN_MIN_IDX = 5
 # turns sat at the 1.0 limit. Two changes, Equinox only:
 #  1. the learned offset (liveTorqueParameters, liveValid) is fed forward through the car's
 #     torque_from_lateral_accel, as latcontrol_torque does, so the integrator stops carrying it on
-#     the road. It fades out through a low-speed turn, where it only held right turns back;
+#     the road. It fades out through a low-speed turn while it holds against it;
 #  2. in a low-speed turn (EQX_TURN_*) the integrator runs at EQX_TURN_KI instead of staying frozen,
 #     and a value holding against the turn is let go toward 0 (EQX_TURN_RELEASE_PER_S); once the
 #     turn is over the integrator eases back to its pre-turn value (EQX_TURN_I_RETURN_PER_S).
@@ -59,12 +59,28 @@ LAT_PLAN_MIN_IDX = 5
 EQUINOX_FINGERPRINTS = ("CHEVROLET_EQUINOX", "CHEVROLET_EQUINOX_CC")
 EQX_LAT_OFFSET_MAX = 0.5           # m/s^2, clip on the learned offset
 EQX_TURN_MIN_SPEED = 5.0 / 3.6     # m/s; below this the integrator stays frozen (stops, creeping)
-EQX_TURN_MAX_SPEED = 5.0           # m/s; above this the normal integrator runs anyway
+EQX_TURN_MAX_SPEED = 30.0 / 3.6    # m/s; above this only the normal integrator runs
+EQX_TURN_FADE_SPEED = 10.0         # m/s; the offset rule below fades out from EQX_TURN_MAX_SPEED to here
 EQX_TURN_MIN_CURVATURE = 0.02      # 1/m (50 m radius): a junction turn, not a lane bend
 EQX_TURN_END_CURVATURE = 0.01      # 1/m: the turn is over below this
 EQX_TURN_I_RETURN_PER_S = 0.3      # integrator units per second back to the pre-turn value
-EQX_TURN_KI = 1.0                  # integrator gain inside a low-speed turn (the PID's own is 0.3)
-EQX_TURN_RELEASE_PER_S = 0.4       # integrator units per second: release of a value holding against the turn
+EQX_TURN_KI = 2.0                  # integrator gain inside a low-speed turn (the PID's own is 0.3)
+EQX_TURN_KI_UNWIND = 4.0           # the same once the wheel is past the plan
+EQX_TURN_RELEASE_PER_S = 0.8       # integrator units per second: release of a value holding against the turn
+EQX_TURN_KP = 2.0                  # proportional gain while the wheel is short of the turn (the PID's own is 1.0)
+# 2026-12-22: navigation turns still stopped short. 12-21 and 12-22 rlogs, hands off, plan tighter than
+# 50 m, under 30 km/h: 259 s of 433 s were 15% or more short of the plan, and in about half of that the
+# command was under the limit. The wheel hardly moves there (EPS friction is about a third of the limit),
+# e.g. 12-22 31--1774 s: 93 deg for 2.5 s at 0.88-0.95 with the plan asking 1.6 times as much. Causes:
+# the turn rules ended at 5 m/s (18 km/h) while the turns are driven at 15-28, the NN's error slope is flat
+# in a turn, and the learned offset was faded out even when it helped. So: the rules run to 30 km/h, the
+# gains are higher, and the offset is dropped only while it holds against the turn.
+# Closed-loop replay of both days through this code (logged plan and speed, wheel model fitted to the logs;
+# the old code reproduces the logged shortfall within 4%): heading short of the plan 865 -> 781 and
+# 499 -> 430 deg, time 15% short 163 -> 141 and 98 -> 79 s, 46 of 130 turns better and 1 worse (4 deg).
+# Heading past the plan as the wheel unwinds goes up a little, 93 -> 116 and 89 -> 113 deg over all turns,
+# 3.4 deg at most in one. The gain holds with the wheel model's speed, friction or stiffness 30% off.
+# Turns that sit at the 3 Nm limit do not change; those need a lower speed. Not driven yet.
 
 class FluxModel:
   def __init__(self, params_file):
@@ -261,23 +277,34 @@ class LatControlNNFF(LatControl):
     self.equinox_lat_accel_offset = float(np.clip(offset, -EQX_LAT_OFFSET_MAX, EQX_LAT_OFFSET_MAX)) if valid else 0.0
 
   def equinox_adjust(self, ff, freeze_integrator, error, CS, steer_limited_by_safety, desired_curvature):
-    """Equinox custom: learned offset fed forward, integrator free in a low-speed turn (see EQX_*)."""
-    low_speed = EQX_TURN_MIN_SPEED <= CS.vEgo < EQX_TURN_MAX_SPEED
-    turn_weight = float(np.interp(abs(desired_curvature), [EQX_TURN_END_CURVATURE, EQX_TURN_MIN_CURVATURE], [0.0, 1.0])) if low_speed else 0.0
-    # the straight-road offset is faded out through a low-speed turn, where it only held right turns back
-    ff += (1.0 - turn_weight) * float(self.torque_from_lateral_accel(-self.equinox_lat_accel_offset, self.torque_params) -
-                                      self.torque_from_lateral_accel(0.0, self.torque_params))
-    in_turn = turn_weight >= 1.0 and not CS.steeringPressed and not steer_limited_by_safety
-    if in_turn:
+    """Equinox custom: stronger error response in a low-speed turn (see EQX_*). Returns ff, freeze_integrator, error."""
+    turn_weight = 0.0
+    if CS.vEgo >= EQX_TURN_MIN_SPEED:
+      turn_weight = float(np.interp(abs(desired_curvature), [EQX_TURN_END_CURVATURE, EQX_TURN_MIN_CURVATURE], [0.0, 1.0]))
+    # the learned straight-road offset is faded out through a low-speed turn, but only where it holds against it
+    offset_ff = float(self.torque_from_lateral_accel(-self.equinox_lat_accel_offset, self.torque_params) -
+                      self.torque_from_lateral_accel(0.0, self.torque_params))
+    if offset_ff * desired_curvature < 0.0:
+      offset_ff *= 1.0 - turn_weight * float(np.interp(CS.vEgo, [EQX_TURN_MAX_SPEED, EQX_TURN_FADE_SPEED], [1.0, 0.0]))
+    ff += offset_ff
+
+    turn_error = error
+    hands_off_turn = turn_weight > 0.0 and CS.vEgo < EQX_TURN_MAX_SPEED and not CS.steeringPressed
+    if hands_off_turn and error * desired_curvature > 0.0:
+      turn_error = error * (1.0 + (EQX_TURN_KP - 1.0) * turn_weight)
+
+    if hands_off_turn and turn_weight >= 1.0:
       if self.equinox_turn_i_base is None:
         self.equinox_turn_i_base = float(self.pid.i)
-      # integrate here at EQX_TURN_KI, with the PID's own anti-windup, and keep the PID's integrator frozen
-      p = float(self.pid.k_p) * float(error)
-      i_new = float(self.pid.i) + EQX_TURN_KI * self.dt * float(error)
+      # integrate here, with the PID's own anti-windup, and keep the PID's integrator frozen
+      i_new = float(self.pid.i)
+      if not steer_limited_by_safety:
+        i_new += (EQX_TURN_KI if error * desired_curvature >= 0.0 else EQX_TURN_KI_UNWIND) * self.dt * float(error)
       # an integrator holding against the turn (the straight-road bias) is let go toward 0
       if i_new * desired_curvature < 0.0:
         step = EQX_TURN_RELEASE_PER_S * self.dt
         i_new = float(i_new + np.clip(-i_new, -step, step))
+      p = float(self.pid.k_p) * float(turn_error)
       total = p + i_new + ff
       if total > self.pid.pos_limit:
         i_new = min(i_new, max(float(self.pid.i), self.pid.pos_limit - p - ff))
@@ -291,7 +318,7 @@ class LatControlNNFF(LatControl):
       self.pid.i = float(self.pid.i + np.clip(self.equinox_turn_i_base - self.pid.i, -step, step))
       if abs(self.pid.i - self.equinox_turn_i_base) < 1e-3:
         self.equinox_turn_i_base = None
-    return ff, freeze_integrator
+    return ff, freeze_integrator, turn_error
 
   def reset(self):
     super().reset()
@@ -431,8 +458,8 @@ class LatControlNNFF(LatControl):
 
       freeze_integrator = steer_limited_by_safety or CS.steeringPressed or CS.vEgo < 5
       if self.equinox:
-        ff, freeze_integrator = self.equinox_adjust(ff, freeze_integrator, pid_log.error, CS, steer_limited_by_safety,
-                                                    desired_curvature)
+        ff, freeze_integrator, pid_log.error = self.equinox_adjust(ff, freeze_integrator, pid_log.error, CS,
+                                                                   steer_limited_by_safety, desired_curvature)
       output_torque = self.pid.update(pid_log.error,
                                       feedforward=ff,
                                       speed=CS.vEgo,
