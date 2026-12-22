@@ -900,7 +900,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   } else if (pedal_level == 1) {
     aiProfileColor = QColor(255, 185, 15, 220);
   } else {
-    aiProfileColor = QColor(255, 255, 255, 200);
+    aiProfileColor = TILE_GREEN;
   }
 
   // TR: FrogPilot's following time, titled with the driving profile that sets it.
@@ -1227,16 +1227,8 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
   const QRect c_profile = cell(1, 1);
   cellTitle(c_profile, "가속 프로필");
-  // One size for all four names (the widest of them), so a tap does not resize the value
-  static QString profile_widest;
-  if (profile_widest.isEmpty()) {
-    configFont(p, "Open Sans", 60, "Bold");
-    const QFontMetrics profile_fm(p.font());
-    for (const char *name : ACCEL_PROFILE_NAMES) {
-      if (profile_fm.horizontalAdvance(name) > profile_fm.horizontalAdvance(profile_widest)) profile_widest = name;
-    }
-  }
-  cellValue(c_profile, pedal_profile, aiProfileColor, profile_widest);
+  // Each name as large as the cell takes it ("Standard" is the longest, so it is the smallest)
+  cellValue(c_profile, pedal_profile, aiProfileColor, pedal_profile);
 
   const QRect c_launch = cell(2 + after_gear, 1);
   cellTitle(c_launch, "자동 출발");
