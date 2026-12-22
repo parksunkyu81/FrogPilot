@@ -8,11 +8,12 @@ Standard = MID, Sport = HIGH, and Sport+ one step above HIGH. FrogPilot's own Ec
 not used here. The AUTO learner below is no longer run (update_profile replaces update); its jam
 detector still serves equinox_follow_gap.
 
-The owner tuned the levels on this car over many drives in the 0.8.14 fork (comma_pedal_profile.py,
-comma_pedal_auto.py, traffic_state.py there), so their numbers are carried over unchanged.
+The levels come from the owner's 0.8.14 fork (comma_pedal_profile.py, comma_pedal_auto.py,
+traffic_state.py there). Their ceilings were retuned on 2026-12-23 against the owner's own
+acceleration (CEILINGS); the rise rates are still the 0.8.14 ones.
 
 A level changes two things only:
-  * the planner's cruise acceleration ceiling: the MID table times the level's gain, and
+  * the planner's cruise acceleration ceiling (CEILINGS), and
   * how fast the pedal may rise (carcontroller multiplies its rise rate by RISE_SCALE).
 It never touches the deceleration floor: this car cannot brake under openpilot.
 
@@ -49,20 +50,23 @@ LEVEL_IDS = {"low": 0, "mid": 1, "high": 2, "sport_plus": 3}  # frogpilotPlan.eq
 PROFILE_LEVELS = {0: "mid", 1: "low", 2: "high", 3: "sport_plus"}
 PARAM_AUTO = 3  # EquinoxPedalLevel: 0 LOW, 1 MID, 2 HIGH, 3 AUTO
 
-# ---- ceiling and rise (0.8.14 comma_pedal_profile.py / longitudinal_planner.py) ----
-# The MID ceiling is 0.8.14's _A_CRUISE_MAX_V_FOLLOWING; the gains are shares of it. m/s^2:
-#   km/h     0     20    30    60    80    100   130
-#   LOW    1.15  0.98  0.73  0.61  0.50  0.38  0.32
-#   MID    1.32  1.14  0.85  0.72  0.65  0.50  0.42
-#   HIGH   1.55  1.36  1.30  1.05  0.85  0.69  0.55
+# ---- ceiling and rise ----
+# Cruise acceleration ceiling per level, m/s^2 (rows below: 0 / 20 / 30 / 60 / 80 / 100 / 130 km/h).
+# Retuned 2026-12-23 so that from 10 to 60 km/h each level sits at the same share of the owner's own gas presses
+# (sustained 0.5 s peak, ~1450 press samples from the 11-18..11-20 and 12-21/22 drives):
+#   Eco ~50 %, Standard ~63 %, Sport ~75 %, Sport+ ~88 %   (the 0 km/h column is unchanged)
+# The 0.8.14 MID table sagged to 55 % at 20-45 km/h, 15 % above LOW and 35 % under HIGH, so Eco and Standard
+# felt alike and Standard -> Sport was a jump. Over 60 km/h there are too few presses: there the levels keep
+# even steps between the 0.8.14 LOW and HIGH ends, with Standard raised (12-16/17: MID's 0.50-0.54 over
+# 80 km/h drew the "more" presses).
+# Before: LOW 1.15 0.98 0.73 0.61 0.50 0.38 0.32, MID 1.32 1.14 0.85 0.72 0.65 0.50 0.42,
+#         HIGH 1.55 1.36 1.30 1.05 0.85 0.69 0.55, Sport+ 1.85 1.63 1.56 1.26 1.02 0.83 0.66
 SPEED_BP = [kph * KPH_TO_MS for kph in (0., 20., 30., 60., 80., 100., 130.)]
-MID_CEILING = [1.32, 1.14, 0.85, 0.72, 0.65, 0.50, 0.42]
-GAINS = {
-  "low": [0.87, 0.86, 0.86, 0.85, 0.77, 0.76, 0.76],
-  "mid": [1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00],
-  "high": [1.17, 1.19, 1.53, 1.46, 1.31, 1.38, 1.31],
-  # Sport+: HIGH x 1.2 (2026-12-22), 1.85 / 1.62 / 1.56 / 1.26 / 1.02 / 0.83 / 0.66 m/s^2
-  "sport_plus": [1.40, 1.43, 1.84, 1.75, 1.57, 1.66, 1.57],
+CEILINGS = {
+  "low": [1.15, 0.96, 0.84, 0.60, 0.50, 0.40, 0.32],
+  "mid": [1.32, 1.17, 1.04, 0.77, 0.67, 0.56, 0.46],
+  "high": [1.55, 1.40, 1.27, 1.00, 0.84, 0.69, 0.55],
+  "sport_plus": [1.85, 1.70, 1.56, 1.26, 1.02, 0.83, 0.66],
 }
 # A level change while the pedal is working moves the gain at this rate instead of jumping.
 GAIN_SLEW_PER_S = 0.16
@@ -117,12 +121,17 @@ def profile_level(profile):
     return "mid"
 
 
-def level_gain(level, v_ego):
-  return float(np.interp(max(v_ego, 0.), SPEED_BP, GAINS[level]))
+def level_ceiling(level, v_ego):
+  return float(np.interp(max(v_ego, 0.), SPEED_BP, CEILINGS[level]))
 
 
 def mid_ceiling(v_ego):
-  return float(np.interp(max(v_ego, 0.), SPEED_BP, MID_CEILING))
+  return level_ceiling("mid", v_ego)
+
+
+def level_gain(level, v_ego):
+  """The level's ceiling as a share of Standard's; a level change slews this share."""
+  return level_ceiling(level, v_ego) / mid_ceiling(v_ego)
 
 
 class JamDetector:
