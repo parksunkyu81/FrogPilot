@@ -887,8 +887,6 @@ SETTING_LABELS = {
   "EquinoxLaneChange": {"name": "Smart Lane Changes and Turns"},
   "EquinoxLaneChangeLowSpeed": {"name": "Nudge-Only Lane Changes Below", "unit": " km/h"},
   "EquinoxTurnDesire": {"name": "Turn Steering", "values": {0: "Off", 1: "On"}},
-  "EquinoxAiGap": {"name": "AI Following Gap Selected"},
-  "EquinoxAiGapMode": {"name": "AI Following Gap", "values": {0: "Off", 1: "Log Only", 2: "On, No Learning", 3: "On"}},
   "EquinoxAtc": {"name": "Navigation Turn Assist", "values": {0: "Off", 1: "Lanes", 2: "Lanes + Slow", 3: "Slow"}},
   "EquinoxAtcTurnSpeed": {"name": "Navigation Turn Speed", "unit": " km/h"},
   "EquinoxAtcTurnEnd": {"name": "Navigation Target Speed Timing", "unit": " s"},
@@ -900,7 +898,6 @@ SETTING_LABELS = {
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
   "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "On"}},
   "EquinoxStopCoast": {"name": "Comma Pedal Stop Coasting", "values": {0: "Off", 1: "Log Only"}},
-  "EquinoxTrafficMode": {"name": "Traffic Driving Profile"},
   "ExperimentalMode": {"name": "Experimental Mode"},
   "Fahrenheit": {"name": "Numerical Temperature Gauge (Fahrenheit)"},
   "ForceAutoTune": {"name": "Force Auto-Tune On"},
@@ -1729,8 +1726,6 @@ class FrogPilotVariables:
     toggle.equinox_standstill_launch = self.get_value("EquinoxStandstillLaunch", condition=toggle.equinox_launch_boost)
     # Equinox custom: stop coasting (docs/equinox/stop_coast_design.md). 1 = log only: it never touches the plan or the pedal
     toggle.equinox_stop_coast = self.get_value("EquinoxStopCoast", cast=int, condition=toggle.equinox_pedal)
-    # Equinox custom: AI following gap (docs/equinox/ai_follow_gap_v3_design.md), the TR tile's fifth step from 2 up
-    toggle.equinox_ai_gap_mode = self.get_value("EquinoxAiGapMode", cast=int, condition=toggle.equinox_pedal)
 
     toggle.long_pitch = self.get_value("LongPitch", condition=toggle.openpilot_longitudinal and toggle.car_make == "gm" and not toggle.is_gm_cc_only)
 

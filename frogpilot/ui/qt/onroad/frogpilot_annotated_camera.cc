@@ -675,26 +675,14 @@ void FrogPilotAnnotatedCameraWidget::paintCurveSpeedControl(QPainter &p) {
   p.restore();
 }
 
-// Equinox custom: 0 TR steps the driving profile Traffic -> Aggressive -> Standard -> Relaxed (-> AI, from EquinoxAiGapMode 2 up) (selfdrived
-// re-reads the personality every 0.1 s; card holds and saves Traffic, which sits on top of it), 1 페달 강도 steps EquinoxPedalLevel HIGH -> MID -> LOW -> AUTO in the 0.8.14 order, 2 자동 출발
+// Equinox custom: 0 TR steps the driving personality SHT -> MID -> LONG (selfdrived re-reads it every
+// 0.1 s), 1 페달 강도 steps EquinoxPedalLevel HIGH -> MID -> LOW -> AUTO in the 0.8.14 order, 2 자동 출발
 // flips EquinoxLaunchBoost. The last two are toggles, so frogpilot_process is asked to reload them.
 void FrogPilotAnnotatedCameraWidget::equinoxTileTapped(int tile) {
   Params params;
   if (tile == 0) {
     const int personality = std::clamp(params.getInt("LongitudinalPersonality"), 0, 2);
-    const FrogPilotUIScene &scene = frogpilotUIState()->frogpilot_scene;
-    if (scene.traffic_mode_enabled) {
-      params.putInt("LongitudinalPersonality", 0);
-      frogpilotUIState()->equinoxTrafficMode(false);
-    } else if (scene.equinox_ai_gap) {
-      frogpilotUIState()->equinoxTrafficMode(true);  // card turns AI off
-    } else if (personality < 2) {
-      params.putInt("LongitudinalPersonality", personality + 1);
-    } else if (scene.frogpilot_toggles.value(QLatin1String("equinox_ai_gap_mode")).toInt() >= 2) {
-      frogpilotUIState()->equinoxAiGap(true);
-    } else {
-      frogpilotUIState()->equinoxTrafficMode(true);
-    }
+    params.putInt("LongitudinalPersonality", (personality + 1) % 3);
   } else if (tile == 1) {
     static constexpr int NEXT_LEVEL[4] = {3, 0, 1, 2};  // LOW -> AUTO, MID -> LOW, HIGH -> MID, AUTO -> HIGH
     const int level = std::clamp(params.getInt("EquinoxPedalLevel"), 0, 3);

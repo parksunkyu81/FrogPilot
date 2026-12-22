@@ -48,11 +48,7 @@ class ConditionalExperimentalMode:
 
     self.prev_standstill = sm["carState"].standstill
 
-    # Equinox custom: Traffic keeps the stop light detection there: the standstill auto launch needs it
-    # as its red light veto, and the pedal has to come off before a light in any profile
-    traffic_mode = sm["frogpilotCarState"].trafficModeEnabled and not frogpilot_toggles.equinox_pedal
-
-    self.stop_sign_and_light(v_ego, sm, traffic_mode)
+    self.stop_sign_and_light(v_ego, sm)
 
     if not (sm["selfdriveState"].enabled and frogpilot_toggles.conditional_experimental_mode):
       self.reset()
@@ -68,7 +64,7 @@ class ConditionalExperimentalMode:
         self.experimental_mode &= self.frogpilot_planner.model_stopped or self.frogpilot_planner.frogpilot_vcruise.forcing_stop
 
         stopped_at_light = sm["modelV2"].action.shouldStop and not sm["longitudinalPlan"].shouldStop
-        if stopped_at_light and not traffic_mode and frogpilot_toggles.conditional_stop_lights:
+        if stopped_at_light and not sm["frogpilotCarState"].trafficModeEnabled and frogpilot_toggles.conditional_stop_lights:
           self.experimental_mode = True
           self.status_value = frogpilot_variables.CE_STATUS["STOP_LIGHT"]
       else:
@@ -174,8 +170,8 @@ class ConditionalExperimentalMode:
 
     self.slow_lead_detected = self.slow_lead_filter.x >= (1 - frogpilot_variables.THRESHOLD if self.slow_lead_detected else frogpilot_variables.THRESHOLD)
 
-  def stop_sign_and_light(self, v_ego, sm, traffic_mode):
-    if not traffic_mode:
+  def stop_sign_and_light(self, v_ego, sm):
+    if not sm["frogpilotCarState"].trafficModeEnabled:
       model_times = np.array(sm["modelV2"].velocity.t)
       model_velocities = np.array(sm["modelV2"].velocity.x)
 

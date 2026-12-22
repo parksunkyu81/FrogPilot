@@ -9,7 +9,6 @@ struct FrogPilotUIScene {
   bool always_on_lateral_active = false;
   bool downloading_update = false;
   bool driver_camera_active = false;
-  bool equinox_ai_gap = false;
   bool frogpilot_panel_active = false;
   bool online = false;
   bool parked = false;
@@ -38,8 +37,6 @@ public:
   void downloadMaps();
   void downloadModels(const QStringList &models);
   void downloadTheme(const QString &component, const QStringList &themes);
-  void equinoxAiGap(bool enabled);
-  void equinoxTrafficMode(bool enabled);
   void experimentalModePressed();
   void flashPanda();
   void reportIssue(const QString &report);

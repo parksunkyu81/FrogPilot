@@ -285,11 +285,6 @@ class FrogPilotPlanner:
     if self.frogpilot_following.equinox_follow_active:
       frogpilotPlan.equinoxFollowGapScale = float(self.frogpilot_following.equinox_follow.gap_scale)
       frogpilotPlan.equinoxFollowPhase = self.frogpilot_following.equinox_follow.phase_id
-      ai_gap = self.frogpilot_following.equinox_follow.ai
-      if frogpilot_toggles.equinox_ai_gap_mode >= 1 and ai_gap is not None and ai_gap.target is not None:
-        frogpilotPlan.equinoxAiGapTarget = float(ai_gap.target)
-        frogpilotPlan.equinoxAiGapLearned = float(ai_gap.learned)
-        frogpilotPlan.equinoxAiGapSignal = float(ai_gap.signal)
 
       equinox_launch = self.frogpilot_following.equinox_launch
       frogpilotPlan.equinoxLaunchActive = self.frogpilot_following.equinox_launch_active

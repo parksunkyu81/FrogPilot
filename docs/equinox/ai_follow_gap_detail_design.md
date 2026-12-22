@@ -1,5 +1,7 @@
 # 이퀴녹스 AI 앞차 거리: 재설계와 구현
 
+> 2026-12-23 사용자 요청으로 AI 단계를 코드에서 뺐다(TR은 SHT/MID/LONG). 구현은 커밋 fb0b6f6a4에 있다.
+
 작성 2026-12-22. 12-21, 12-22 주행 로그로 다시 설계하고 브랜치 `equinox-tuning-aigap`에 구현했다.
 1차 설계는 [ai_follow_gap_design.md](ai_follow_gap_design.md). **값이 다르면 이 문서가 맞다.**
 거리를 정하는 규칙은 [3차 설계](ai_follow_gap_v3_design.md)(2026-12-23)로 바꿔 구현했다. 아래의 표, 학습, 재생 결과는 2차 기록이다.

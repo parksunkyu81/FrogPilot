@@ -11,6 +11,14 @@
 - 상태: 제안(equinox-tuning) / 반영(equinox-custom, 커밋) / 보류(이유)
 ```
 
+## 2026-12-23 (앞차 거리 네 성향·AI → SHT/MID/LONG으로 복귀)
+- 분석한 세그먼트: 없음(사용자 요청)
+- 변경: TR 단계를 468bb622f 이전 그대로 복원. 20km/h 이하 최소 거리만 SHT 0.8 / MID 0.9 / LONG 1.0초로 다르고, 30km/h부터는 세 단계가 같은 표(1.0초, 140km/h에서 1.3초). 거리 배율 학습은 다시 세 단계 모두에서 함
+- 제거: Traffic·Aggressive·Standard·Relaxed 거리 표와 AI 단계(fb0b6f6a4). 핸들 버튼의 Traffic 모드는 FrogPilot 원래 동작(1.0초 고정, 저장 안 됨)
+- 유지: 앞차가 멀어질 때 따라가기(649beb3dd)
+- 주의: 로그의 equinoxAiGap* 값은 더 이상 기록되지 않음
+- 확인: equinox_follow_gap.py가 이전 파일과 완전히 같음. UI 빌드와 실차는 미확인
+
 ## 2026-12-23 (가속 프로필 → LOW/MID/HIGH/AUTO로 복귀)
 - 분석한 세그먼트: 없음(사용자 요청)
 - 변경: 콤마 페달 단계(EquinoxPedalLevel)를 834a90ed3 이전 그대로 복원. 상한은 0.8.14 값(LOW 1.15 .98 .73 .61 .50 .38 .32, MID 1.32 1.14 .85 .72 .65 .50 .42, HIGH 1.55 1.36 1.30 1.05 .85 .69 .55), 상승 배율 0.90/1.15/1.40. AUTO는 고속도로(TmapNDA, 60km/h 이상 10초) HIGH, 그 밖 MID에서 시작

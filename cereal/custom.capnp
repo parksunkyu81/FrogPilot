@@ -55,7 +55,7 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   equinoxGear @25 :UInt8;  # Equinox custom: transmission gear (ECMPRDNL2 byte 0), 0 unknown
   equinoxGearTarget @26 :UInt8;  # Equinox custom: gear being shifted to (ECMPRDNL2 byte 1)
   equinoxEngineRpm @27 :Float32;  # Equinox custom: ECMEngineStatus.EngineRPM
-  equinoxAiGap @28 :Bool;  # Equinox custom: the TR tile is on AI and EquinoxAiGapMode lets it set the gap
+  equinoxAiGapDEPRECATED @28 :Bool;  # Equinox custom: removed 2026-12-23, never reuse
 
   enum DoorLockStatus {
     unavailable @0;
@@ -269,10 +269,10 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxEngineBrakeLiftDEPRECATED @65 :Bool;
   equinoxEngineBrakeCueDEPRECATED @66 :UInt8;
 
-  # Equinox custom: AI following gap (equinox_ai_gap.py) [s]; also worked out in log only. 0 when it is off
-  equinoxAiGapTarget @67 :Float32;
-  equinoxAiGapLearned @68 :Float32;  # its part learned from the driver this drive
-  equinoxAiGapSignal @69 :Float32;  # its part from the plan's decel request to the lead
+  # Equinox custom: the AI following gap, removed 2026-12-23. Never reuse them.
+  equinoxAiGapTargetDEPRECATED @67 :Float32;
+  equinoxAiGapLearnedDEPRECATED @68 :Float32;
+  equinoxAiGapSignalDEPRECATED @69 :Float32;
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {
@@ -415,8 +415,8 @@ struct FrogPilotUIEvent @0xc2243c65e0340384 {
     experimentalModePressed @1 :Void;
     screenRecorderEvent @2 :FrogPilotOnroadEvent.EventName;
     speedLimitAccepted @3 :Void;
-    equinoxTrafficMode @4 :Bool;  # Equinox custom: the HUD's TR tile turns Traffic on / off
-    equinoxAiGap @5 :Bool;  # Equinox custom: ... and AI
+    equinoxTrafficModeDEPRECATED @4 :Bool;  # Equinox custom: the four-profile TR tile, removed 2026-12-23
+    equinoxAiGapDEPRECATED @5 :Bool;
   }
 }
 

@@ -21,7 +21,6 @@ static void update_state(FrogPilotUIState *fs) {
   }
   if (fpsm.updated("frogpilotCarState")) {
     const cereal::FrogPilotCarState::Reader &frogpilotCarState = fpsm["frogpilotCarState"].getFrogpilotCarState();
-    frogpilot_scene.equinox_ai_gap = frogpilotCarState.getEquinoxAiGap();
     frogpilot_scene.traffic_mode_enabled = frogpilotCarState.getTrafficModeEnabled();
   }
   if (fpsm.updated("frogpilotPlan")) {
@@ -153,18 +152,6 @@ void FrogPilotUIState::downloadTheme(const QString &component, const QStringList
   }
   download_theme_request_time = event.getLogMonoTime();
   pm->send("frogpilotUIRequest", msg);
-}
-
-void FrogPilotUIState::equinoxAiGap(bool enabled) {
-  MessageBuilder msg;
-  msg.initEvent().initFrogpilotUIEvent().setEquinoxAiGap(enabled);
-  pm->send("frogpilotUIEvent", msg);
-}
-
-void FrogPilotUIState::equinoxTrafficMode(bool enabled) {
-  MessageBuilder msg;
-  msg.initEvent().initFrogpilotUIEvent().setEquinoxTrafficMode(enabled);
-  pm->send("frogpilotUIEvent", msg);
 }
 
 void FrogPilotUIState::experimentalModePressed() {

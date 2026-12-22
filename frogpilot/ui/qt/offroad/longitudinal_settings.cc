@@ -81,7 +81,6 @@ FrogPilotLongitudinalPanel::FrogPilotLongitudinalPanel(FrogPilotSettingsWindow *
     {"EquinoxPedalLevel", tr("Comma Pedal Level"), tr("<b>How hard the comma pedal accelerates, tuned for this Equinox.</b><br><br>\"LOW\" is gentle, \"MID\" is the everyday setting, \"HIGH\" is firmer, and \"AUTO\" starts at HIGH on the motorway (TmapNDA, 60 km/h or more) and at MID on every other road, and on each it steps up when you press the gas while openpilot accelerates, or down when you tap the brake. Replaces \"Acceleration Profile\" and \"Human-Like Acceleration\" on this car."), ""},
     {"EquinoxLaunchBoost", tr("Comma Pedal Launch Assist"), tr("<b>Pull away briskly when the car ahead starts moving in stop-and-go traffic.</b><br><br>Once you have started the car (above 1 km/h), up to 25 km/h the pedal gets a push sized by how fast the car ahead is pulling away, and the gap shortens to 1.0 s for the launch. It stops at once when you brake, the car ahead stops again, or you close in on it. openpilot only starts the car from a standstill with \"Comma Pedal Auto Launch From Stop\" on."), ""},
     {"EquinoxStandstillLaunch", tr("Comma Pedal Auto Launch From Stop"), tr("<b>Start the car from a stop when the car ahead pulls away.</b><br><br>When on, it starts the car itself, only when the car that stopped in front of you pulls away and the driving model agrees; never at the front of a queue, at a red light or with a foot on a pedal. If the car has not moved 3 seconds after the pedal goes out (Auto Hold, a slope), it lets go and you start with the gas as before. Needs \"Comma Pedal Launch Assist\"."), ""},
-    {"EquinoxAiGapMode", tr("AI Following Gap"), tr("<b>Let openpilot work out the gap to the car ahead by itself.</b><br><br>\"On\" adds \"AI\" to the onroad TR tile: it starts at the Standard gap and keeps adjusting while you drive, from your gas and brake presses and from how hard openpilot wants to slow for the car ahead. What it learned is cleared every drive. \"Signal\" leaves out your presses, and \"Log\" only records what it would pick."), ""},
     {"DecelerationProfile", tr("Deceleration Profile"), tr("<b>How gently openpilot slows down when the road ahead is clear.</b><br><br>\"Standard\" is openpilot's normal braking, \"Eco\" brakes about half as hard so you coast more, and \"Eco+\" just lets off the gas and coasts, so it slows quicker uphill and barely slows on a steep downhill until the road levels out. Whenever there is a car ahead, or while \"Experimental Mode\" is running, openpilot goes back to full-strength braking so it can still stop in time."), ""},
     {"HumanAcceleration", tr("Human-Like Acceleration"), tr("<b>openpilot builds speed more like a person, holding back while your set speed is low and easing off as you close in on it.</b><br><br>At a 25 mph set speed you get roughly half the acceleration you otherwise would. On cars with a fixed launch push, this replaces that push with the same smooth target openpilot uses everywhere else, and the \"Start Acceleration\" row disappears while this is on."), ""},
     {"HumanFollowing", tr("Human-Like Following"), tr("<b>openpilot follows the car ahead more naturally.</b><br><br>With newer driving models like the default one, it reads where that car is headed so it eases off and starts braking earlier and softer instead of reacting late, as long as it can clearly see that car. On older driving models it needs radar, closing gaps behind faster cars for quicker takeoffs and braking more gently behind slower ones."), ""},
@@ -371,9 +370,6 @@ FrogPilotLongitudinalPanel::FrogPilotLongitudinalPanel(FrogPilotSettingsWindow *
     } else if (param == "AccelerationProfile") {
       std::vector<QString> accelerationProfiles{tr("Standard"), tr("Eco"), tr("Sport"), tr("Sport+")};
       longitudinalToggle = new ButtonParamControl(param, title, desc, icon, accelerationProfiles);
-    } else if (param == "EquinoxAiGapMode") {
-      std::vector<QString> equinoxAiGapModes{tr("Off"), tr("Log"), tr("Signal"), tr("On")};
-      longitudinalToggle = new ButtonParamControl(param, title, desc, icon, equinoxAiGapModes);
     } else if (param == "EquinoxCamDecelRate") {
       std::map<float, QString> equinoxCamDecelLabels{{16, tr("Auto")}};
       for (int i = 17; i <= 20; ++i) {
@@ -992,7 +988,7 @@ void FrogPilotLongitudinalPanel::updateToggles() {
       setVisible &= !(parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal);
     }
 
-    else if (key == "EquinoxAiGapMode" || key == "EquinoxLaunchBoost" || key == "EquinoxPedalLevel") {
+    else if (key == "EquinoxLaunchBoost" || key == "EquinoxPedalLevel") {
       setVisible &= parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal;
     }
 

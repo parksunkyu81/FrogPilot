@@ -1,5 +1,7 @@
 # 이퀴녹스 AI 앞차 거리 설계
 
+> 2026-12-23 사용자 요청으로 AI 단계를 코드에서 뺐다(TR은 SHT/MID/LONG). 구현은 커밋 fb0b6f6a4에 있다.
+
 작성 2026-12-22. **1차 설계 기록이다.** 같은 날 로그로 다시 설계해 구현했고(출렁임 항 삭제, 표 변경), 최종 값은 [ai_follow_gap_detail_design.md](ai_follow_gap_detail_design.md)에 있다.
 
 ## 1. 결론

@@ -2,7 +2,6 @@
 import cereal.messaging as messaging
 
 from opendbc.car import create_button_events, structs
-from opendbc.car.gm.values import CAR as GM
 from openpilot.common.params import Params
 from openpilot.selfdrive.car.cruise import CRUISE_LONG_PRESS, ButtonType
 
@@ -23,11 +22,7 @@ class FrogPilotCard:
     self.pause_lateral = False
     self.pause_longitudinal = False
     self.rx_checks_invalid = False
-    # Equinox custom: Traffic is one of the four profiles of the HUD's TR tile, so it is kept like the others
-    self.equinox_pedal = CP.openpilotLongitudinalControl and CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and CP.enableGasInterceptorDEPRECATED
-    self.traffic_mode_enabled = bool(self.equinox_pedal and self.params.get_bool("EquinoxTrafficMode"))
-    # ... and so is AI, on top of the personality as well (Traffic wins if both were saved)
-    self.ai_gap_enabled = bool(self.equinox_pedal and not self.traffic_mode_enabled and self.params.get_bool("EquinoxAiGap"))
+    self.traffic_mode_enabled = False
 
     self.accel_press_count = 0
     self.decel_press_count = 0
@@ -43,9 +38,6 @@ class FrogPilotCard:
     self.ui_event_sock = messaging.sub_sock("frogpilotUIEvent")
 
   def handle_button_event(self, function, sm, frogpilot_toggles):
-    if function == frogpilot_variables.BUTTON_FUNCTIONS["PERSONALITY_PROFILE"]:
-      self.set_ai_gap(False)  # Equinox custom: selfdrived steps the personality under it, which AI would hide
-
     if sm["carControl"].longActive and function == frogpilot_variables.BUTTON_FUNCTIONS["EXPERIMENTAL_MODE"]:
       self.handle_experimental_mode(sm, frogpilot_toggles)
     elif sm["carControl"].longActive and function == frogpilot_variables.BUTTON_FUNCTIONS["FORCE_COAST"]:
@@ -55,22 +47,7 @@ class FrogPilotCard:
     elif (sm["carControl"].longActive or self.pause_longitudinal) and function == frogpilot_variables.BUTTON_FUNCTIONS["PAUSE_LONGITUDINAL"]:
       self.pause_longitudinal = not self.pause_longitudinal
     elif sm["carControl"].longActive and function == frogpilot_variables.BUTTON_FUNCTIONS["TRAFFIC_MODE"]:
-      self.set_traffic_mode(not self.traffic_mode_enabled)
-
-  def set_traffic_mode(self, enabled):
-    if enabled != self.traffic_mode_enabled:
-      self.traffic_mode_enabled = enabled
-      if self.equinox_pedal:
-        self.params.put_bool_nonblocking("EquinoxTrafficMode", enabled)
-    if enabled:
-      self.set_ai_gap(False)
-
-  def set_ai_gap(self, enabled):
-    if self.equinox_pedal and enabled != self.ai_gap_enabled:
-      self.ai_gap_enabled = enabled
-      self.params.put_bool_nonblocking("EquinoxAiGap", enabled)
-      if enabled:
-        self.set_traffic_mode(False)
+      self.traffic_mode_enabled = not self.traffic_mode_enabled
 
   def handle_experimental_mode(self, sm, frogpilot_toggles):
     if frogpilot_toggles.conditional_experimental_mode or frogpilot_toggles.slc_fallback_experimental_mode:
@@ -85,10 +62,6 @@ class FrogPilotCard:
         onroad_distance_button = msg.frogpilotUIEvent.distanceButtonPressed
         onroad_distance_button_events += create_button_events(onroad_distance_button, self.onroad_distance_button, {1: ButtonType.gapAdjustCruise})
         self.onroad_distance_button = onroad_distance_button
-      elif self.equinox_pedal and msg.frogpilotUIEvent.which() == "equinoxTrafficMode":
-        self.set_traffic_mode(msg.frogpilotUIEvent.equinoxTrafficMode)
-      elif self.equinox_pedal and msg.frogpilotUIEvent.which() == "equinoxAiGap":
-        self.set_ai_gap(msg.frogpilotUIEvent.equinoxAiGap)
 
     if onroad_distance_button_events:
       carState.buttonEvents = [*(be.copy() for be in carState.buttonEvents), *onroad_distance_button_events]
@@ -132,7 +105,6 @@ class FrogPilotCard:
     self.always_on_lateral.update(carState, frogpilotCarState, sm, frogpilot_toggles, self.rx_checks_invalid)
 
     frogpilotCarState.accelPressCount = self.accel_press_count
-    frogpilotCarState.equinoxAiGap = self.ai_gap_enabled and frogpilot_toggles.equinox_ai_gap_mode >= 2
     frogpilotCarState.decelPressCount = self.decel_press_count
     frogpilotCarState.distanceLongPressed = self.very_long_press_threshold > self.gap_counter >= self.long_press_threshold
     frogpilotCarState.distanceVeryLongPressed = self.gap_counter >= self.very_long_press_threshold
