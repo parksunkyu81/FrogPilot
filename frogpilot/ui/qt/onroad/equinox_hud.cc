@@ -909,10 +909,8 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     aiProfileColor = TILE_GREEN;
   }
 
-  // TR: FrogPilot's following time, the label the driving personality
-  // (Aggressive / Standard / Relaxed = SHT / MID / LONG, TASK-046).
-  static const char *const GAP_NAMES[] = {"SHT", "MID", "LONG"};
-  const QString tr_label = QString("TR(%1)").arg(QString(GAP_NAMES[std::clamp(data_.personality, 0, 2)]));
+  // TR: FrogPilot's following time, titled with the driving profile that sets it.
+  const QString tr_label = data_.traffic_mode ? "Traffic" : data_.personality == 2 ? "Relaxed" : "Standard";
   const QString tr_str = QString::number(data_.t_follow, 'f', 2);
 
   // WHEEL: the live steering angle as a rotating wheel; green hands-off,

@@ -62,6 +62,7 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.lat_active = car_control.getLatActive();
   d.t_follow = frogpilot_plan.getTFollow();
   d.personality = std::clamp(static_cast<int>(selfdrive_state.getPersonality()), 0, 2);
+  d.traffic_mode = fpsm["frogpilotCarState"].getFrogpilotCarState().getTrafficModeEnabled();
   d.pedal_level_setting = toggles.value(QLatin1String("equinox_pedal_level")).toInt(1);
   d.pedal_level_live = frogpilot_plan.getEquinoxPedalLevel();
   d.launch_boost = toggles.value(QLatin1String("equinox_launch_boost")).toBool();

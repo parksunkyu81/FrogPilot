@@ -11,7 +11,13 @@
 - 상태: 제안(equinox-tuning) / 반영(equinox-custom, 커밋) / 보류(이유)
 ```
 
-## 2026-12-23 (앞차 거리 네 성향·AI → SHT/MID/LONG으로 복귀)
+## 2026-12-23 (앞차 거리 Traffic/Standard/Relaxed 세 단계)
+- 분석한 세그먼트: 없음(사용자 요청). 근거: 12-21·12-22 재생에서 Relaxed가 Standard보다 브레이크 약 -10%, 마찰 에너지 -11%
+- 변경: SHT/MID/LONG 대신 468bb622f의 Traffic·Standard·Relaxed 거리 표를 되살림(값 그대로). Aggressive와 AI는 없음. 거리 배율 학습은 Standard에서만
+- 이 차에서 Aggressive가 저장돼 있으면 selfdrived가 Standard로 바꿈. 장치 설정과 The Pond의 Aggressive 항목도 숨김
+- 확인: UI 빌드와 실차는 미확인
+
+## 2026-12-23 (앞차 거리 네 성향·AI → SHT/MID/LONG으로 복귀, 바로 위 항목으로 대체됨)
 - 분석한 세그먼트: 없음(사용자 요청)
 - 변경: TR 단계를 468bb622f 이전 그대로 복원. 20km/h 이하 최소 거리만 SHT 0.8 / MID 0.9 / LONG 1.0초로 다르고, 30km/h부터는 세 단계가 같은 표(1.0초, 140km/h에서 1.3초). 거리 배율 학습은 다시 세 단계 모두에서 함
 - 제거: Traffic·Aggressive·Standard·Relaxed 거리 표와 AI 단계(fb0b6f6a4). 핸들 버튼의 Traffic 모드는 FrogPilot 원래 동작(1.0초 고정, 저장 안 됨)

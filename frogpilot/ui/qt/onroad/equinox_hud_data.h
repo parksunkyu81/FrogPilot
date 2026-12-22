@@ -38,7 +38,8 @@ struct EquinoxHudData {
   bool long_active = false;   // ACC tile: engaged and not paused by MAIN (brake does not count)
   bool lat_active = false;    // LKAS tile
   float t_follow = 0.0f;
-  int personality = 1;        // 0 SHT, 1 MID, 2 LONG
+  int personality = 1;        // 1 Standard, 2 Relaxed (never 0 Aggressive on this car)
+  bool traffic_mode = false;  // Traffic, on top of the personality
   int pedal_level_setting = 1;  // EquinoxPedalLevel: 0 LOW, 1 MID, 2 HIGH, 3 AUTO
   int pedal_level_live = 1;     // frogpilotPlan.equinoxPedalLevel (AUTO's current pick)
   bool launch_boost = false;    // EquinoxLaunchBoost (자동 출발 tile)

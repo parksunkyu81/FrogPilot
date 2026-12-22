@@ -67,6 +67,8 @@ class SelfdriveD:
 
     self.car_events = CarSpecificEvents(self.CP)
     self.equinox_car = self.CP.carFingerprint == "CHEVROLET_EQUINOX_CC"  # Equinox custom
+    # Equinox custom: no Aggressive on the comma-pedal Equinox: it cannot brake under openpilot (equinox_follow_gap.py)
+    self.no_aggressive = self.equinox_car and self.CP.openpilotLongitudinalControl and self.CP.enableGasInterceptorDEPRECATED
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -129,7 +131,7 @@ class SelfdriveD:
     self.logged_comm_issue = None
     self.not_running_prev = None
     self.experimental_mode = False
-    self.personality = self.params.get("LongitudinalPersonality", return_default=True)
+    self.personality = self.read_personality()
     self.recalibrating_seen = False
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
@@ -509,6 +511,8 @@ class SelfdriveD:
               self.frogpilot_toggles.distance_long_button_function == frogpilot_variables.BUTTON_FUNCTIONS["PERSONALITY_PROFILE"]):
         if self.display_timer > 0 or not self.has_menu:
           self.personality = (self.personality - 1) % 3
+          if self.no_aggressive and self.personality == log.LongitudinalPersonality.aggressive:
+            self.personality = int(log.LongitudinalPersonality.relaxed)
           self.params.put_nonblocking('LongitudinalPersonality', self.personality)
           self.events.add(EventName.personalityChanged)
         self.display_timer = 350
@@ -664,13 +668,20 @@ class SelfdriveD:
     # FrogPilot variables
     self.frogpilot_toggles = frogpilot_variables.get_frogpilot_toggles(self.sm)
 
+  def read_personality(self):
+    personality = self.params.get("LongitudinalPersonality", return_default=True)
+    if self.no_aggressive and personality == log.LongitudinalPersonality.aggressive:
+      personality = int(log.LongitudinalPersonality.standard)
+      self.params.put_nonblocking("LongitudinalPersonality", personality)
+    return personality
+
   def params_thread(self, evt):
     while not evt.is_set():
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
       self.experimental_mode = self.params.get_bool("ExperimentalMode") and self.CP.openpilotLongitudinalControl
-      self.personality = self.params.get("LongitudinalPersonality", return_default=True)
+      self.personality = self.read_personality()
       time.sleep(0.1)
 
   def run(self):

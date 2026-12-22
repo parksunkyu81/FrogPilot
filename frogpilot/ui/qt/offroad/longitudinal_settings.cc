@@ -988,6 +988,11 @@ void FrogPilotLongitudinalPanel::updateToggles() {
       setVisible &= !(parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal);
     }
 
+    // Equinox custom: no Aggressive on the pedal Equinox
+    else if (key == "AggressivePersonalityProfile" || aggressivePersonalityKeys.contains(key)) {
+      setVisible &= !(parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal);
+    }
+
     else if (key == "EquinoxLaunchBoost" || key == "EquinoxPedalLevel") {
       setVisible &= parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && parent->hasPedal;
     }

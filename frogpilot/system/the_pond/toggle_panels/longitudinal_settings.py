@@ -484,7 +484,7 @@ ROWS = [
     "order": 0,
     "path": ("Driving Controls", "GAS / BRAKE", "Driving Personalities"),
     "title": "Aggressive",
-    "visible": lambda context: None,
+    "visible": lambda context: context.car_reason(not equinox_pedal(context)),
     "widget": "navigation"
   },
   {

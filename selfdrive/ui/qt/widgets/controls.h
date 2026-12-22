@@ -249,6 +249,11 @@ public:
     button_group->button(id)->setChecked(true);
   }
 
+  // Equinox custom
+  void setVisibleButton(int id, bool visible) {
+    button_group->button(id)->setVisible(visible);
+  }
+
 signals:
   void buttonClicked(int id);
 

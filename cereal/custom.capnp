@@ -415,7 +415,7 @@ struct FrogPilotUIEvent @0xc2243c65e0340384 {
     experimentalModePressed @1 :Void;
     screenRecorderEvent @2 :FrogPilotOnroadEvent.EventName;
     speedLimitAccepted @3 :Void;
-    equinoxTrafficModeDEPRECATED @4 :Bool;  # Equinox custom: the four-profile TR tile, removed 2026-12-23
+    equinoxTrafficMode @4 :Bool;  # Equinox custom: the HUD's TR tile turns Traffic on / off
     equinoxAiGapDEPRECATED @5 :Bool;
   }
 }

@@ -898,6 +898,7 @@ SETTING_LABELS = {
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
   "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "On"}},
   "EquinoxStopCoast": {"name": "Comma Pedal Stop Coasting", "values": {0: "Off", 1: "Log Only"}},
+  "EquinoxTrafficMode": {"name": "Traffic Driving Profile"},
   "ExperimentalMode": {"name": "Experimental Mode"},
   "Fahrenheit": {"name": "Numerical Temperature Gauge (Fahrenheit)"},
   "ForceAutoTune": {"name": "Force Auto-Tune On"},

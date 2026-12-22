@@ -154,6 +154,12 @@ void FrogPilotUIState::downloadTheme(const QString &component, const QStringList
   pm->send("frogpilotUIRequest", msg);
 }
 
+void FrogPilotUIState::equinoxTrafficMode(bool enabled) {
+  MessageBuilder msg;
+  msg.initEvent().initFrogpilotUIEvent().setEquinoxTrafficMode(enabled);
+  pm->send("frogpilotUIEvent", msg);
+}
+
 void FrogPilotUIState::experimentalModePressed() {
   MessageBuilder msg;
   msg.initEvent().initFrogpilotUIEvent().setExperimentalModePressed();

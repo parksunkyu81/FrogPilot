@@ -214,6 +214,14 @@ void TogglesPanel::updateToggles() {
       experimental_mode_toggle->setEnabled(true);
       experimental_mode_toggle->setDescription(e2e_description);
       long_personality_setting->setEnabled(true);
+
+      // Equinox custom: no Aggressive on the comma-pedal Equinox (selfdrived turns it into Standard too)
+      const bool equinox_pedal = CP.getCarFingerprint() == "CHEVROLET_EQUINOX_CC" && CP.getEnableGasInterceptorDEPRECATED();
+      long_personality_setting->setVisibleButton(0, !equinox_pedal);
+      if (equinox_pedal && params.getInt("LongitudinalPersonality") == 0) {
+        params.putInt("LongitudinalPersonality", 1);
+        long_personality_setting->refresh();
+      }
     } else {
       // no long for now
       experimental_mode_toggle->setEnabled(false);
