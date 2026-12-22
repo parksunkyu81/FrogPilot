@@ -1723,6 +1723,8 @@ class FrogPilotVariables:
 
     # Equinox custom: the 0.8.14 comma-pedal level replaces the acceleration profile on this car
     toggle.equinox_pedal = toggle.openpilot_longitudinal and CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and CP.enableGasInterceptorDEPRECATED
+    toggle.equinox_pedal_level = self.get_value("EquinoxPedalLevel", cast=int, condition=toggle.equinox_pedal)
+    toggle.human_acceleration &= not toggle.equinox_pedal
     toggle.equinox_launch_boost = self.get_value("EquinoxLaunchBoost", condition=toggle.equinox_pedal)
     toggle.equinox_standstill_launch = self.get_value("EquinoxStandstillLaunch", condition=toggle.equinox_launch_boost)
     # Equinox custom: stop coasting (docs/equinox/stop_coast_design.md). 1 = log only: it never touches the plan or the pedal

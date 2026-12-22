@@ -41,7 +41,8 @@ struct EquinoxHudData {
   int personality = 1;        // 0 Aggressive, 1 Standard, 2 Relaxed
   bool traffic_mode = false;  // Traffic, on top of the personality
   bool ai_gap = false;        // AI, likewise
-  int pedal_level_live = 1;  // frogpilotPlan.equinoxPedalLevel: the Acceleration Profile in use, 0 Eco, 1 Standard, 2 Sport, 3 Sport+
+  int pedal_level_setting = 1;  // EquinoxPedalLevel: 0 LOW, 1 MID, 2 HIGH, 3 AUTO
+  int pedal_level_live = 1;     // frogpilotPlan.equinoxPedalLevel (AUTO's current pick)
   bool launch_boost = false;    // EquinoxLaunchBoost (자동 출발 tile)
 
   // Device column right of the tiles (deviceState, the sidebar's TEMP / CPU /
@@ -54,7 +55,7 @@ struct EquinoxHudData {
   int cpu_level = 0;
   int memory_level = 0;
 
-  // Gear / RPM tile column after 페달 상태 / 가속 프로필 (TASK-250, TASK-275): frogpilotCarState's
+  // Gear / RPM tile column after 페달 상태 / 페달 강도 (TASK-250, TASK-275): frogpilotCarState's
   // Equinox gear (0 unknown), the gear being shifted to, and the engine speed
   bool gear_seen = false;
   int gear_shifter = 0;       // carState.gearShifter

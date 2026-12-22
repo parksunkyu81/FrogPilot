@@ -58,7 +58,7 @@ static constexpr int CSC_CEM_GAP = 16;
 // Status tiles: the panel's left edge and one cell. The device strip (TEMP /
 // CPU / MEM, TASK-208) sits DEVICE_STRIP_GAP above the panel at its left edge,
 // two cells wide. With the device column shown the panel has a fifth column,
-// 기어 over RPM, after 페달 상태 / 가속 프로필 (TASK-275).
+// 기어 over RPM, after 페달 상태 / 페달 강도 (TASK-275).
 static constexpr int TILE_LEFT = 30;
 static constexpr int CELL_W = 139;
 static constexpr int CELL_H = 136;
@@ -894,14 +894,14 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   // Same colours as the ACC tile: green ON, red OFF.
   const QColor lkas_color = data_.lat_active ? TILE_GREEN : TILE_RED;
 
-  // 가속 프로필: the Acceleration Profile the planner is using (after the
-  // drive-mode mapping), frogpilotPlan.equinoxPedalLevel 0 Eco .. 3 Sport+; a
-  // tap steps it Eco -> Standard -> Sport -> Sport+ (equinoxTileTapped).
-  static const char *const ACCEL_PROFILE_NAMES[] = {"Eco", "Standard", "Sport", "Sport+"};
-  const int pedal_level = std::clamp(data_.pedal_level_live, 0, 3);
-  const QString pedal_profile = ACCEL_PROFILE_NAMES[pedal_level];
+  // 페달 강도: EquinoxPedalLevel; under AUTO the tile reads 페달 AUTO and shows
+  // the level the learner picked.
+  static const char *const LEVEL_NAMES[] = {"LOW", "MID", "HIGH"};
+  const bool pedal_auto = data_.pedal_level_setting == 3;
+  const int pedal_level = std::clamp(pedal_auto ? data_.pedal_level_live : data_.pedal_level_setting, 0, 2);
+  const QString pedal_profile = LEVEL_NAMES[pedal_level];
   QColor aiProfileColor;
-  if (pedal_level >= 2) {
+  if (pedal_level == 2) {
     aiProfileColor = TILE_RED;
   } else if (pedal_level == 1) {
     aiProfileColor = QColor(255, 185, 15, 220);
@@ -1229,15 +1229,14 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   cellValue(c_acc, data_.long_active ? "ON" : "OFF",
             data_.long_active ? TILE_GREEN : TILE_RED, "OFF");
 
-  // Row 2: TR, 가속 프로필, (RPM,) 자동 출발, LKAS. The first three take a tap (FrogPilotAnnotatedCameraWidget).
+  // Row 2: TR, 페달 강도, (RPM,) 자동 출발, LKAS. The first three take a tap (FrogPilotAnnotatedCameraWidget).
   const QRect c_tr = cell(0, 1);
   cellTitle(c_tr, tr_label);
   cellValue(c_tr, tr_str, TILE_GREEN, "8.88");
 
   const QRect c_profile = cell(1, 1);
-  cellTitle(c_profile, "가속 프로필");
-  // Each name as large as the cell takes it ("Standard" is the longest, so it is the smallest)
-  cellValue(c_profile, pedal_profile, aiProfileColor, pedal_profile);
+  cellTitle(c_profile, pedal_auto ? "페달 AUTO" : "페달 강도");
+  cellValue(c_profile, pedal_profile, aiProfileColor, "HIGH");
 
   const QRect c_launch = cell(2 + after_gear, 1);
   cellTitle(c_launch, "자동 출발");

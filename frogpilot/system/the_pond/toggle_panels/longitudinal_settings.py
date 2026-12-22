@@ -84,8 +84,17 @@ def slc_mapbox_filler_visible(context):
   return context.level_reason("SLCMapboxFiller") or context.set_reason("MapboxPublicKey")
 
 
+def equinox_pedal(context):
+  # Equinox custom: the comma-pedal level (LOW / MID / HIGH / AUTO) replaces the acceleration profiles on this car
+  return context.car_fingerprint == "CHEVROLET_EQUINOX_CC" and context.has_pedal
+
+
+def acceleration_profile_visible(context, key):
+  return context.level_reason(key) or context.car_reason(not equinox_pedal(context))
+
+
 def start_accel_visible(context):
-  human_acceleration = context.params.get_bool("LongitudinalTune") and context.params.get_bool("HumanAcceleration")
+  human_acceleration = not equinox_pedal(context) and context.params.get_bool("LongitudinalTune") and context.params.get_bool("HumanAcceleration")
   return (context.level_reason("StartAccel") or context.car_reason(context.has_starting_state) or
           context.setting_reason(not human_acceleration, "HumanAcceleration", wanted=False))
 
@@ -117,6 +126,7 @@ ROWS = [
     "order": 0,
     "path": ("Driving Controls", "GAS / BRAKE", "Acceleration and Braking"),
     "title": "Acceleration Profile",
+    "visible": lambda context: acceleration_profile_visible(context, "AccelerationProfile"),
     "widget": "select"
   },
   {
@@ -140,6 +150,7 @@ ROWS = [
     "order": 2,
     "path": ("Driving Controls", "GAS / BRAKE", "Acceleration and Braking"),
     "title": "Human-Like Acceleration",
+    "visible": lambda context: acceleration_profile_visible(context, "HumanAcceleration"),
     "widget": "toggle"
   },
   {
@@ -803,7 +814,8 @@ ROWS = [
     "key": "MapGears",
     "order": 4,
     "path": ("Driving Controls", "GAS / BRAKE", "Quality of Life"),
-    "sub_toggles": ({"key": "MapAcceleration", "label": "Acceleration"}, {"key": "MapDeceleration", "label": "Deceleration"}),
+    "sub_toggles": ({"key": "MapAcceleration", "label": "Acceleration", "visible": lambda context: context.car_reason(not equinox_pedal(context))},
+                    {"key": "MapDeceleration", "label": "Deceleration"}),
     "title": "Map Accel/Decel to Gears",
     "visible": lambda context: context.level_reason("MapGears") or context.car_reason(context.can_map_gears),
     "widget": "button_toggle"

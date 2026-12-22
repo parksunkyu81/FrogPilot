@@ -1,19 +1,14 @@
 #!/usr/bin/env python3
-"""Equinox custom: the 0.8.14 fork's comma-pedal level tables behind FrogPilot's Acceleration Profile.
+"""Equinox custom: the 0.8.14 fork's comma-pedal level (LOW / MID / HIGH / AUTO) on FrogPilot.
 
-Since 2026-12-22 the owner drives with FrogPilot's own Acceleration Profile (and, if wanted, Human-Like
-Acceleration and the drive-mode mapping) instead of the separate LOW / MID / HIGH / AUTO setting. On
-the comma-pedal Equinox each profile keeps this car's tuned numbers (PROFILE_LEVELS): Eco = LOW,
-Standard = MID, Sport = HIGH, and Sport+ one step above HIGH. FrogPilot's own Eco / Sport tables are
-not used here. The AUTO learner below is no longer run (update_profile replaces update); its jam
-detector still serves equinox_follow_gap.
-
-The levels come from the owner's 0.8.14 fork (comma_pedal_profile.py, comma_pedal_auto.py,
-traffic_state.py there). Their ceilings were retuned on 2026-12-23 against the owner's own
-acceleration (CEILINGS); the rise rates are still the 0.8.14 ones.
+On the comma-pedal Equinox this replaces FrogPilot's Acceleration Profile (and Human-Like
+Acceleration). The owner tuned these levels on this car over many drives in the 0.8.14 fork
+(comma_pedal_profile.py, comma_pedal_auto.py, traffic_state.py there), so the numbers below are
+carried over unchanged. (From 2026-12-22 to 23 the Acceleration Profile drove this car instead; the
+owner went back to the levels. The profiles' tables stay at PROFILE_*, unused and off the menus.)
 
 A level changes two things only:
-  * the planner's cruise acceleration ceiling (CEILINGS), and
+  * the planner's cruise acceleration ceiling: the MID table times the level's gain, and
   * how fast the pedal may rise (carcontroller multiplies its rise rate by RISE_SCALE).
 It never touches the deceleration floor: this car cannot brake under openpilot.
 
@@ -45,32 +40,37 @@ import numpy as np
 KPH_TO_MS = 1 / 3.6
 
 LEVELS = ("low", "mid", "high")
-LEVEL_IDS = {"low": 0, "mid": 1, "high": 2, "sport_plus": 3}  # frogpilotPlan.equinoxPedalLevel
-# AccelerationProfile (0 Standard, 1 Eco, 2 Sport, 3 Sport+) -> this car's table
-PROFILE_LEVELS = {0: "mid", 1: "low", 2: "high", 3: "sport_plus"}
+LEVEL_IDS = {"low": 0, "mid": 1, "high": 2, "sport_plus": 3}  # frogpilotPlan.equinoxPedalLevel; sport_plus: profiles only
 PARAM_AUTO = 3  # EquinoxPedalLevel: 0 LOW, 1 MID, 2 HIGH, 3 AUTO
 
-# ---- ceiling and rise ----
-# Cruise acceleration ceiling per level, m/s^2 (rows below: 0 / 20 / 30 / 60 / 80 / 100 / 130 km/h).
-# Retuned 2026-12-23 so that from 10 to 60 km/h each level sits at the same share of the owner's own gas presses
-# (sustained 0.5 s peak, ~1450 press samples from the 11-18..11-20 and 12-21/22 drives):
-#   Eco ~50 %, Standard ~63 %, Sport ~75 %, Sport+ ~88 %   (the 0 km/h column is unchanged)
-# The 0.8.14 MID table sagged to 55 % at 20-45 km/h, 15 % above LOW and 35 % under HIGH, so Eco and Standard
-# felt alike and Standard -> Sport was a jump. Over 60 km/h there are too few presses: there the levels keep
-# even steps between the 0.8.14 LOW and HIGH ends, with Standard raised (12-16/17: MID's 0.50-0.54 over
-# 80 km/h drew the "more" presses).
-# Before: LOW 1.15 0.98 0.73 0.61 0.50 0.38 0.32, MID 1.32 1.14 0.85 0.72 0.65 0.50 0.42,
-#         HIGH 1.55 1.36 1.30 1.05 0.85 0.69 0.55, Sport+ 1.85 1.63 1.56 1.26 1.02 0.83 0.66
+# ---- ceiling and rise (0.8.14 comma_pedal_profile.py / longitudinal_planner.py) ----
+# The MID ceiling is 0.8.14's _A_CRUISE_MAX_V_FOLLOWING; the gains are shares of it. m/s^2:
+#   km/h     0     20    30    60    80    100   130
+#   LOW    1.15  0.98  0.73  0.61  0.50  0.38  0.32
+#   MID    1.32  1.14  0.85  0.72  0.65  0.50  0.42
+#   HIGH   1.55  1.36  1.30  1.05  0.85  0.69  0.55
 SPEED_BP = [kph * KPH_TO_MS for kph in (0., 20., 30., 60., 80., 100., 130.)]
-CEILINGS = {
+MID_CEILING = [1.32, 1.14, 0.85, 0.72, 0.65, 0.50, 0.42]
+GAINS = {
+  "low": [0.87, 0.86, 0.86, 0.85, 0.77, 0.76, 0.76],
+  "mid": [1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00],
+  "high": [1.17, 1.19, 1.53, 1.46, 1.31, 1.38, 1.31],
+}
+# A level change while the pedal is working moves the gain at this rate instead of jumping.
+GAIN_SLEW_PER_S = 0.16
+RISE_SCALE = {"low": 0.90, "mid": 1.15, "high": 1.40}
+
+# ---- Acceleration Profile (hidden since 2026-12-23, update_profile is not called) ----
+# AccelerationProfile (0 Standard, 1 Eco, 2 Sport, 3 Sport+) -> table. m/s^2 at SPEED_BP, retuned 2026-12-23 to
+# ~50 / 64 / 75 / 88 % of the owner's own gas presses from 10 to 60 km/h (tuning-log.md).
+PROFILE_LEVELS = {0: "mid", 1: "low", 2: "high", 3: "sport_plus"}
+PROFILE_CEILINGS = {
   "low": [1.15, 0.96, 0.84, 0.60, 0.50, 0.40, 0.32],
   "mid": [1.32, 1.17, 1.04, 0.77, 0.67, 0.56, 0.46],
   "high": [1.55, 1.40, 1.27, 1.00, 0.84, 0.69, 0.55],
   "sport_plus": [1.85, 1.70, 1.56, 1.26, 1.02, 0.83, 0.66],
 }
-# A level change while the pedal is working moves the gain at this rate instead of jumping.
-GAIN_SLEW_PER_S = 0.16
-RISE_SCALE = {"low": 0.90, "mid": 1.15, "high": 1.40, "sport_plus": 1.50}  # 1.50: carcontroller's cap
+PROFILE_RISE_SCALE = {**RISE_SCALE, "sport_plus": 1.50}  # 1.50: carcontroller's cap
 
 # ---- AUTO learner (0.8.14 comma_pedal_auto.py) ----
 PUSH_ACCEL = 0.2              # m/s^2 accel command that counts as accelerating
@@ -113,25 +113,24 @@ def level_name(param_value):
   return LEVELS[value] if 0 <= value < len(LEVELS) else "mid"
 
 
+def level_gain(level, v_ego):
+  return float(np.interp(max(v_ego, 0.), SPEED_BP, GAINS[level]))
+
+
+def mid_ceiling(v_ego):
+  return float(np.interp(max(v_ego, 0.), SPEED_BP, MID_CEILING))
+
+
 def profile_level(profile):
-  """AccelerationProfile value -> level name; anything unknown is Standard (MID)."""
+  """AccelerationProfile value -> table name; anything unknown is Standard."""
   try:
     return PROFILE_LEVELS.get(int(profile), "mid")
   except (TypeError, ValueError):
     return "mid"
 
 
-def level_ceiling(level, v_ego):
-  return float(np.interp(max(v_ego, 0.), SPEED_BP, CEILINGS[level]))
-
-
-def mid_ceiling(v_ego):
-  return level_ceiling("mid", v_ego)
-
-
-def level_gain(level, v_ego):
-  """The level's ceiling as a share of Standard's; a level change slews this share."""
-  return level_ceiling(level, v_ego) / mid_ceiling(v_ego)
+def profile_ceiling(level, v_ego):
+  return float(np.interp(max(v_ego, 0.), SPEED_BP, PROFILE_CEILINGS[level]))
 
 
 class JamDetector:
@@ -358,16 +357,17 @@ class EquinoxPedalLevel:
       level = self.auto.level
     else:
       level = level_name(param_value)
-    return self._apply(dt, level, v_ego, long_active)
+    return self._apply(dt, level, mid_ceiling(v_ego), level_gain(level, v_ego), RISE_SCALE[level], long_active)
 
   def update_profile(self, dt, profile, v_ego, long_active):
-    """The ceiling for FrogPilot's Acceleration Profile on this car (PROFILE_LEVELS); no AUTO."""
+    """The ceiling for FrogPilot's Acceleration Profile on this car (hidden: nothing calls it now)."""
     self.t += dt
     self.is_auto = False
-    return self._apply(dt, profile_level(profile), v_ego, long_active)
+    level = profile_level(profile)
+    base = profile_ceiling("mid", v_ego)
+    return self._apply(dt, level, base, profile_ceiling(level, v_ego) / base, PROFILE_RISE_SCALE[level], long_active)
 
-  def _apply(self, dt, level, v_ego, long_active):
-    target_gain = level_gain(level, v_ego)
+  def _apply(self, dt, level, base, target_gain, rise_scale, long_active):
     if self.gain is None or not long_active:
       self.gain = target_gain
       self.changing = False
@@ -381,6 +381,6 @@ class EquinoxPedalLevel:
         self.gain = target_gain
 
     self.level = level
-    self.max_accel = mid_ceiling(v_ego) * self.gain
-    self.rise_scale = RISE_SCALE[level]
+    self.max_accel = base * self.gain
+    self.rise_scale = rise_scale
     return self.max_accel
