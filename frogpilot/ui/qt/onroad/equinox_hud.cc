@@ -70,7 +70,7 @@ static constexpr int DEVICE_STRIP_GAP = 12;
 static constexpr int DEVICE_COL_MIN_WIDTH = 2000;
 // The one green and the one red of every tile and the device strip
 static const QColor TILE_GREEN(120, 255, 120, 200);
-static const QColor TILE_RED(254, 32, 32, 200);
+static const QColor TILE_RED(255, 80, 40, 255);   // orange-red, brighter than the old (254, 32, 32, 200), which read dark on the panel
 
 // Right column (0.8.14 onroad.h): the turn-info box and the route map above it,
 // RIGHT_COLUMN_W wide, everything in the box scaled by RIGHT_COLUMN_K.
