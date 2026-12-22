@@ -44,12 +44,12 @@ static constexpr int NDA_BADGE_X = SPEED_GROUP_X;
 static constexpr int SPEED_BUMP_CAM_TYPE = 22;
 static constexpr int PARKING_CAM_TYPE = 17;
 
-// Gap between the wheel unit and the CEM box right of it, as the wheel keeps
-// off the speed-limit board (0.8.14 WHEEL_GAP).
-static constexpr int WHEEL_GAP = 22;
-// The CEM box's bottom sits this many widget pixels above the angle badge's,
-// as in the approved layout (docs/equinox/hud_layout_cem.html, TASK-093).
-static constexpr int CEM_BADGE_LIFT = 3;
+// Gap on each side of the wheel card (the speed-limit board left of it, the CEM
+// box right of it): the same as between the speed panel and the board.
+static constexpr int WHEEL_GAP = SPEED_BOARD_PANEL_GAP;
+// The CEM box's bottom sits this many widget pixels above the wheel card's;
+// 0 keeps them level (it was 3 above the old angle badge, TASK-093).
+static constexpr int CEM_BADGE_LIFT = 0;
 // Gap between the turn-info box and what keeps left of it (the road name)
 static constexpr int CSC_TURN_GAP = 22;
 // The CSC box sits on the CEM box, this many widget pixels above it (TASK-362)
@@ -475,7 +475,8 @@ void EquinoxHud::drawSpeed(QPainter &p) {
   const QPointF bgC = bgBase.center();
   const QRectF bgFixed(bgC.x() - bgW / 2.0, bgC.y() - bgH / 2.0, bgW, bgH);
 
-  const QColor panelBgColor(77, 77, 77, 144);
+  // The speed-limit board's and the wheel card's background, so the three cards match (was 77, 77, 77, 144)
+  const QColor panelBgColor(0, 0, 0, 166);
 
   // Top: the cruise set speed. Middle: the current speed. Bottom: the target
   // FrogPilot is actually driving to (vCruise: SLC / CSC applied), 0.8.14's
@@ -507,54 +508,60 @@ void EquinoxHud::drawSpeed(QPainter &p) {
 
   p.setPen(Qt::NoPen);
   p.setBrush(panelBgColor);
-  p.drawRoundedRect(panelBg, 22 * SPEED_GROUP_K, 22 * SPEED_GROUP_K);
+  p.drawRoundedRect(panelBg, 32 * SPEED_GROUP_K, 32 * SPEED_GROUP_K);   // the board's corner
 
   const int panel_cx = (int)panelContent.center().x();
   const int panel_cy = (int)panelContent.center().y();
-  const int lineGap = (int)(panelContent.height() * 0.33);
-
-  const int unifiedFont = (int)std::lround(70 * SPEED_GROUP_K);
+  // The three numbers all at the current speed's size, in thirds of the panel;
+  // one too wide for the panel ("MAX") alone is shrunk to fit.
   const int unifiedSpdFont = (int)std::lround(100 * SPEED_GROUP_K);
+  const int third = (int)std::lround(panelContent.height() / 3.0);
+  const int row_cy[3] = {panel_cy - third + 4, panel_cy, panel_cy + third - 4};
+  const int max_text_w = (int)panelBg.width() - 24;
 
   // drawTextWithColor takes a baseline: centre each number by the height of "8".
   static auto *eight_h = new QHash<QString, int>;
   auto baselineAt = [&](int center_y) {
     const QString key = p.font().key();
     auto it = eight_h->find(key);
-    if (it == eight_h->end()) it = eight_h->insert(key, QFontMetrics(p.font()).boundingRect("8").height());
+    if (it == eight_h->end()) it = eight_h->insert(key, QFontMetrics(p.font()).tightBoundingRect("8").height());
     return center_y + it.value() / 2;
+  };
+  static auto *fit_pt = new QHash<QString, int>;
+  int baseline[3] = {0, 0, 0}, cap_h[3] = {0, 0, 0};
+  auto drawRow = [&](int row, const QString &text, const QColor &color) {
+    auto it = fit_pt->find(text);
+    if (it == fit_pt->end()) {
+      int pt = unifiedSpdFont;
+      for (; pt > 20; pt--) {
+        configFont(p, "Inter", pt, "Bold");
+        if (QFontMetrics(p.font()).horizontalAdvance(text) <= max_text_w) break;
+      }
+      it = fit_pt->insert(text, pt);
+    }
+    configFont(p, "Inter", it.value(), "Bold");
+    baseline[row] = baselineAt(row_cy[row]);
+    cap_h[row] = eight_h->value(p.font().key());
+    drawTextWithColor(p, panel_cx, baseline[row], text, color);
   };
 
   const QColor cruiseGreen(120, 255, 120, 200);
   const QColor naWhite(255, 255, 255, 180);
   const QColor applyOrange(255, 127, 0, 200);
 
-  configFont(p, "Inter", unifiedFont, "Bold");
-  const int y_cruise = baselineAt(panel_cy - lineGap);
   if (is_cruise_set) {
-    drawTextWithColor(p, panel_cx, y_cruise, QString::number(to_display_speed(data_.cruise_kph)), cruiseGreen);
+    drawRow(0, QString::number(to_display_speed(data_.cruise_kph)), cruiseGreen);
   } else {
-    drawTextWithColor(p, panel_cx, y_cruise, "N/A", naWhite);
+    drawRow(0, "N/A", naWhite);
   }
-
-  configFont(p, "Inter", unifiedSpdFont, "Bold");
-  const int cur_speed_lift = lineGap / 20;
-  drawTextWithColor(p, panel_cx, baselineAt(panel_cy - cur_speed_lift), QString::number((int)(cur_speed + 0.5f)), speedColor);
-
+  drawRow(1, QString::number((int)(cur_speed + 0.5f)), speedColor);
   const QString strApply = (is_cruise_set && data_.apply_kph > 0.f) ? QString::number(to_display_speed(data_.apply_kph)) : QString("MAX");
-  configFont(p, "Inter", unifiedFont, "Bold");
-  drawTextWithColor(p, panel_cx, baselineAt(panel_cy + lineGap), strApply, applyOrange);
+  drawRow(2, strApply, applyOrange);
 
   // Thin dividers midway between the glyphs' ink.
   {
-    const int base_cruise = y_cruise;
-    const int base_apply = baselineAt(panel_cy + lineGap);
-    const qreal cap_small = QFontMetrics(p.font()).tightBoundingRect("8").height();
-    configFont(p, "Inter", unifiedSpdFont, "Bold");
-    const int base_cur = baselineAt(panel_cy - cur_speed_lift);
-    const qreal cap_big = QFontMetrics(p.font()).tightBoundingRect("8").height();
-    const qreal y_top = (base_cruise + (base_cur - cap_big)) / 2.0;
-    const qreal y_bot = (base_cur + (base_apply - cap_small)) / 2.0;
+    const qreal y_top = (baseline[0] + (baseline[1] - cap_h[1])) / 2.0;
+    const qreal y_bot = (baseline[1] + (baseline[2] - cap_h[2])) / 2.0;
     const qreal half_w = panelBg.width() * 0.35;
     p.setPen(QPen(QColor(255, 255, 255, 110), 2, Qt::SolidLine, Qt::RoundCap));
     p.drawLine(QPointF(panel_cx - half_w, y_top), QPointF(panel_cx + half_w, y_top));
@@ -652,12 +659,12 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
   int y_start = base_y_start + y_shift;
   if (!show_sign && !show_cam_or_section) y_start = road_y_start;
 
-  // A sign or camera board's distance pill ends on the speed panel's bottom edge.
-  if ((show_sign || show_cam_or_section) && speed_panel_bottom_ > 0) {
-    const int board_h = S(SPEED_BOARD_W);
-    const int pill_end = board_h + S(15) + S(55) + S(10) + S(10);
-    y_start = std::clamp(speed_panel_bottom_ - pill_end, base_y_start, std::max(base_y_start, height() - pill_end));
-  }
+  // Every board is one card level with the speed panel's top and bottom, like
+  // the wheel card: a sign or camera board keeps its square sign at the top and
+  // its distance in the card below it; the road limit sign fills the card.
+  const bool panel_known = speed_panel_top_ > 0 && speed_panel_bottom_ > speed_panel_top_;
+  const int card_h = panel_known ? speed_panel_bottom_ - speed_panel_top_ : 0;
+  if (panel_known) y_start = speed_panel_top_;
   speed_board_top_ = y_start;
 
   if (activeNDA > 0) {
@@ -673,6 +680,14 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
   auto draw_dist_pill = [&](int pill_board_w, int pill_board_h, int dist) {
     const QString s_dist = dist < 1000 ? QString("%1m").arg(dist) : QString::number(dist / 1000.f, 'f', 1) + "km";
     configFont(p, "Inter", S(55), "Bold");
+    if (card_h > pill_board_h) {
+      // In the card under the sign, where the wheel card has its angle
+      const QRect rc(x_start, y_start + pill_board_h, pill_board_w, card_h - pill_board_h);
+      p.setBrush(Qt::NoBrush);
+      p.setPen(QColor(255, 255, 255, 230));
+      p.drawText(rc, Qt::AlignCenter, s_dist);
+      return;
+    }
     const int w_txt = QFontMetrics(p.font()).horizontalAdvance(s_dist);
     const int pad = S(10);
     const int center_x = x_start + pill_board_w / 2;
@@ -692,7 +707,7 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
     const int board_height = board_width;
     p.setPen(Qt::NoPen);
     p.setBrush(bgColor);
-    p.drawRoundedRect(QRectF(x_start, y_start, board_width, board_height), corner_radius, corner_radius);
+    p.drawRoundedRect(QRectF(x_start, y_start, board_width, std::max(board_height, card_h)), corner_radius, corner_radius);
 
     const int pad = S(14);
     const QRectF sign_rect(x_start + pad, y_start + pad, board_width - 2 * pad, board_height - 2 * pad);
@@ -705,7 +720,7 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
     const int board_height = board_width;
     p.setPen(Qt::NoPen);
     p.setBrush(bgColor);
-    p.drawRoundedRect(QRectF(x_start, y_start, board_width, board_height), corner_radius, corner_radius);
+    p.drawRoundedRect(QRectF(x_start, y_start, board_width, std::max(board_height, card_h)), corner_radius, corner_radius);
 
     QRect board_rect(x_start, y_start, board_width, board_width);
     int padding = S(14);
@@ -730,10 +745,10 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
     draw_dist_pill(board_width, board_height, left_dist);
   } else if (show_road) {
     const int board_width = S(210);
-    const int board_height = S(275);
+    const int board_height = card_h > 0 ? card_h : S(275);
     p.setPen(Qt::NoPen);
     p.setBrush(bgColor);
-    p.drawRoundedRect(QRectF(x_start, y_start, board_width, board_height), corner_radius, corner_radius);
+    p.drawRoundedRect(QRectF(x_start, y_start, board_width, std::max(board_height, card_h)), corner_radius, corner_radius);
 
     QRectF board_rect(x_start, y_start, board_width, board_height);
     int padding = S(14);
@@ -763,7 +778,7 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
       QRect text_rect = getRect(p, Qt::AlignCenter, str);
       QRect b_rect(board_rect.x(), board_rect.y() + board_rect.height() / 2, board_rect.width(), board_rect.height() / 2);
       text_rect.moveCenter({b_rect.center().x(), 0});
-      text_rect.moveTop(b_rect.top() + S(3));
+      text_rect.moveTop(b_rect.top() + std::max(S(3), (b_rect.height() - text_rect.height()) / 2 - S(8)));   // centred in the taller card
       p.setPen(QColor(0, 0, 0, 255));
       p.drawText(text_rect, Qt::AlignCenter, str);
     }
@@ -859,7 +874,8 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   const QFontMetrics angle_fm(p.font());
   const int angle_ref_w = angle_fm.horizontalAdvance("-888°");
   const int badge_min_w = angle_ref_w + 38;
-  const int wheel_unit_w = std::max(wheel_d, badge_min_w);
+  // The wheel and its angle share one card as wide as the speed-limit board
+  const int wheel_unit_w = std::max({wheel_d, badge_min_w, SPEED_BOARD_DRAWN_W});
   const int wheel_cx = speed_panel_right_ + WHEEL_GAP + wheel_unit_w / 2;
 
   // 페달 신호: the comma pedal command (0..0.85).
@@ -909,13 +925,22 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   const QString tr_str = QString::number(data_.t_follow, 'f', 2);
 
   // WHEEL: the live steering angle as a rotating wheel; green hands-off,
-  // black hands-on, orange at the 300 torque cap.
+  // black hands-on, orange at the 300 torque cap. Wheel and angle sit on one
+  // dark card in the speed-limit board's style, level with the speed panel
+  // top and bottom; the wheel as far from the card's top as from its sides.
   int angle_badge_bottom = 0;
   {
     const float steer_angle_deg = data_.steering_angle;
-    const int wheel_cy = wheel_row_cy + (y1 - y2) * 3 / 20;
+    const int old_wheel_cy = wheel_row_cy + (y1 - y2) * 3 / 20;
+    const bool panel_known = speed_panel_top_ > 0 && speed_panel_bottom_ > speed_panel_top_;
+    const int card_top = panel_known ? speed_panel_top_ : old_wheel_cy - wheel_d / 2 - (wheel_unit_w - wheel_d) / 2;
+    const int card_bottom = panel_known ? speed_panel_bottom_ : old_wheel_cy + wheel_base_d / 2 + 10 + angle_fm.height() + 24;
+    const QRectF wheel_card(wheel_cx - wheel_unit_w / 2.0, card_top, wheel_unit_w, card_bottom - card_top);
+    const int wheel_cy = card_top + (wheel_unit_w - wheel_d) / 2 + wheel_d / 2;
 
     p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 166));   // the speed-limit board's card
+    p.drawRoundedRect(wheel_card, std::lround(32 * SPEED_GROUP_K), std::lround(32 * SPEED_GROUP_K));
     p.setBrush(steer_torque >= STEER_MAX_COUNTS ? QColor(255, 140, 0, 230)
                : data_.steering_pressed ? QColor(0, 0, 0, 220) : QColor(23, 134, 68, 220));
     p.drawEllipse(wheel_cx - wheel_d / 2, wheel_cy - wheel_d / 2, wheel_d, wheel_d);
@@ -927,20 +952,14 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     p.drawPixmap(-ic_wheel.width() / 2, -ic_wheel.height() / 2, ic_wheel);
     p.restore();
 
-    // Angle badge centred under the wheel, sized from "-888°" so it never moves.
+    // The angle centred in the card under the wheel, where the board has its distance
     const QString angle_text = QString("%1°").arg(static_cast<int>(std::lround(steer_angle_deg)));
     configFont(p, "Open Sans", 43, "Bold");
-    const int angle_w = badge_min_w;
-    const int angle_h = angle_fm.height() + 24;
-    int angle_left = wheel_cx - angle_w / 2;
-    angle_left = std::max(angle_left, speed_panel_right_ + 10);
-    angle_left = std::clamp(angle_left, 12, std::max(12, width() - angle_w - 12));
-    const QRect angle_rect(angle_left, wheel_cy + wheel_base_d / 2 + 10, angle_w, angle_h);
-    angle_badge_bottom = angle_rect.top() + angle_rect.height();
+    const int angle_top = wheel_cy + wheel_d / 2;
+    const int angle_h = angle_fm.height() + 24;   // the NDA badge below keeps the old badge height
+    const QRect angle_rect(static_cast<int>(wheel_card.left()), angle_top, wheel_unit_w, card_bottom - angle_top);
+    angle_badge_bottom = card_bottom;
 
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 160));
-    p.drawRoundedRect(angle_rect, 10, 10);
     p.setPen(QColor(0, 255, 0, 255));
     p.drawText(angle_rect, Qt::AlignCenter, angle_text);
     p.setPen(Qt::NoPen);
