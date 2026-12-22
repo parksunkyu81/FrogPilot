@@ -44,6 +44,8 @@ def test_profile_pick():
   assert gap.gap_profile(P.standard) == "standard"
   assert gap.gap_profile(P.relaxed) == "relaxed"
   assert gap.gap_profile(P.relaxed, traffic_mode=True) == "traffic"
+  assert gap.gap_profile(P.relaxed, ai=True) == "ai"
+  assert gap.gap_profile(P.relaxed, traffic_mode=True, ai=True) == "traffic"
 
 
 def test_profile_change_never_jumps():
@@ -109,14 +111,15 @@ def make_card(monkeypatch, car=GM.CHEVROLET_EQUINOX_CC):
   return frogpilot_card.FrogPilotCard(CP, None, None)
 
 
-def tap(card, monkeypatch, enabled):
-  event = custom.FrogPilotUIEvent.new_message(equinoxTrafficMode=enabled)
+def tap(card, monkeypatch, enabled, tile="equinoxTrafficMode", mode=3):
+  event = custom.FrogPilotUIEvent.new_message(**{tile: enabled})
   monkeypatch.setattr(frogpilot_card.messaging, "drain_sock", lambda sock: [SimpleNamespace(frogpilotUIEvent=event)])
   toggles = SimpleNamespace(distance_button_function=0, distance_long_button_function=0, distance_very_long_button_function=0,
-                            lkas_button_function=0)
+                            lkas_button_function=0, equinox_ai_gap_mode=mode)
   CS = SimpleNamespace(buttonEvents=[], brakePressed=False, gasPressed=False, canValid=True, gearShifter=None, standstill=False, vEgo=0.)
   FPCS = SimpleNamespace(distancePressed=False, speedSensorsDisagree=False, pauseLongitudinal=False)
-  return card.update(CS, FPCS, {"pandaStates": []}, toggles).trafficModeEnabled
+  FPCS = card.update(CS, FPCS, {"pandaStates": []}, toggles)
+  return FPCS.trafficModeEnabled if tile == "equinoxTrafficMode" else FPCS.equinoxAiGap
 
 
 def test_traffic_is_saved(monkeypatch):
@@ -135,3 +138,23 @@ def test_other_cars_do_not_save_traffic(monkeypatch):
   card = make_card(monkeypatch, car="OTHER")
   assert not card.traffic_mode_enabled
   assert not tap(card, monkeypatch, True)
+
+
+def test_ai_is_saved_and_takes_turns_with_traffic(monkeypatch):
+  monkeypatch.setattr(FakeParams, "store", {})
+  card = make_card(monkeypatch)
+  assert tap(card, monkeypatch, True, "equinoxAiGap")
+  assert make_card(monkeypatch).ai_gap_enabled                # the next drive
+  assert tap(card, monkeypatch, True)                         # Traffic turns AI off ...
+  assert not card.ai_gap_enabled and not FakeParams.store["EquinoxAiGap"]
+  assert tap(card, monkeypatch, True, "equinoxAiGap")         # ... and AI turns Traffic off
+  assert not card.traffic_mode_enabled and not FakeParams.store["EquinoxTrafficMode"]
+  # the distance button steps the personality, so it leaves AI
+  card.handle_button_event(1, {"carControl": SimpleNamespace(longActive=True)}, None)
+  assert not card.ai_gap_enabled
+
+
+def test_ai_needs_its_mode_and_this_car(monkeypatch):
+  monkeypatch.setattr(FakeParams, "store", {"EquinoxAiGap": True})
+  assert not tap(make_card(monkeypatch), monkeypatch, True, "equinoxAiGap", mode=1)
+  assert not tap(make_card(monkeypatch, car="OTHER"), monkeypatch, True, "equinoxAiGap")

@@ -43,6 +43,8 @@ import numpy as np
 
 from cereal import log
 
+from openpilot.common.swaglog import cloudlog
+from openpilot.frogpilot.controls.lib.equinox_ai_gap import AiGap
 from openpilot.frogpilot.controls.lib.equinox_pedal_level import JamDetector
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import COMFORT_BRAKE, STOP_DISTANCE
 
@@ -56,18 +58,22 @@ BAND_WIDTH_S = (0.4, 0.4 + 0.1 * 20.0 / 30.0, 0.5, 0.5, 0.5, 0.4, 0.3)   # 0.8.1
 
 STANDARD = "standard"
 TRAFFIC = "traffic"
+AI = "ai"
 # profile: (floor per FLOOR_BP_KPH, band width per BAND_BP_KPH)
 PROFILES = {
   TRAFFIC: (FLOOR_TR_S, (0.2, 0.2, 0.25, 0.3, 0.5, 0.4, 0.3)),
   "aggressive": (FLOOR_TR_S, (0.2,) * len(BAND_BP_KPH)),
   STANDARD: (FLOOR_TR_S, BAND_WIDTH_S),
   "relaxed": (RELAXED_FLOOR_TR_S, BAND_WIDTH_S),
+  AI: (FLOOR_TR_S, BAND_WIDTH_S),   # only the fallback: AiGap hands FollowGap its own band
 }
 PERSONALITY_TO_PROFILE = {
   log.LongitudinalPersonality.aggressive: "aggressive",
   log.LongitudinalPersonality.standard: STANDARD,
   log.LongitudinalPersonality.relaxed: "relaxed",
 }
+
+AI_LOG, AI_ON, AI_LEARN = 1, 2, 3   # EquinoxAiGapMode
 
 SCALE_MIN = 0.6
 SCALE_MAX = 1.3
@@ -105,9 +111,11 @@ LOG_PATH = os.getenv("EQUINOX_FOLLOW_LOG_PATH", "/data/log/equinox_follow_learn.
 LOG_MAX_BYTES = 2 * 1024 * 1024
 
 
-def gap_profile(personality, traffic_mode=False):
+def gap_profile(personality, traffic_mode=False, ai=False):
   if traffic_mode:
     return TRAFFIC
+  if ai:
+    return AI
   # selfdriveState.personality is a capnp enum, not an int: use its raw value
   try:
     return PERSONALITY_TO_PROFILE.get(int(getattr(personality, "raw", personality)), STANDARD)
@@ -152,9 +160,9 @@ class FollowGap:
     self.profile = None
     self.easing = False   # the profile changed and tr is still on its way into the new band
 
-  def update(self, v_ego, lead_status, x_lead, v_lead, a_lead, scale, dt, profile=STANDARD):
+  def update(self, v_ego, lead_status, x_lead, v_lead, a_lead, scale, dt, profile=STANDARD, limits=None):
     v_ego = max(0.0, float(v_ego))
-    low, mid, high = band(v_ego, scale, profile)
+    low, mid, high = limits if limits is not None else band(v_ego, scale, profile)
     if self.tr is None:
       self.tr = mid
     elif profile != self.profile:
@@ -331,6 +339,7 @@ class EquinoxFollowGap:
     self.learner = GapScaleLearner(stats, put_fn, log)
     self.profile = STANDARD
     self.tr = None
+    self.ai = AiGap(log=log)   # this drive only, never saved
 
   @property
   def phase_id(self):
@@ -341,16 +350,32 @@ class EquinoxFollowGap:
     return self.learner.gap_scale
 
   def update(self, dt, v_ego, personality, lead_status, lead_dist, lead_v_lead, lead_a_lead,
-             long_active, gas_pressed, brake_pressed, op_accel, lat_accel, lane_change, traffic_mode=False):
+             long_active, gas_pressed, brake_pressed, op_accel, lat_accel, lane_change, traffic_mode=False, ai_mode=0, ai_selected=False,
+             a_target=None, for_lead=False):
     self.t += dt
-    self.profile = gap_profile(personality, traffic_mode)
+    self.profile = gap_profile(personality, traffic_mode, ai_mode >= AI_ON and ai_selected)
     lead_status = bool(lead_status) and math.isfinite(float(lead_dist)) and math.isfinite(float(lead_v_lead))
     lead_vrel = float(lead_v_lead) - float(v_ego) if lead_status else 0.0
 
     self.learner.update(self.t, dt, v_ego, gas_pressed, brake_pressed, long_active, op_accel, lat_accel, lane_change,
                         lead_status, float(lead_dist) if lead_status else 0.0, lead_vrel, self.profile)
 
-    raw = self.gap.update(v_ego, lead_status, lead_dist, lead_v_lead, lead_a_lead, self.learner.gap_scale, dt, self.profile)
+    limits = None
+    if ai_mode >= AI_LOG and self.ai is not None:
+      try:
+        limits = self.ai.update(self.t, dt, v_ego, lead_status, float(lead_dist) if lead_status else 0.0,
+                                float(lead_v_lead) if lead_status else 0.0, long_active, gas_pressed, brake_pressed,
+                                lat_accel, lane_change, self.learner.jam.jam, *band(v_ego)[:2],
+                                learn=self.profile == AI or ai_mode == AI_LOG, apply_learned=ai_mode != AI_ON,
+                                a_target=a_target, for_lead=for_lead)
+        if not all(math.isfinite(x) for x in limits):
+          raise ValueError(f"AI gap {limits}")
+      except Exception:
+        cloudlog.exception("equinox_ai_gap: off for this drive")
+        self.ai = limits = None
+
+    raw = self.gap.update(v_ego, lead_status, lead_dist, lead_v_lead, lead_a_lead, self.learner.gap_scale, dt, self.profile,
+                          limits if self.profile == AI else None)
     # Standard's floor is the hard one; a profile's own higher floor is kept by its band
     self.tr = max(floor_tr(v_ego), min(TR_MAX, raw))
     return self.tr

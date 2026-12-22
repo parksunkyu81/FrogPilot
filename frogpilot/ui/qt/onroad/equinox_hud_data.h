@@ -40,6 +40,7 @@ struct EquinoxHudData {
   float t_follow = 0.0f;
   int personality = 1;        // 0 Aggressive, 1 Standard, 2 Relaxed
   bool traffic_mode = false;  // Traffic, on top of the personality
+  bool ai_gap = false;        // AI, likewise
   int pedal_level_live = 1;  // frogpilotPlan.equinoxPedalLevel: the Acceleration Profile in use, 0 Eco, 1 Standard, 2 Sport, 3 Sport+
   bool launch_boost = false;    // EquinoxLaunchBoost (자동 출발 tile)
 

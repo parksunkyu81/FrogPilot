@@ -48,6 +48,11 @@ class FrogPilotFollowing:
     self.equinox_launch_active = False
     personality = sm["selfdriveState"].personality
     traffic_mode = sm["frogpilotCarState"].trafficModeEnabled
+    # Equinox custom: AI sits on top of the personality like Traffic does; its smoothness is Standard's
+    ai_mode = frogpilot_toggles.equinox_ai_gap_mode if frogpilot_toggles.equinox_pedal else 0
+    ai_selected = ai_mode >= 2 and sm["frogpilotCarState"].equinoxAiGap and not traffic_mode
+    if ai_selected:
+      personality = log.LongitudinalPersonality.standard
     if traffic_mode:
       self.acceleration_jerk = TRAFFIC_ACCELERATION_JERK
       self.danger_jerk = TRAFFIC_DANGER_JERK
@@ -90,11 +95,14 @@ class FrogPilotFollowing:
     self.equinox_follow_active = frogpilot_toggles.equinox_pedal
     if self.equinox_follow_active:
       lead = self.frogpilot_planner.lead_one
+      long_plan = sm["longitudinalPlan"]
+      plan_ok = sm.alive["longitudinalPlan"] and sm.valid["longitudinalPlan"]
       self.t_follow = self.equinox_follow.update(
         DT_MDL, v_ego, personality, lead.status, lead.dRel, lead.vLead, lead.aLeadK,
         sm["carControl"].longActive, sm["carState"].gasPressed, sm["carState"].brakePressed,
         sm["carControl"].actuators.accel, self.frogpilot_planner.lateral_acceleration,
-        sm["modelV2"].meta.laneChangeState != log.LaneChangeState.off, traffic_mode)
+        sm["modelV2"].meta.laneChangeState != log.LaneChangeState.off, traffic_mode, ai_mode, ai_selected,
+        long_plan.aTarget if plan_ok else None, plan_ok and str(long_plan.longitudinalPlanSource).startswith("lead"))
       self.t_follow = launch_tr(self.t_follow, self.update_equinox_launch(v_ego, sm, frogpilot_toggles))
 
     self.following_lead = self.frogpilot_planner.lead_one.status
