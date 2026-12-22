@@ -22,6 +22,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_catch_up import PedalFeedforward
 from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxPedalResume
 from openpilot.frogpilot.controls.lib.equinox_turn_help import EquinoxTurnHelp, limit_turn_opposite, plan_floor, turn_dir_from_desire
 from openpilot.frogpilot.controls.lib.neural_network_feedforward import LatControlNNFF
@@ -63,6 +64,7 @@ class Controls:
     self.equinox_pedal_resume = None
     if self.CP.carFingerprint == "CHEVROLET_EQUINOX_CC" and self.CP.enableGasInterceptorDEPRECATED:
       self.equinox_pedal_resume = EquinoxPedalResume()
+      self.LoC.equinox_feedforward = PedalFeedforward()
     self.VM = VehicleModel(self.CP)
     self.LaC: LatControl
     if self.CP.steerControlType == car.CarParams.SteerControlType.angle:

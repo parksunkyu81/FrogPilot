@@ -56,8 +56,13 @@ class LongControl:
                              rate=1 / DT_CTRL)
     self.last_output_accel = 0.0
 
+    # Equinox custom: speed-matched pedal feedforward (equinox_catch_up.py), set by controlsd on that car only
+    self.equinox_feedforward = None
+
   def reset(self):
     self.pid.reset()
+    if self.equinox_feedforward is not None:
+      self.equinox_feedforward.reset()
 
   def update(self, active, CS, a_target, should_stop, accel_limits, frogpilot_toggles, equinox_no_windup=False):
     """Update longitudinal control. This updates the state machine and runs a PID loop"""
@@ -84,8 +89,11 @@ class LongControl:
 
     else:  # LongCtrlState.pid
       error = a_target - CS.aEgo
+      feedforward = a_target * (self.CP.longitudinalTuning.kfDEPRECATED or 1.0)
+      if self.equinox_feedforward is not None:
+        feedforward += self.equinox_feedforward.update(a_target, CS.vEgo, DT_CTRL)
       output_accel = self.pid.update(error, speed=CS.vEgo,
-                                     feedforward=a_target * (self.CP.longitudinalTuning.kfDEPRECATED or 1.0),
+                                     feedforward=feedforward,
                                      # Equinox custom: see equinox_pedal_resume.py, False elsewhere
                                      freeze_integrator=equinox_no_windup and error > 0.)
 

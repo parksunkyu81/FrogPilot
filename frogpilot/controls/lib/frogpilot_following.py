@@ -9,6 +9,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import COMFORT_BRAKE, STOP_DISTANCE, desired_follow_distance
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_catch_up import OpeningLeadSmoothing
 from openpilot.frogpilot.controls.lib.equinox_follow_gap import PARAM_KEY as EQUINOX_FOLLOW_PARAM, EquinoxFollowGap
 from openpilot.frogpilot.controls.lib.equinox_launch import EquinoxLaunch, launch_tr, model_lead_accel, model_lead_prob, model_plan_speed
 from openpilot.selfdrive.modeld.constants import ModelConstants
@@ -42,6 +43,9 @@ class FrogPilotFollowing:
     # Equinox custom: the 0.8.14 launch assist (lead-launch TR blend + stop accel boost)
     self.equinox_launch = EquinoxLaunch()
     self.equinox_launch_active = False
+
+    # Equinox custom: a quicker plan while the lead pulls away
+    self.equinox_opening_lead = OpeningLeadSmoothing()
 
   def update(self, long_control_active, v_ego, sm, frogpilot_toggles):
     self.equinox_follow_active = False
@@ -113,6 +117,9 @@ class FrogPilotFollowing:
 
     self.base_t_follow = self.t_follow
 
+    if self.equinox_follow_active:
+      self.update_equinox_opening_lead(long_control_active, v_ego, sm)
+
     if long_control_active and self.frogpilot_planner.lead_one.status:
       older_model = not frogpilot_utilities.predicts_lead_trajectories(frogpilot_toggles.model_path)
       if older_model and not self.equinox_follow_active and not sm["frogpilotCarState"].trafficModeEnabled and frogpilot_toggles.has_radar and frogpilot_toggles.human_following:
@@ -142,6 +149,19 @@ class FrogPilotFollowing:
         braking_offset += far_lead_offset
 
       self.t_follow /= braking_offset
+
+  def update_equinox_opening_lead(self, long_control_active, v_ego, sm):
+    """Equinox custom: ease the planner's accel-change and jerk costs while the lead pulls away."""
+    lead = self.frogpilot_planner.lead_one
+    gap_over_target = lead_speed_change = 0.
+    active = bool(long_control_active and lead.status and sm.valid["modelV2"] and len(sm["modelV2"].leadsV3))
+    if active:
+      gap_over_target = (lead.dRel - desired_follow_distance(v_ego, lead.vLead, self.t_follow)) / max(v_ego, 1.)
+      model_speeds = sm["modelV2"].leadsV3[0].v
+      lead_speed_change = model_speeds[1] - model_speeds[0] if len(model_speeds) > 1 else 0.
+    scale = self.equinox_opening_lead.update(DT_MDL, active, v_ego, lead.vLead, gap_over_target, lead_speed_change)
+    self.acceleration_jerk *= scale
+    self.speed_jerk *= scale
 
   def update_equinox_launch(self, v_ego, sm, frogpilot_toggles):
     """Equinox custom: run the 0.8.14 launch detector and boost latch; returns the TR blend."""
