@@ -66,6 +66,15 @@ EQX_TURN_I_RETURN_PER_S = 0.3      # integrator units per second back to the pre
 EQX_TURN_KI = 1.0                  # integrator gain inside a low-speed turn (the PID's own is 0.3)
 EQX_TURN_RELEASE_PER_S = 0.4       # integrator units per second: release of a value holding against the turn
 
+# Equinox custom (2026-12-22): steering friction compensation, in torque units (1.0 = the 3 Nm limit).
+# The stock value is 0.05; the 12-22 rlogs (hands light, 8-25 m/s) fit 0.105-0.119 while the wheel moves.
+# With too little of it the wheel holds as a bend ends, then lets go at once. Closed-loop replay of 96
+# bend windows (12 s each): 0.05 -> 0.08 cuts the tracking error about 5% and adds about 6% torque activity.
+# The replay does not reproduce the jolts themselves, so their change needs a drive. A first step on
+# purpose: more than needed shakes the wheel on straights.
+# A custom friction set in Advanced Lateral Tuning still replaces it (update_live_torque_params).
+EQX_FRICTION = 0.08
+
 class FluxModel:
   def __init__(self, params_file):
     with open(params_file, "r") as f:
@@ -253,6 +262,8 @@ class LatControlNNFF(LatControl):
 
     # Equinox custom (see EQX_*)
     self.equinox = str(CP.carFingerprint) in EQUINOX_FINGERPRINTS
+    if self.equinox:
+      self.torque_params.friction = EQX_FRICTION
     self.equinox_lat_accel_offset = 0.0
     self.equinox_turn_i_base = None  # integrator value before the current low-speed turn
 
