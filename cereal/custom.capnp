@@ -178,6 +178,8 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     equinoxLeadDeparted @47;
     # Equinox custom: a corner the steering cannot hold is coming, or it is about to cut out at 10 km/h (equinox_corner.py)
     equinoxHoldWheel @48;
+    # Equinox custom: greenLight with a voice (출발하세요) in place of the chime
+    equinoxGreenLight @49;
   }
 }
 
@@ -387,6 +389,7 @@ struct FrogPilotSelfdriveState @0xf416ec09499d9d19 {
     equinoxAtcLaneLeft @34;  # 좌측 차선으로 이동 (lane-move guide, TASK-311)
     equinoxAtcLaneRight @35;  # 우측 차선으로 이동
     equinoxLeadDeparted @36;  # 앞차가 출발했습니다 (TASK-372)
+    equinoxGreenLight @37;  # 출발하세요
   }
 }
 

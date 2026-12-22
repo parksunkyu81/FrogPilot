@@ -1406,6 +1406,15 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, FrogPilotAudibleAlert.equinoxLeadDeparted, 2.),
   },
 
+  # Equinox custom: greenLight, spoken ("출발하세요") instead of the chime
+  FrogPilotEventName.equinoxGreenLight: {
+    ET.PERMANENT: Alert(
+      "신호가 초록불로 바뀌었습니다",
+      "",
+      FrogPilotAlertStatus.frogpilot, AlertSize.small,
+      Priority.MID, VisualAlert.none, FrogPilotAudibleAlert.equinoxGreenLight, 3.),
+  },
+
   # Equinox custom: the 10 km/h steering cutoff is coming with the wheel turned (equinox_corner.py).
   # PERMANENT: most of these corners are driven with steering only.
   FrogPilotEventName.equinoxHoldWheel: {

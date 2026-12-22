@@ -24,6 +24,10 @@ EQUINOX_TURN_SLOW_KPH = 10.
 EQUINOX_TURN_MOVING_KPH = 2.
 EQUINOX_TURN_SHOW_WHEEL_DEG = 30.
 
+# Equinox custom: "출발하세요" waits longer than the stock chime. On 12-17/21/22 (6.8 h, checked against
+# the road camera) 0.35 s spoke twice at a red light, 0.5 s at neither
+EQUINOX_GREEN_LIGHT_TIME = 0.5
+
 FCW_EVENTS = [FrogPilotEventName.toBeContinued, FrogPilotEventName.yourFrogTriedToKillMe]
 STEER_SATURATED_EVENTS = [FrogPilotEventName.firefoxSteerSaturated, FrogPilotEventName.goatSteerSaturated, FrogPilotEventName.thisIsFineSteerSaturated]
 
@@ -88,8 +92,10 @@ class FrogPilotEvents:
       else:
         self.green_light_timer = 0
 
-      if self.green_light_timer >= GREEN_LIGHT_TIME and self.stopped_for_light and frogpilot_toggles.green_light_alert:
-        self.events.add(FrogPilotEventName.greenLight)
+      green_light_time = EQUINOX_GREEN_LIGHT_TIME if frogpilot_toggles.equinox_pedal else GREEN_LIGHT_TIME
+      if self.green_light_timer >= green_light_time - 1e-6 and self.stopped_for_light and frogpilot_toggles.green_light_alert:
+        # Equinox custom: the comma-pedal Equinox says "출발하세요" instead of the chime
+        self.events.add(FrogPilotEventName.equinoxGreenLight if frogpilot_toggles.equinox_pedal else FrogPilotEventName.greenLight)
 
       self.stopped_for_light |= self.frogpilot_planner.frogpilot_cem.stop_light_detected
     else:
