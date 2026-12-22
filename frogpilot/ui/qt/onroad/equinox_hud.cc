@@ -511,38 +511,38 @@ void EquinoxHud::drawSpeed(QPainter &p) {
   p.drawRoundedRect(panelBg, 32 * SPEED_GROUP_K, 32 * SPEED_GROUP_K);   // the board's corner
 
   const int panel_cx = (int)panelContent.center().x();
-  const int panel_cy = (int)panelContent.center().y();
-  // The three numbers all at the current speed's size, in thirds of the panel;
-  // one too wide for the panel ("MAX") alone is shrunk to fit.
-  const int unifiedSpdFont = (int)std::lround(100 * SPEED_GROUP_K);
-  const int third = (int)std::lround(panelContent.height() / 3.0);
-  const int row_cy[3] = {panel_cy - third + 4, panel_cy, panel_cy + third - 4};
+  // The current speed on a light grey band across the middle third, a little
+  // larger than the cruise speed above and the applied speed below it, which
+  // keep off the band; one too wide for the panel ("MAX") alone is shrunk to fit.
+  const int row_font[3] = {81, 89, 81};
+  const qreal third = panelBg.height() / 3.0;
+  const int ROW_OUT = 5;   // rows 1 and 3 sit this far outward from their third's middle
+  const qreal row_cy[3] = {panelBg.top() + third / 2 - ROW_OUT, panelBg.center().y(), panelBg.bottom() - third / 2 + ROW_OUT};
   const int max_text_w = (int)panelBg.width() - 24;
 
-  // drawTextWithColor takes a baseline: centre each number by the height of "8".
-  static auto *eight_h = new QHash<QString, int>;
-  auto baselineAt = [&](int center_y) {
-    const QString key = p.font().key();
-    auto it = eight_h->find(key);
-    if (it == eight_h->end()) it = eight_h->insert(key, QFontMetrics(p.font()).tightBoundingRect("8").height());
-    return center_y + it.value() / 2;
-  };
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(75, 78, 84));
+  p.drawRect(QRectF(panelBg.left(), panelBg.top() + third, panelBg.width(), third));
+
+  // drawTextWithColor takes a baseline: centre each number by the ink of "8".
+  static auto *eight_mid = new QHash<QString, qreal>;   // its middle, from the baseline
   static auto *fit_pt = new QHash<QString, int>;
-  int baseline[3] = {0, 0, 0}, cap_h[3] = {0, 0, 0};
   auto drawRow = [&](int row, const QString &text, const QColor &color) {
-    auto it = fit_pt->find(text);
+    const QString fit_key = QString("%1:%2").arg(row_font[row]).arg(text);
+    auto it = fit_pt->find(fit_key);
     if (it == fit_pt->end()) {
-      int pt = unifiedSpdFont;
+      int pt = row_font[row];
       for (; pt > 20; pt--) {
         configFont(p, "Inter", pt, "Bold");
         if (QFontMetrics(p.font()).horizontalAdvance(text) <= max_text_w) break;
       }
-      it = fit_pt->insert(text, pt);
+      it = fit_pt->insert(fit_key, pt);
     }
     configFont(p, "Inter", it.value(), "Bold");
-    baseline[row] = baselineAt(row_cy[row]);
-    cap_h[row] = eight_h->value(p.font().key());
-    drawTextWithColor(p, panel_cx, baseline[row], text, color);
+    const QString font_key = p.font().key();
+    auto mid = eight_mid->find(font_key);
+    if (mid == eight_mid->end()) mid = eight_mid->insert(font_key, QFontMetricsF(p.font()).tightBoundingRect("8").center().y());
+    drawTextWithColor(p, panel_cx, (int)std::lround(row_cy[row] - mid.value()), text, color);
   };
 
   const QColor cruiseGreen(120, 255, 120, 200);
@@ -557,16 +557,6 @@ void EquinoxHud::drawSpeed(QPainter &p) {
   drawRow(1, QString::number((int)(cur_speed + 0.5f)), speedColor);
   const QString strApply = (is_cruise_set && data_.apply_kph > 0.f) ? QString::number(to_display_speed(data_.apply_kph)) : QString("MAX");
   drawRow(2, strApply, applyOrange);
-
-  // Thin dividers midway between the glyphs' ink.
-  {
-    const qreal y_top = (baseline[0] + (baseline[1] - cap_h[1])) / 2.0;
-    const qreal y_bot = (baseline[1] + (baseline[2] - cap_h[2])) / 2.0;
-    const qreal half_w = panelBg.width() * 0.35;
-    p.setPen(QPen(QColor(255, 255, 255, 110), 2, Qt::SolidLine, Qt::RoundCap));
-    p.drawLine(QPointF(panel_cx - half_w, y_top), QPointF(panel_cx + half_w, y_top));
-    p.drawLine(QPointF(panel_cx - half_w, y_bot), QPointF(panel_cx + half_w, y_bot));
-  }
 
   p.restore();
 }
