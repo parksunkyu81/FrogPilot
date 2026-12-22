@@ -30,11 +30,16 @@ static void update_state(UIState *s) {
     auto live_calib = sm["liveCalibration"].getLiveCalibration();
     if (live_calib.getCalStatus() == cereal::LiveCalibrationData::Status::CALIBRATED) {
       auto device_from_calib = list2rot(live_calib.getRpyCalib());
-      auto wide_from_device = list2rot(live_calib.getWideFromDeviceEuler());
+      Eigen::Matrix3f wide_from_device = list2rot(live_calib.getWideFromDeviceEuler());
+      // Equinox custom: the measured wide lens (ui.h)
+      const bool equinox_wide_lens = frogpilotUIState()->frogpilot_scene.frogpilot_toggles.value(QLatin1String("equinox_wide_lens")).toBool();
+      if (equinox_wide_lens) wide_from_device = euler2rot(EQUINOX_WIDE_FROM_DEVICE_EULER).cast<float>();
+      s->scene.wide_intrinsic_matrix = equinox_wide_lens ? EQUINOX_ECAM_INTRINSIC_MATRIX : ECAM_INTRINSIC_MATRIX;
       s->scene.view_from_calib = VIEW_FROM_DEVICE * device_from_calib;
       s->scene.view_from_wide_calib = VIEW_FROM_DEVICE * wide_from_device * device_from_calib;
     } else {
       s->scene.view_from_calib = s->scene.view_from_wide_calib = VIEW_FROM_DEVICE;
+      s->scene.wide_intrinsic_matrix = ECAM_INTRINSIC_MATRIX;
     }
   }
   if (sm.updated("pandaStates")) {

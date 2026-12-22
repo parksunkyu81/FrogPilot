@@ -40,6 +40,17 @@ const Eigen::Matrix3f ECAM_INTRINSIC_MATRIX = (Eigen::Matrix3f() <<
   0.0, 567.0, 1208.0 / 2,
   0.0, 0.0, 1.0).finished();
 
+// Equinox custom: this comma 3's wide lens as measured on the 2026-12-22 drives. With the stock 567 focal
+// length and the model's wideFromDeviceEuler the lane lines were drawn about 20 px (camera image) inside
+// the painted ones, while they matched on the road camera. Fitted to the painted lines in 6 frames,
+// starting from a wide/road image match. Drawing only: the model keeps its own values.
+// These belong to this device: measure again if the comma 3 is replaced.
+const Eigen::Matrix3f EQUINOX_ECAM_INTRINSIC_MATRIX = (Eigen::Matrix3f() <<
+  612.5, 0.0, 1928.0 / 2,
+  0.0, 612.5, 1208.0 / 2,
+  0.0, 0.0, 1.0).finished();
+const Eigen::Vector3d EQUINOX_WIDE_FROM_DEVICE_EULER(-0.0336, 0.0697, -0.0535);  // roll, pitch, yaw (rad)
+
 typedef enum UIStatus {
   STATUS_DISENGAGED,
   STATUS_OVERRIDE,
@@ -67,6 +78,7 @@ const QColor bg_colors [] = {
 typedef struct UIScene {
   Eigen::Matrix3f view_from_calib = VIEW_FROM_DEVICE;
   Eigen::Matrix3f view_from_wide_calib = VIEW_FROM_DEVICE;
+  Eigen::Matrix3f wide_intrinsic_matrix = ECAM_INTRINSIC_MATRIX;  // Equinox custom
   cereal::PandaState::PandaType pandaType;
 
   cereal::LongitudinalPersonality personality;

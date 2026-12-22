@@ -1685,6 +1685,7 @@ class FrogPilotVariables:
 
     # Equinox custom: the 0.8.14 onroad HUD and its TmapNDA link (docs/equinox/hud_port_design.md)
     toggle.equinox_hud = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.get_value("EquinoxHud")
+    toggle.equinox_wide_lens = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC  # measured wide camera lens, ui.h
     toggle.equinox_nda = self.get_value("EquinoxNda")
     # Equinox custom: the 0.8.14 AutoTurnControl run by equinox_nda (TmapNDA route guidance).
     # 1, 2: navigation lane prompts and turns through the lane change logic (needs EquinoxLaneChange);
