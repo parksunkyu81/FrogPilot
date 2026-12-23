@@ -42,6 +42,14 @@ DRIVER_HELP_ON_NM = 1.0          # toward the turn, same as STEER_THRESHOLD
 DRIVER_HELP_OFF_NM = 0.5
 DRIVER_HELP_OFF_S = 0.1
 
+# Before the turn desire (2026-12-23, on request): the driver's blinker on a navigation turn's side with
+# the point this close, and the driver pushing the wheel that way. No lane change starts there
+# (equinox_desire.ATC_TURN_NO_LANE_CHANGE_M, the same distance) and the turn desire comes only at
+# 15-60 m, so lane keeping pulled against the hand: 0000003c--2374 s (2026-12-23), 94-68 m before a
+# right turn, driver 1.0-1.8 Nm right, command 1.00 left. The command is only let off to zero: the car
+# adds nothing toward the turn, and lane keeping is back once the hand lets go.
+SIGNAL_HELP_MAX_M = 100.0
+
 
 def turn_dir_from_desire(desire):
   """controlsd: the nav turn side as a lateral accel direction (+1 right / -1 left), else 0."""
@@ -52,9 +60,23 @@ def turn_dir_from_desire(desire):
   return 0.0
 
 
+def signal_turn_dir(atc_type, atc_dist):
+  """controlsd: the side of a navigation turn within SIGNAL_HELP_MAX_M (+1 right / -1 left), else 0.
+  Only for frogpilotModelV2.equinoxTurnAutoReady: the blinker is on the turn's side and the driver has
+  not cancelled that turn."""
+  if not 0.0 < atc_dist <= SIGNAL_HELP_MAX_M:
+    return 0.0
+  if atc_type.startswith(("turn left", "atc left")):
+    return -1.0
+  if atc_type.startswith(("turn right", "atc right")):
+    return 1.0
+  return 0.0
+
+
 class EquinoxTurnHelp:
   """DriverHelpFloor (turn branch). update() returns the turn's lateral accel direction (+1/-1)
-  while the command must not point against it, else 0."""
+  while the command must not point against it, else 0. signal_dir (signal_turn_dir) counts while no
+  turn desire is out; signal_only tells controlsd to add no floor toward the turn."""
 
   def __init__(self):
     self.reset()
@@ -62,8 +84,14 @@ class EquinoxTurnHelp:
   def reset(self):
     self.direction = 0.0
     self.off_t = 0.0
+    self.signal_only = False
 
-  def update(self, v_ego, driver_torque, turn_dir):
+  def update(self, v_ego, driver_torque, turn_dir, signal_dir=0.0):
+    if turn_dir != 0.0:
+      self.signal_only = False
+    elif self.direction == 0.0 and signal_dir != 0.0:
+      turn_dir = signal_dir
+      self.signal_only = True
     if self.direction == 0.0:
       if turn_dir != 0.0 and v_ego < TURN_HELP_MAX_SPEED and -driver_torque * turn_dir >= DRIVER_HELP_ON_NM:
         self.direction = turn_dir

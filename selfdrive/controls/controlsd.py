@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import math
+import time
 from numbers import Number
 
 from cereal import car, custom, log
@@ -22,9 +23,10 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
 from openpilot.frogpilot.controls.lib.equinox_catch_up import PedalFeedforward
 from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxPedalResume
-from openpilot.frogpilot.controls.lib.equinox_turn_help import EquinoxTurnHelp, limit_turn_opposite, plan_floor, turn_dir_from_desire
+from openpilot.frogpilot.controls.lib.equinox_turn_help import EquinoxTurnHelp, limit_turn_opposite, plan_floor, signal_turn_dir, turn_dir_from_desire
 from openpilot.frogpilot.controls.lib.neural_network_feedforward import LatControlNNFF
 
 State = log.SelfdriveState.OpenpilotState
@@ -88,7 +90,7 @@ class Controls:
     self.equinox_turn_help = None
     if self.CP.carFingerprint == "CHEVROLET_EQUINOX_CC" and self.CP.lateralTuning.which() == "torque":
       self.equinox_turn_help = EquinoxTurnHelp()
-      self.sm = self.sm.extend(['frogpilotModelV2'])
+      self.sm = self.sm.extend(['equinoxNavi', 'frogpilotModelV2'])
 
     if hasattr(self.LaC, "pid"):
       self.base_k_p = self.LaC.pid._k_p
@@ -211,9 +213,16 @@ class Controls:
     if self.equinox_turn_help is not None:
       if CC.latActive:
         turn_dir = turn_dir_from_desire(self.sm['frogpilotModelV2'].equinoxDesire)
-        help_dir = self.equinox_turn_help.update(CS.vEgo, CS.steeringTorque, turn_dir)
-        floor = plan_floor(help_dir, self.desired_curvature, CS.vEgo, lp.roll, self.LaC.torque_from_lateral_accel,
-                           self.LaC.torque_params, self.LaC.steer_max)
+        # before the turn desire: the blinker on a near navigation turn's side and a push that way
+        signal_dir = 0.0
+        if self.sm['frogpilotModelV2'].equinoxTurnAutoReady and navi_fresh(self.sm, time.monotonic()):
+          navi = self.sm['equinoxNavi']
+          signal_dir = signal_turn_dir(str(navi.atcType), navi.xDistToTurn)
+        help_dir = self.equinox_turn_help.update(CS.vEgo, CS.steeringTorque, turn_dir, signal_dir)
+        floor = 0.0
+        if not self.equinox_turn_help.signal_only:
+          floor = plan_floor(help_dir, self.desired_curvature, CS.vEgo, lp.roll, self.LaC.torque_from_lateral_accel,
+                             self.LaC.torque_params, self.LaC.steer_max)
         steer = EquinoxTurnHelp.apply(steer, help_dir, floor)
       else:
         self.equinox_turn_help.reset()

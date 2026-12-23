@@ -550,6 +550,11 @@ ATC_TURN_SIDE_NO_LANE_CHANGE_M = 500.
 # between. Moving to the exit lane is what a fork asks for, so the limit is
 # kept well short of the turn's 100 m. A change already under way finishes.
 ATC_FORK_NO_LANE_CHANGE_M = 60.
+# ... and a blinker still on from inside that distance starts no lane change by itself after the fork
+# either, until it goes off and on again (a push of the wheel still does). The block above ends as the
+# distance reaches 0, while the instruction stays up for a few more frames: on 0000003c--2313 s
+# (2026-12-23) the blinker put on 18 m before a left fork started a lane change 1 m past the point, at
+# 34 km/h in a ramp of 30 m radius, until the next instruction came 0.2 s later.
 ATC_TURN_TYPES = ("atc left", "atc right", "turn left", "turn right")
 
 # Turn desire re-pulse. modeld hands the model a desire only on its rising
@@ -743,6 +748,7 @@ class DesireHelper:
     self.atc_tap_used = False        # this tap already moved the car one lane
     self.fork_push_t = 0.            # driver pushing toward the blinker this long (ATC_FORK_PUSH_S)
     self.fork_cancel_off = False     # the fork-side blinker went off after a fork cancel
+    self.fork_blinker = BLINKER_NONE  # blinker on since the last ATC_FORK_NO_LANE_CHANGE_M of a fork: no automatic start
     self.auto_start_pending = False  # waiting change will still start by itself (_auto_start_pending)
     self.hold_reason = HOLD_NONE     # why that waiting change cannot start now (_hold_reason)
     self.turn_auto_ready = False     # an ATC turn on the blinker's side will start by itself (UI)
@@ -800,6 +806,13 @@ class DesireHelper:
     else:
       self.sides_valid = False
     self._update_wall()
+
+    fork_side = (BLINKER_LEFT if atc_type.startswith("fork left") else
+                 BLINKER_RIGHT if atc_type.startswith("fork right") else BLINKER_NONE)
+    if fork_side != BLINKER_NONE and driver_st == fork_side and self.atc_dist <= ATC_FORK_NO_LANE_CHANGE_M:
+      self.fork_blinker = fork_side
+    elif driver_st != self.fork_blinker:
+      self.fork_blinker = BLINKER_NONE
 
     if not self.lane_change_enabled or not self.sides_valid:
       atc_type = ""
@@ -1016,7 +1029,7 @@ class DesireHelper:
     ATC path: one lane per tap; after the tap is used the next needs a fresh
     one, and within ATC_TURN_NO_LANE_CHANGE_M of a turn point none starts.
     """
-    if self.lane_change_state != LaneChangeState.preLaneChange:
+    if self.lane_change_state != LaneChangeState.preLaneChange or self.fork_blinker != BLINKER_NONE:
       return False
     if use_atc:
       return (driver_st != BLINKER_NONE and not self.atc_tap_used and
@@ -1043,7 +1056,7 @@ class DesireHelper:
     if direction not in (LaneChangeDirection.left, LaneChangeDirection.right):
       return HOLD_NONE
     if use_atc:
-      if driver_st == BLINKER_NONE or self.atc_tap_used or carstate.vEgo < ATC_TAP_SPEED_MIN:
+      if driver_st == BLINKER_NONE or self.atc_tap_used or self.fork_blinker != BLINKER_NONE or carstate.vEgo < ATC_TAP_SPEED_MIN:
         return HOLD_NONE
       side = self.left if direction == LaneChangeDirection.left else self.right
       if side.bsd_hold_counter > 0 or side.side_object_detected:
@@ -1113,7 +1126,7 @@ class DesireHelper:
                ((carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
                 (carstate.steeringTorque < 0 and self.lane_change_direction == LaneChangeDirection.right))
       torque_applied = pushed or \
-                        self.auto_lane_change_enabled and not low_speed and \
+                        self.auto_lane_change_enabled and not low_speed and self.fork_blinker == BLINKER_NONE and \
                        (AUTO_LCA_START_TIME+0.25) > self.auto_lane_change_timer > AUTO_LCA_START_TIME
       torque_applied = torque_applied and self._low_speed_room(carstate)
       # Only the driver's push gets through the turn-side block (_turn_side_push_zone).
@@ -1639,7 +1652,7 @@ class DesireHelper:
               # blinker re-arms the next). No nudge is asked for at any speed:
               # the navigation asked and the driver looked and signalled.
               # Otherwise the driver changes lanes by hand; lane keeping yields.
-              can_start = (driver_enabled and not self.atc_tap_used and
+              can_start = (driver_enabled and not self.atc_tap_used and self.fork_blinker == BLINKER_NONE and
                            self.atc_tap_t >= ATC_TAP_S and v_ego >= ATC_TAP_SPEED_MIN and
                            side.room and not side.side_object_detected and not bsd_active)
               # Close to a turn point the blinker is the turn, and close to a fork
