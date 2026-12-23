@@ -111,7 +111,7 @@ def test_ceiling_is_bounded():
 
 def pedal_car():
   c = SimpleNamespace(equinox_rise_scale=1.15, equinox_lead_distance=0., equinox_lead_v_rel=0., equinox_pedal_last=0.2, equinox_post_brake=False,
-                      equinox_post_brake_t=0., equinox_eb_strength=0., equinox_eb_depth=0., equinox_eb_ceiling=None, equinox_pitch=SimpleNamespace(x=0.))
+                      equinox_post_brake_t=0., equinox_restart_t=0., equinox_restart=False, equinox_restart_done=False, equinox_eb_strength=0., equinox_eb_depth=0., equinox_eb_ceiling=None, equinox_pitch=SimpleNamespace(x=0.))
   c.limit = lambda pedal, accel=0.3, paused=False, long_active=True, launch=0.: \
     cc.CarController.equinox_pedal_limit(c, pedal, paused, V, accel, long_active, launch)
   return c

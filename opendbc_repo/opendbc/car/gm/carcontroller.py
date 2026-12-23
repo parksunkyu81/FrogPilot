@@ -67,6 +67,19 @@ EQUINOX_POST_BRAKE_LOW_SPEED = 8. * CV.KPH_TO_MS
 EQUINOX_POST_BRAKE_RAMP_S = 2.0
 EQUINOX_POST_BRAKE_RISE_SCALE = 0.5
 
+# Equinox custom: restart assist. The window above also kept the launch assist pedal out for up to 2.2 s after a
+# brake release, so behind a lead pulling away in slow traffic the driver pressed the gas. While the launch assist is
+# on and the lead has been pulling away for a moment (counted under the brake too), its pedal may come in during the
+# window: after the same hold, at a limited rate and up to 0.15. Once in, it stays while the lead is not slower
+# than the car, so catching up does not make the pedal dip, and ends for the rest of the window when the car closes in
+# or the launch assist cancels. Anything else keeps the window as it is. Replay of 475 releases (12-21..23), 61 changed with no gas press: 0.10 pedal after 1.6 -> 0.9 s;
+# the driver braked again within 3 s in 6 of them.
+EQUINOX_RESTART_LEAD_V_REL = 0.8      # m/s
+EQUINOX_RESTART_CONFIRM_S = 0.2
+EQUINOX_RESTART_RISE_PER_S = 0.35
+EQUINOX_RESTART_END_V_REL = 0.        # m/s
+EQUINOX_RESTART_PEDAL_MAX = 0.15      # the launch pedal's share during the window; the request itself is not capped
+
 # Equinox custom: zero-accel pedal (the OPGM offset). OPGM's 0.24 was set on a Volt; 0.8.14 logs
 # on this car (2026-11-21 rlogs) show holding speed on the highway costs 0.15-0.21, so 0.24 alone
 # already accelerates. Starting values: below the measured hold, the integrator supplies the rest.
@@ -235,6 +248,9 @@ class CarController(CarControllerBase):
     self.equinox_post_brake = False
     self.equinox_post_brake_t = 0.
     self.equinox_pedal_last = 0.
+    self.equinox_restart_t = 0.     # seconds the lead has been pulling away
+    self.equinox_restart = False    # the launch pedal is let in during this post-brake window
+    self.equinox_restart_done = False  # ... and was taken out again: not twice in one window
     self.equinox_rise_scale = EQUINOX_PEDAL_RISE_SCALE_DEFAULT
     self.equinox_lead_distance = 0.
     self.equinox_lead_v_rel = 0.
@@ -323,10 +339,14 @@ class CarController(CarControllerBase):
     dt = DT_CTRL * LONGITUDINAL_STEP
     rise_per_s = self.equinox_rise_scale * equinox_pedal_rise_rate(v_ego, self.equinox_lead_distance, self.equinox_lead_v_rel)
     last = self.equinox_pedal_last
+    lead_leaving = self.equinox_lead_distance > 0. and self.equinox_lead_v_rel >= EQUINOX_RESTART_LEAD_V_REL
+    self.equinox_restart_t = self.equinox_restart_t + dt if lead_leaving else 0.
 
     if paused:
       self.equinox_post_brake = True
       self.equinox_post_brake_t = 0.
+      self.equinox_restart = False
+      self.equinox_restart_done = False
       pedal = 0.
     elif self.equinox_post_brake:
       self.equinox_post_brake_t += dt
@@ -335,6 +355,14 @@ class CarController(CarControllerBase):
         pedal = 0.
       else:
         limit = last + rise_per_s * EQUINOX_POST_BRAKE_RISE_SCALE * dt
+        was_on = self.equinox_restart
+        self.equinox_restart = (long_active and launch_pedal > 0. and not self.equinox_restart_done and
+                                self.equinox_lead_distance > 0. and self.equinox_lead_v_rel > EQUINOX_RESTART_END_V_REL and
+                                (was_on or self.equinox_restart_t >= EQUINOX_RESTART_CONFIRM_S - 1e-6))
+        self.equinox_restart_done |= was_on and not self.equinox_restart
+        if self.equinox_restart:
+          pedal = max(pedal, min(launch_pedal, EQUINOX_RESTART_PEDAL_MAX))
+          limit = max(limit, last + EQUINOX_RESTART_RISE_PER_S * dt)
         if pedal <= limit:
           # caught up with the request: leave the window once the ramp time is over
           self.equinox_post_brake = self.equinox_post_brake_t < hold_s + EQUINOX_POST_BRAKE_RAMP_S
