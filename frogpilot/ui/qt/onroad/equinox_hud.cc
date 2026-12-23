@@ -39,7 +39,6 @@ static constexpr qreal SPEED_PANEL_W = SPEED_PANEL_W_1 * SPEED_GROUP_K;
 static constexpr int SPEED_BOARD_DRAWN_W = (int)(SPEED_BOARD_W * SPEED_GROUP_K + 0.5);
 static constexpr int SPEED_BOARD_X = SPEED_GROUP_X + (int)SPEED_PANEL_W + SPEED_BOARD_PANEL_GAP;
 static constexpr int TILE_BADGE_GAP = 39;
-static constexpr int NDA_BADGE_X = SPEED_GROUP_X;
 
 static constexpr int SPEED_BUMP_CAM_TYPE = 22;
 static constexpr int PARKING_CAM_TYPE = 17;
@@ -235,8 +234,6 @@ static void drawParkingSign(QPainter &p, const QRectF &area) {
 }
 
 EquinoxHud::EquinoxHud() {
-  ic_nda = QPixmap("../../frogpilot/assets/other_images/equinox/equinox_img_nda.png");
-  ic_hda = QPixmap("../../frogpilot/assets/other_images/equinox/equinox_img_hda.png");
   // 0.85 of the wheel disc less a 7 px rim, as in 0.8.14 (wheel_d below).
   constexpr int WHEEL_FACE_RING = 7;
   const int wheel_icon_size = radius * 6 / 5 * 11 / 10 - 2 * WHEEL_FACE_RING;
@@ -567,8 +564,7 @@ void EquinoxHud::drawSpeed(QPainter &p) {
 }
 
 // One board right of the speed panel: speed bump / parking sign, else camera
-// or section limit, else the road limit; the NDA / HDA badge above the panel
-// while TmapNDA is linked. With no TmapNDA road limit the board shows
+// or section limit, else the road limit. With no TmapNDA road limit the board shows
 // FrogPilot's speed limit (frogpilotPlan.slcSpeedLimit) instead.
 void EquinoxHud::drawSpeedLimit(QPainter &p) {
   p.save();
@@ -612,7 +608,8 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
 
   const int desired_shift = (int)std::lround(height() * 0.20f) + 400 + BOTTOM_ROW_DROP;
 
-  // Where the NDA / HDA badge's full-size box sits: the tiles anchor to it.
+  // Where the NDA / HDA icon's full-size box was (the icon is gone, 2026-12-23):
+  // the tiles and the speed panel still place off it.
   int road_y_start = 0;
   {
     const int road_max_shift = std::max(0, height() - (base_y_start + 275) - 20);
@@ -623,19 +620,7 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
     speed_board_top_ = road_y_start;
   }
 
-  constexpr int NDA_PANEL_GAP = 16;
-  auto ndaDrawTop = [&](int badge_h) {
-    const int panel_top = speed_panel_top_ > 0 ? speed_panel_top_ : nda_badge_top_ + S(54) + S(10);
-    return std::max(0, panel_top - NDA_PANEL_GAP - badge_h);
-  };
-
   if (!show_sign && !show_cam_or_section && !show_road) {
-    if (activeNDA > 0) {
-      const int w = S(120);
-      const int h = S(54);
-      p.setOpacity(1.f);
-      p.drawPixmap(NDA_BADGE_X + (S(SPEED_BOARD_W) - w) / 2, ndaDrawTop(h), w, h, (activeNDA == 1) ? ic_nda : ic_hda);
-    }
     p.restore();
     return;
   }
@@ -661,14 +646,6 @@ void EquinoxHud::drawSpeedLimit(QPainter &p) {
   const int card_h = panel_known ? speed_panel_bottom_ - speed_panel_top_ : 0;
   if (panel_known) y_start = speed_panel_top_;
   speed_board_top_ = y_start;
-
-  if (activeNDA > 0) {
-    const int w = S(120);
-    const int h = S(54);
-    const int x_icon = NDA_BADGE_X + (S(SPEED_BOARD_W) - w) / 2;
-    p.setOpacity(1.f);
-    p.drawPixmap(x_icon, ndaDrawTop(h), w, h, (activeNDA == 1) ? ic_nda : ic_hda);
-  }
 
   p.setOpacity(1.f);
 
@@ -1005,8 +982,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
       const int nda_w = std::max(badge_min_w, angle_fm.horizontalAdvance(nda_text) + 38);
       const int board_cx = SPEED_BOARD_X + SPEED_BOARD_DRAWN_W / 2;
-      const int nda_badge_right = NDA_BADGE_X + (SPEED_BOARD_DRAWN_W + (int)std::lround(120 * SPEED_GROUP_K)) / 2;
-      int nda_left = std::max(board_cx - nda_w / 2, nda_badge_right + 10);
+      int nda_left = board_cx - nda_w / 2;
       nda_left = std::clamp(nda_left, 12, std::max(12, width() - nda_w - 12));
       const int board_top = speed_board_top_ > 0 ? speed_board_top_ : wheel_cy - wheel_d / 2;
       QRect nda_rect(nda_left, board_top - 10 - angle_h, nda_w, angle_h);
@@ -1151,7 +1127,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   const int n_cols = gear_col ? 5 : 4;
   const int after_gear = gear_col ? 1 : 0;
 
-  // Panel above the NDA / HDA badge's full-size box, at the left margin.
+  // Panel above the old NDA / HDA icon's full-size box, at the left margin.
   const int tp_bottom = tile_anchor_top_ - TILE_BADGE_GAP + (2 * 126 * 13 + 50) / 100;
   const int tp_top = tp_bottom - 2 * CELL_H;
   const int tp_left = TILE_LEFT;

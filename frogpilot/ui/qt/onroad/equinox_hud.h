@@ -83,8 +83,6 @@ private:
   int speed_board_top_ = 0;
   int tile_anchor_top_ = 0;
 
-  QPixmap ic_nda;
-  QPixmap ic_hda;
   QPixmap ic_wheel;
   QPixmap ic_nav_[7];   // xTurnInfo 1..7: turn left / right, fork left / right, rotary, tollgate, U-turn
 };
