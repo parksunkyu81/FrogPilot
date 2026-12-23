@@ -132,10 +132,12 @@ class FrogPilotPlanner:
     # Equinox custom: learn how hard the car coasts with the comma pedal at zero (0.8.14 follow_learner).
     # The pedal command is what card sent (carOutput); without it nothing is learned. Lateral accel from
     # the measured curvature: carState.yawRate reads 0 for whole segments on this car.
-    if frogpilot_toggles.equinox_pedal and sm.alive["carOutput"] and sm.valid["carOutput"]:
+    # orientationNED is empty until the pose is calibrated: no grade, nothing learned.
+    orientation = sm["carControl"].orientationNED
+    if frogpilot_toggles.equinox_pedal and sm.alive["carOutput"] and sm.valid["carOutput"] and len(orientation) == 3:
       self.equinox_coast.update(time.monotonic(), DT_MDL, v_ego, sm["carState"].aEgo, sm["carOutput"].actuatorsOutput.gas,
                                 sm["carState"].gasPressed, sm["carState"].brakePressed, long_control_active,
-                                v_ego ** 2 * sm["controlsState"].curvature)
+                                v_ego ** 2 * sm["controlsState"].curvature, orientation[1])
 
     # Equinox custom: stop coasting shadow -- where it would hold / lift before a stop, logged per approach.
     # A failure here only turns the shadow off for the drive; it never touches the plan.

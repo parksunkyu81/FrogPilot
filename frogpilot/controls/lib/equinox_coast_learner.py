@@ -2,7 +2,7 @@
 
 How hard this car slows with the comma pedal at zero and no brake, per speed bin, learned while
 openpilot drives the pedal. 0.8.14 used it for its "자동" (auto) slowdown slopes:
-  - AutoTurnControl: 0.85 x the 30-60 km/h average, clipped to 0.15-0.35 m/s^2
+  - AutoTurnControl: 0.55 (0.8.14: 0.85) x the 30-60 km/h average, clipped to 0.15-0.35 m/s^2
     (equinox_auto_turn_control.auto_decel_rate, read by equinox_nda);
   - speed cameras: 0.6 x the same average, clipped to 0.17-0.20 m/s^2 (equinox_speed_limiter).
 
@@ -10,9 +10,14 @@ Ported as is: the bins, the sample rule (openpilot engaged, no gas, no brake, pe
 zero for COAST_SETTLE_S, at least 10 km/h, lateral accel under 1 m/s^2), the running mean
 (alpha = max(1/n, 0.005)), the clip, the trust threshold (40 samples) and the default curve for
 untrusted bins. Saved once a minute while it changes, in 0.8.14's CommaFollowLearn format
-({"v": 1, "coast": [[mean, samples], ...]}), to the EquinoxCoastLearn param.
+({"v": 2, "coast": [[mean, samples], ...]}), to the EquinoxCoastLearn param.
 
 What differs (each marked "FrogPilot:"):
+  - the road grade is taken out of every sample (2026-12-23). The pedal sits at zero mostly downhill, so the
+    raw mean learned the hills instead of the car: 0.16-0.18 m/s^2 at 50-70 km/h on the 12-23 drive, where
+    the car coasts at 0.41-0.43 on the level. The turn slope made from it moved between 0.18 and 0.35 from
+    one drive to the next. Three days (12-21, 22, 23) now give 0.47, 0.49, 0.45 over 30-60 km/h, raw 0.34,
+    0.26, 0.25. "v" is 2 for these means: a saved v 1 state is dropped and learned again;
   - it runs in the planner process at 20 Hz (0.8.14: controlsd at 20 Hz); the pedal command is
     carOutput.actuatorsOutput.gas, the comma pedal command card sent (0.8.14 last_actuators.gas);
   - the lateral accel is v^2 x controlsState.curvature (0.8.14 yawRate x v, but carState.yawRate
@@ -40,6 +45,8 @@ COAST_TRUST_SAMPLES = 40
 COAST_CLIP = (0.05, 1.5)
 
 PARAM_KEY = "EquinoxCoastLearn"
+STATE_VERSION = 2             # 1: means with the road grade still in them
+GRAVITY = 9.81
 SAVE_INTERVAL_S = 60.0
 LOG_INTERVAL_S = 300.0
 LOG_PATH = os.getenv("EQUINOX_COAST_LOG_PATH", os.path.join(os.getenv("EQUINOX_LOG_DIR", "/data/log/equinox"), "coast_learn.jsonl"))
@@ -62,7 +69,8 @@ def read_coast_curve(raw):
   try:
     if isinstance(raw, bytes):
       raw = raw.decode('utf8')
-    coast = json.loads(raw).get('coast', [])
+    state = json.loads(raw)
+    coast = state.get('coast', []) if state.get('v') == STATE_VERSION else []
     if len(coast) == len(COAST_BINS_KPH):
       curve = [float(m) if int(n) >= COAST_TRUST_SAMPLES and math.isfinite(float(m)) else c
                for (m, n), c in zip(coast, curve)]
@@ -91,7 +99,10 @@ class EquinoxCoastLearner:
     try:
       if isinstance(stats, bytes):
         stats = stats.decode('utf8')
-      coast = json.loads(stats).get('coast', [])
+      state = json.loads(stats)
+      if state.get('v') != STATE_VERSION:
+        return False
+      coast = state.get('coast', [])
       if len(coast) == len(COAST_BINS_KPH):
         self.coast = [[float(_clip(float(m), *COAST_CLIP)), int(n)] for m, n in coast]
       return True
@@ -102,7 +113,7 @@ class EquinoxCoastLearner:
   def to_json(self):
     """The saved form; rebuilt only after a bin changed."""
     if self._json is None:
-      self._json = json.dumps({'v': 1, 'coast': [[round(m, 3), n] for m, n in self.coast]}, separators=(',', ':'))
+      self._json = json.dumps({'v': STATE_VERSION, 'coast': [[round(m, 3), n] for m, n in self.coast]}, separators=(',', ':'))
     return self._json
 
   # ---- coast table ----
@@ -115,17 +126,17 @@ class EquinoxCoastLearner:
         for b, (m, n) in zip(COAST_BINS_KPH, self.coast)]
     return float(np.interp(max(0.0, float(v_ego)) * 3.6, COAST_BINS_KPH, self._coast_curve))
 
-  def update(self, now, dt, v_ego, a_ego, pedal_cmd, gas, brake, long_active, lat_accel):
-    """follow_learner._update_coast, once per planner frame."""
+  def update(self, now, dt, v_ego, a_ego, pedal_cmd, gas, brake, long_active, lat_accel, pitch):
+    """follow_learner._update_coast, once per planner frame. pitch: the road grade [rad], uphill positive."""
     v_ego = max(0.0, float(v_ego))
     coasting = (bool(long_active) and not gas and not brake and float(pedal_cmd) <= COAST_PEDAL_ZERO and
                 v_ego * 3.6 >= COAST_MIN_KPH and abs(float(lat_accel)) < COAST_LAT_MAX)
     self._coast_hold = self._coast_hold + dt if coasting else 0.0
-    if self._coast_hold >= COAST_SETTLE_S and math.isfinite(float(a_ego)):
+    if self._coast_hold >= COAST_SETTLE_S and math.isfinite(float(a_ego)) and math.isfinite(float(pitch)):
       kph = v_ego * 3.6
       i = min(range(len(COAST_BINS_KPH)), key=lambda j: abs(COAST_BINS_KPH[j] - kph))
       m, n = self.coast[i]
-      sample = float(_clip(-float(a_ego), *COAST_CLIP))
+      sample = float(_clip(-float(a_ego) - GRAVITY * math.sin(float(pitch)), *COAST_CLIP))   # on the level
       n += 1
       alpha = max(1.0 / n, COAST_ALPHA_MIN)
       self.coast[i] = [m + alpha * (sample - m), n]

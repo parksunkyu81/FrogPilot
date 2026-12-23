@@ -99,7 +99,14 @@ DEFAULT_DECEL_RATE = 20
 # The factor stays under 1 so a weaker coast (gentle downhill) still arrives
 # close to the target; the car cannot brake, so steeper than the coast only
 # means arriving faster.
-AUTO_DECEL_FACTOR = 0.85
+#
+# FrogPilot: 0.85 -> 0.55 (2026-12-23), together with taking the road grade out of the learner. The learned
+# mean is now the coast on the level (0.45-0.49 over 30-60 km/h), and 0.85 of that is the 0.35 limit on every
+# drive: too late, as many roads here fall towards the turn. 1468 virtual turns to 15 km/h on the grades of
+# the 12-21/22/23 drives, from 60 km/h, still over 25 km/h 12.5 m before the turn: slope 0.21 12 %, 0.25 16 %,
+# 0.30 22 %, 0.35 28 %; time against 0.21: -4.1, -7.5, -10.0 s. The old slope wandered between 0.18 and 0.35,
+# median 0.31 (device log, 245 records). 0.55 keeps it near 0.25, the fallback below.
+AUTO_DECEL_FACTOR = 0.55
 AUTO_DECEL_BAND_KPH = (30., 60.)
 AUTO_DECEL_LIMITS = (0.15, 0.35)
 AUTO_DECEL_FALLBACK = 0.25   # no learned state yet
