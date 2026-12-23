@@ -27,12 +27,12 @@ namespace equinox_paint_profile {
 enum Section {
   CAMERA, HUD_STATE, MODEL, DMON, HUD, FROGPILOT_WIDGETS,
   // Split of hud, which stays the total
-  H_HEADER, H_SPEED, H_SPEED_LIMIT, H_TURN_LABEL, H_TURN_INFO, H_BOTTOM_ICONS, H_ROUTE_MAP, H_BLIND_SPOT,
+  H_HEADER, H_SPEED, H_SPEED_LIMIT, H_TURN_LABEL, H_TURN_INFO, H_BOTTOM_ICONS, H_ROUTE_MAP, H_BLIND_SPOT, H_STEER_GAUGES,
   COUNT
 };
 inline const char *const NAMES[COUNT] = {
   "camera", "hud_state", "model", "dmon", "hud", "frogpilot_widgets",
-  "h_header", "h_speed", "h_speed_limit", "h_turn_label", "h_turn_info", "h_bottom_icons", "h_route_map", "h_blind_spot",
+  "h_header", "h_speed", "h_speed_limit", "h_turn_label", "h_turn_info", "h_bottom_icons", "h_route_map", "h_blind_spot", "h_steer_gauges",
 };
 
 inline const char *LOG_DIR = "/data/log/equinox";

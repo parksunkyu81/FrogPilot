@@ -1282,8 +1282,9 @@ void FrogPilotAnnotatedCameraWidget::paintWorldWidgets(QPainter &p) {
   }
 
   roadNameRect = QRect();
-  // Equinox custom: with the HUD the road name sits between its CEM and CSC boxes (paintRoadName)
-  if (alertHeight == 0 && frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool()) {
+  // Equinox custom: with the HUD the road name sits right of its CEM box (paintRoadName),
+  // or in its torque bar card, which draws the name itself
+  if (alertHeight == 0 && !(equinoxHud && equinoxRoadNameInCard) && frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool()) {
     paintRoadName(p);
   }
 

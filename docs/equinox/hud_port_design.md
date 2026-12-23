@@ -75,7 +75,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | 핸들 아이콘 + 각도 | steeringAngleDeg | carState.steeringAngleDeg | 쉐보레 로고 이미지 복사 |
 | 앞차 박스 "32 meters / 53 km/h / 1.99 s" | radarState.leadOne, modelV2.leadsV3 | 같음 | FrogPilot 앞차 정보는 숨김 |
 | 차선·경로 | drawLaneLines | **FrogPilot model.cc 유지** | 결정 D1 |
-| 조향 바(가로) / 신뢰도 공(세로) | drawSteerGauge, drawConfidenceGauge(lateralPlan.dProb) | 없음 | 삭제(TASK-089). 그 자리에 실험 모드 칸 |
+| 조향 바(가로) / 신뢰도 공(세로) | drawSteerGauge, drawConfidenceGauge(lateralPlan.dProb) | carOutput.actuatorsOutput.torque, modelV2 차선(0.8.14 dProb 식, 속도 제한 없음) | TASK-089에서 삭제, 2026-12-23 요청으로 복원. 실험 모드 칸과 회전 안내 박스 사이. 설정 `EquinoxSteerGauges`(기본 켬), 배경색 `EquinoxSteerGaugesBackground`(8색, 기본 진회색), 도로명은 카드 아래쪽 |
 | 경로 지도(오른쪽 위) + "왼쪽 차로로" | route_map.cc, route_zoom.h | /dev/shm/route_map.bin, equinoxNavi, 차선변경 상태 = modelV2.meta.laneChangeState/Direction + frogpilotModelV2.equinox* | lateralPlan 대신 |
 | 회전 안내 박스(아이콘·남은 거리·도착·도로명) | drawTurnInfo | equinoxNavi | 아이콘 PNG 7개 복사 |
 | 깜빡이 띠·차선변경 단계 색, 사각지대 | drawTurnSignals, drawBlindSpot, laneChangeStage | carState blinker/blindspot, frogpilotModelV2.equinoxLaneChangeHoldReason, equinoxAutoLaneChangePending | |

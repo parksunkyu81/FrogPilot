@@ -51,6 +51,7 @@ public:
   QPoint dmIconPosition;
   QPoint equinoxCemPosition;  // Equinox custom: set by EquinoxHud, right of its wheel
   QPoint equinoxCscPosition;  // Equinox custom: set by EquinoxHud, on top of the CEM box
+  bool equinoxRoadNameInCard = false;  // Equinox custom: set by EquinoxHud, it draws the road name itself, under its torque bar
   int equinoxRoadNameRight = 0;  // Equinox custom: set by EquinoxHud, the road name keeps left of this
   EquinoxBlink equinoxBlink;  // Equinox custom: the blinker border strip and its label (EquinoxHud on)
   // Equinox custom: the HUD's TR, 페달 강도 and 자동 출발 tiles (camera widget pixels) and when they were drawn
@@ -61,6 +62,8 @@ public:
   QPolygonF track_adjacent_vertices[2];
   QPolygonF track_edge_vertices;
   QPolygonF track_vertices;
+
+  QString roadName;  // Equinox custom: public, EquinoxHud draws it under its torque bar
 
   QRect adjacentLeadTextRect;
   QRect setSpeedRect;
@@ -182,7 +185,6 @@ private:
   QString cemIconPath;
   QString leadDistanceUnit;
   QString leadSpeedUnit;
-  QString roadName;
   QString signalStyle;
   QString speedLimitOffsetStr;
   QString speedUnit;

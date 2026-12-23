@@ -228,6 +228,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxTrafficMode", {PERSISTENT, BOOL, "0", "0", 0}},  // Equinox custom: the TR tile is on Traffic (else LongitudinalPersonality)
     {"EquinoxFollowLearn", {PERSISTENT, STRING}},  // Equinox custom: learned following-gap scale (JSON)
     {"EquinoxHud", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 onroad HUD in place of the stock / FrogPilot one
+    {"EquinoxSteerGauges", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 ShowSteerGauges, the HUD's torque bar and confidence ball
+    {"EquinoxSteerGaugesBackground", {PERSISTENT, INT, "1", "1", 0}},  // Equinox custom: the torque bar card's color, index into EQUINOX_CARD_COLORS (equinox_card_colors.h)
     {"EquinoxLaneChange", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 lane change / turn desire (equinox_desire.py)
     {"EquinoxLaneChangeLowSpeed", {PERSISTENT, INT, "30", "30", 0}},  // Equinox custom: 0.8.14 LaneChangeLowSpeed [km/h], 30/40/50/60
     {"EquinoxTurnDesire", {PERSISTENT, BOOL, "0", "0", 0}},  // Equinox custom: 0.8.14 turn desire on/off (off: computed and logged only)

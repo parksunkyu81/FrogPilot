@@ -5165,6 +5165,54 @@ Retry to avoid duplicates.</source>
 <context>
     <name>FrogPilotVisualsPanel</name>
     <message>
+        <source>Torque Bar Background Color</source>
+        <translation>토크 바 배경색</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Pick the background color behind the torque bar and the confidence ball.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Tap a color to use it. The one in use has a white ring, and its name is shown beside the colors. Only this card changes, not the steering wheel or the other cards.</source>
+        <translation>&lt;b&gt;토크 바와 신뢰도 볼 뒤의 배경색을 고릅니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;원하는 색을 누르면 바로 저장됩니다. 지금 쓰는 색에는 흰 테두리가 있고, 색 이름이 옆에 표시됩니다. 핸들이나 다른 카드의 색은 바뀌지 않습니다.</translation>
+    </message>
+    <message>
+        <source>Black</source>
+        <translation>검정</translation>
+    </message>
+    <message>
+        <source>Charcoal</source>
+        <translation>진회색</translation>
+    </message>
+    <message>
+        <source>Gray</source>
+        <translation>회색</translation>
+    </message>
+    <message>
+        <source>Light Gray</source>
+        <translation>밝은 회색</translation>
+    </message>
+    <message>
+        <source>Navy</source>
+        <translation>남색</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <translation>파랑</translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <translation>초록</translation>
+    </message>
+    <message>
+        <source>Brown</source>
+        <translation>갈색</translation>
+    </message>
+    <message>
+        <source>Torque Bar and Confidence Ball</source>
+        <translation>토크 바 · 신뢰도 볼 표시</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Show the torque bar and the confidence ball at the bottom of the driving screen.&lt;/b&gt;&lt;br&gt;&lt;br&gt;The bar fills toward the side openpilot is steering to, and turns from green to red as it nears its steering limit. The red square shows where the car sits in its lane. The ball rises and turns green the more clearly the lane lines are seen.&lt;br&gt;&lt;br&gt;Turning this off hides only these two. It never changes how the car drives.</source>
+        <translation>&lt;b&gt;주행 화면 아래쪽에 토크 바와 신뢰도 볼을 보여줍니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;토크 바는 오픈파일럿이 핸들을 돌리는 쪽으로 채워지고, 조향 한계에 가까울수록 초록에서 빨강으로 바뀝니다. 빨간 네모는 차로 안에서 내 차의 위치입니다. 신뢰도 볼은 차선이 또렷하게 보일수록 위로 올라가고 초록이 됩니다.&lt;br&gt;&lt;br&gt;끄면 이 두 개만 사라지며, 주행에는 영향을 주지 않습니다.</translation>
+    </message>
+    <message>
         <source>Advanced UI Controls</source>
         <translation>고급 UI 제어</translation>
     </message>

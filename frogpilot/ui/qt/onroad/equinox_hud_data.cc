@@ -1,5 +1,7 @@
 #include "frogpilot/ui/qt/onroad/equinox_hud_data.h"
 
+#include "frogpilot/ui/qt/onroad/equinox_card_colors.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -23,6 +25,50 @@ static bool ndaFresh(const SubMaster &fpsm) {
 // not a real bump (0.8.14 BUMP_PLACEHOLDER_DIST).
 static constexpr int SPEED_BUMP_CAM_TYPE = 22;
 static constexpr int BUMP_PLACEHOLDER_DIST = 150;
+
+static float ramp(float v, float x0, float x1, float y0, float y1) {
+  return y0 + (y1 - y0) * std::clamp((v - x0) / (x1 - x0), 0.0f, 1.0f);
+}
+
+// The two lane lines beside the car, for the torque bar's lane marker and the
+// confidence ball. The confidence is 0.8.14 lane_planner's raw d_prob (line
+// probability x line std x lane width check, either line enough, boosted from
+// 0.65) without its rate limits and its check against the driving path; the
+// ball is smoothed as it is drawn. FrogPilot steers by the model's path, not
+// by these lines, so it is a readout only.
+static void fillLaneGauges(EquinoxHudData &d, const cereal::ModelDataV2::Reader &model) {
+  d.lane_valid = false;
+  d.lane_offset = 0.0f;
+  d.lane_confidence = 0.0f;
+
+  const auto lines = model.getLaneLines();
+  const auto probs = model.getLaneLineProbs();
+  const auto stds = model.getLaneLineStds();
+  if (lines.size() < 4 || probs.size() < 4 || stds.size() < 4) return;
+  const auto x = lines[1].getX(), left = lines[1].getY(), right = lines[2].getY();
+  if (x.size() < 2 || left.size() != x.size() || right.size() != x.size()) return;
+
+  // y is + to the right. 0.8.14 also took out its EON's 7 cm mounting offset,
+  // which does not hold for the comma 3.
+  const float lane_w = right[0] - left[0];
+  if (probs[1] > 0.3f && probs[2] > 0.3f && lane_w > 2.0f && lane_w < 4.5f) {
+    d.lane_offset = std::clamp(-(left[0] + right[0]) / lane_w, -1.0f, 1.0f);
+    d.lane_valid = true;
+  }
+
+  float width_mod = 1.0f;
+  for (const float at : {5.0f, 10.0f, 20.0f}) {
+    unsigned int i = 1;
+    while (i + 1 < x.size() && x[i] < at) i++;
+    const float w = std::abs(ramp(at, x[i - 1], x[i], right[i - 1] - left[i - 1], right[i] - left[i]));
+    width_mod = std::min(width_mod, ramp(w, 1.8f, 2.2f, 0.0f, 1.0f) * ramp(w, 4.2f, 5.0f, 1.0f, 0.0f));
+  }
+  const float l = std::clamp(probs[1] * width_mod * ramp(stds[1], 0.15f, 1.20f, 1.0f, 0.0f), 0.0f, 1.0f);
+  const float r = std::clamp(probs[2] * width_mod * ramp(stds[2], 0.15f, 1.20f, 1.0f, 0.0f), 0.0f, 1.0f);
+  const float raw = l + r - l * r;
+  const float t = ramp(raw, 0.65f, 0.95f, 0.0f, 1.0f);
+  d.lane_confidence = raw + (1.0f - raw) * t * t * (3.0f - 2.0f * t);
+}
 
 void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles) {
   const SubMaster &sm = *(s.sm);
@@ -100,6 +146,14 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   // Wheel
   d.steering_angle = car_state.getSteeringAngleDeg();
   d.steering_pressed = car_state.getSteeringPressed();
+
+  // Torque bar and confidence ball
+  d.steer_gauges = toggles.value(QLatin1String("equinox_steer_gauges")).toBool();
+  if (d.steer_gauges) {
+    d.steer_gauges_bg = std::clamp(toggles.value(QLatin1String("equinox_steer_gauges_background")).toInt(EQUINOX_CARD_COLOR_DEFAULT), 0, EQUINOX_CARD_COLOR_COUNT - 1);
+    d.steer_cmd = std::clamp(actuators_output.getTorque(), -1.0f, 1.0f);
+    fillLaneGauges(d, sm["modelV2"].getModelV2());
+  }
 
   // TmapNDA
   const auto &navi = fpsm["equinoxNavi"].getEquinoxNavi();
