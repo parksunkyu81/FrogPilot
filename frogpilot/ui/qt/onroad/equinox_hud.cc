@@ -77,7 +77,10 @@ static const QColor TILE_RED(255, 80, 40, 255);   // orange-red, brighter than t
 static constexpr float RIGHT_COLUMN_K = 1.15f;
 static constexpr int RIGHT_COLUMN_W = 634;   // 551 * 1.15
 static constexpr int RIGHT_COLUMN_MARGIN = 21;
-static constexpr int TURN_ICON = (int)(140 * RIGHT_COLUMN_K + 0.5f);   // 161
+// Turn-info box: low enough that its three rows sit about 21 px apart and from
+// the edges (242 tall in 0.8.14); the icon shrinks with it (161 there)
+static constexpr int TURN_BOX_H = 205;
+static constexpr int TURN_ICON = 132;
 // The blinker label's height on the old turn arrow (0.8.14 TURN_ARROW_H)
 static constexpr int TURN_ARROW_H = 64;
 // Route map: 510 tall over the turn box, 12 px clear, and kept RECORDER_GAP
@@ -1516,10 +1519,9 @@ void EquinoxHud::drawLeadBox(QPainter &p, const QPointF &vd, float px_per_m, con
 
 // 0.8.14 rightColumnLayout: the turn-info box, bottom right
 QRect EquinoxHud::turnBox() const {
-  constexpr int BOX_H = (int)(210 * RIGHT_COLUMN_K + 0.5f);   // 242
   constexpr int INFO_CLEAR = 50 - BOTTOM_ROW_DROP;
-  return QRect(width() - RIGHT_COLUMN_MARGIN - RIGHT_COLUMN_W, height() - 10 - BOX_H - INFO_CLEAR,
-               RIGHT_COLUMN_W, BOX_H);
+  return QRect(width() - RIGHT_COLUMN_MARGIN - RIGHT_COLUMN_W, height() - 10 - TURN_BOX_H - INFO_CLEAR,
+               RIGHT_COLUMN_W, TURN_BOX_H);
 }
 
 // 0.8.14 drawTurnSignals: the blinker's lane-change stage as a label in a dark
@@ -1604,14 +1606,14 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
 
   const qreal COL_PAD = K(8), COL_W = K(160);
   const qreal col_cx = x0 + COL_PAD + COL_W / 2;
-  const qreal icon_cy = y0 + K(6) + K(70);
-  const qreal dist_base = y0 + box_h - K(16);
+  const qreal icon_cy = y0 + 78;
+  const qreal dist_base = y0 + box_h - 16;
   const qreal tx = x0 + COL_PAD + COL_W + K(16);
   const qreal tr = x0 + box_w - K(18);
   const qreal avail = tr - tx;
-  const qreal row1_base = y0 + K(54);
-  const qreal row2_base = y0 + K(118);
-  const qreal row3_base = y0 + box_h - K(20);
+  const qreal row1_base = y0 + 60;
+  const qreal row2_base = y0 + 118;
+  const qreal row3_base = y0 + 181;
 
   p.save();
   p.setRenderHint(QPainter::Antialiasing);
@@ -1650,7 +1652,7 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
     if (dist > 0) {
       const QString d = dist < 1000 ? QString("%1 m").arg(dist)
                                     : QString("%1 km").arg(dist / 1000.0, 0, 'f', 1);
-      int dist_px = KF(52);
+      int dist_px = KF(46);
       for (; dist_px > KF(34); dist_px -= 2) {
         configFont(p, "Open Sans", dist_px, "Bold");
         if (QFontMetricsF(p.font()).horizontalAdvance(d) <= COL_W - K(10)) break;
