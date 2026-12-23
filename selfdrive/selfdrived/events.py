@@ -1419,9 +1419,9 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   # PERMANENT: most of these corners are driven with steering only. Text only: the owner had the voice removed on 2026-12-22.
   FrogPilotEventName.equinoxHoldWheel: {
     ET.PERMANENT: Alert(
-      "핸들을 잡아주세요",
-      "",
-      AlertStatus.userPrompt, AlertSize.small,
+      "더 줄이면 조향이 꺼집니다",
+      "10km/h 아래에서는 직접 돌려 주세요",
+      AlertStatus.userPrompt, AlertSize.mid,
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 1.8),
   },
 

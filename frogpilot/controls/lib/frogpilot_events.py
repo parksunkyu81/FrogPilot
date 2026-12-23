@@ -115,7 +115,7 @@ class FrogPilotEvents:
       if depart and frogpilot_toggles.lead_departing_alert and sm["carState"].gearShifter not in frogpilot_variables.NON_DRIVING_GEARS:
         self.events.add(FrogPilotEventName.equinoxLeadDeparted)
 
-      # Equinox custom: hands on the wheel before the steering cuts out at 10 km/h with the wheel turned
+      # Equinox custom: slowing further switches the steering off at 10 km/h with the wheel turned
       # (the warning before corners past the 300 torque cap was removed on 2026-12-22)
       if self.equinox_corner_warning.update(DT_MDL, sm["carControl"].latActive, sm["carState"].steeringPressed, sm["carState"].vEgo,
                                             sm["carState"].aEgo, sm["carState"].steeringAngleDeg):
