@@ -18,7 +18,7 @@ from openpilot.common.gps import get_gps_location_service
 
 from openpilot.selfdrive.car.car_specific import CarSpecificEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
-from openpilot.selfdrive.selfdrived.events import Events, ET
+from openpilot.selfdrive.selfdrived.events import Events, ET, equinox_navi_link_alert
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
@@ -27,6 +27,7 @@ from openpilot.system.version import get_build_metadata
 from openpilot.system.hardware import HARDWARE
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_navi_link import EquinoxNaviLink
 
 REPLAY = "REPLAY" in os.environ
 SIMULATION = "SIMULATION" in os.environ
@@ -88,7 +89,7 @@ class SelfdriveD:
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'frogpilotProcessState']
+    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'frogpilotProcessState', 'equinoxNavi']
     if SIMULATION:
       ignore += ['driverCameraState', 'managerState']
     if REPLAY:
@@ -154,13 +155,14 @@ class SelfdriveD:
       self.events.add(EventName.dashcamMode, static=True)
 
     # FrogPilot variables
-    self.sm = self.sm.extend(['frogpilotCarState', 'frogpilotPlan', 'frogpilotProcessState'])
+    self.sm = self.sm.extend(['frogpilotCarState', 'frogpilotPlan', 'frogpilotProcessState', 'equinoxNavi'])
     self.pm = self.pm.extend(['frogpilotOnroadEvents', 'frogpilotSelfdriveState'])
 
     self.frogpilot_toggles = frogpilot_variables.get_frogpilot_toggles()
 
     self.frogpilot_AM = AlertManager()
     self.frogpilot_events = Events(frogpilot=True)
+    self.equinox_navi_link = EquinoxNaviLink()  # Equinox custom
 
     self.distance_pressed_previously = False
 
@@ -588,6 +590,11 @@ class SelfdriveD:
     frogpilot_alerts = self.frogpilot_events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
                                                                                                     self.state_machine.soft_disable_timer, pers,
                                                                                                     self.frogpilot_toggles])
+    # Equinox custom: the TmapNDA phone link dropped, or is back (10 Hz)
+    if self.equinox_car and self.frogpilot_toggles.equinox_nda and self.sm.frame % 10 == 0:
+      state = self.equinox_navi_link.update(time.monotonic(), self.sm.recv_time['equinoxNavi'], self.sm['equinoxNavi'].lastPacketAgeS, CS.vEgo)
+      if state is not None:
+        frogpilot_alerts.append(equinox_navi_link_alert(state, self.frogpilot_toggles.equinox_atc > 0, self.frogpilot_toggles.equinox_camera))
     self.frogpilot_AM.add_many(self.sm.frame, frogpilot_alerts)
     self.frogpilot_AM.process_alerts(self.sm.frame, clear_event_types)
 

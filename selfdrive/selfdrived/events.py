@@ -488,6 +488,23 @@ def equinox_atc_slow_voice_alert(CP: car.CarParams, CS: car.CarState, sm: messag
                Priority.MID, VisualAlert.none, sound, 2.)
 
 
+def equinox_navi_link_alert(state: str, atc: bool, camera: bool) -> Alert:
+  # Not an event: selfdrived hands it to its alert manager, so cereal keeps its event list
+  # (equinox_navi_link.EquinoxNaviLink). One alert_type, so "back" takes the place of "lost".
+  if state == "lost":
+    stopped = "ATC와 카메라 감속이" if atc and camera else "ATC가" if atc else "카메라 감속이" if camera else ""
+    alert = Alert("내비 연결이 끊겼습니다", f"{stopped} 멈췄습니다" if stopped else "",
+                  AlertStatus.userPrompt, AlertSize.mid if stopped else AlertSize.small,
+                  Priority.LOW, VisualAlert.none, AudibleAlert.none, 5.)
+  else:
+    alert = Alert("내비가 다시 연결됐습니다", "",
+                  AlertStatus.normal, AlertSize.small,
+                  Priority.LOW, VisualAlert.none, AudibleAlert.none, 2.5)
+  alert.alert_type = f"equinoxNaviLink/{ET.PERMANENT}"
+  alert.event_type = ET.PERMANENT
+  return alert
+
+
 def equinox_turning_alert(left: bool) -> AlertCallbackType:
   # 0.8.14 turn_in_progress_alert: under 10 km/h the car does not steer -> turn it yourself.
   # Not ported: its "핸들을 잡아 주세요" line from 0.8.14 controlsd's steering-limit tracking.
