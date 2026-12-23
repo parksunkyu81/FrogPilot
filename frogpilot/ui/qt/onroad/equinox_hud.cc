@@ -960,7 +960,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     p.drawText(angle_rect, Qt::AlignCenter, angle_text);
     p.setPen(Qt::NoPen);
 
-    // NDA badge over the speed-limit board: the event ahead and its distance
+    // NDA badge over the speed panel, from its left edge: the event ahead and its distance
     // in yellow, or the road class in green.
     if (data_.nda_fresh && data_.nda_active > 0) {
       auto dist_text = [](int m) {
@@ -981,9 +981,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
       }
 
       const int nda_w = std::max(badge_min_w, angle_fm.horizontalAdvance(nda_text) + 38);
-      const int board_cx = SPEED_BOARD_X + SPEED_BOARD_DRAWN_W / 2;
-      int nda_left = board_cx - nda_w / 2;
-      nda_left = std::clamp(nda_left, 12, std::max(12, width() - nda_w - 12));
+      const int nda_left = SPEED_GROUP_X;   // level with the speed panel's left edge
       const int board_top = speed_board_top_ > 0 ? speed_board_top_ : wheel_cy - wheel_d / 2;
       QRect nda_rect(nda_left, board_top - 10 - angle_h, nda_w, angle_h);
       // Kept clear of the CSC box over the CEM box (TASK-362): a line long
