@@ -115,8 +115,14 @@ class EquinoxEngineBrake:
     self.ratio = 0.
     self.depth = 0.
     self.active = False       # the pedal ceiling is in force
+    self.last_active_t = -1e9
     self.v_rel_history = deque(maxlen=LV_HISTORY)
     self.run = None           # the activation being followed for the log
+
+  def eased_recently(self, now):
+    """The ceiling is on the pedal or let go under OUTCOME_GAS_S ago: a gas press then answers engine braking, so it must
+    not teach the pedal level (AUTO) or the following gap."""
+    return now - self.last_active_t < OUTCOME_GAS_S
 
   def reset(self):
     self.strength = self.prob = self.ratio = 0.
@@ -146,6 +152,8 @@ class EquinoxEngineBrake:
       tau = RISE_TAU_S if want > self.strength else FALL_TAU_S[level]
       self.strength += (want - self.strength) * min(dt / tau, 1.)
       self.active = level != OFF and self.strength > ON_STRENGTH
+      if self.active:
+        self.last_active_t = now
 
     self._follow(now, level, v_ego, gas, brake, lead, pedal_cmd)
 

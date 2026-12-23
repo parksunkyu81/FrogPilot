@@ -93,6 +93,11 @@ class FrogPilotPlanner:
       cloudlog.exception("equinox_engine_brake: not loaded")
       self.equinox_engine_brake = None
 
+  @property
+  def equinox_pedal_eased(self):
+    # Equinox custom: engine braking holds the pedal down, or did a moment ago. The learners skip the driver's gas then
+    return self.equinox_engine_brake is not None and self.equinox_engine_brake.eased_recently(time.monotonic())
+
   def update_equinox_engine_brake(self, long_control_active, v_ego, sm, frogpilot_toggles):
     car_state, model, radar = sm["carState"], sm["modelV2"], sm["radarState"]
     predictions, orientation, leads = model.meta.disengagePredictions, sm["carControl"].orientationNED, model.leadsV3

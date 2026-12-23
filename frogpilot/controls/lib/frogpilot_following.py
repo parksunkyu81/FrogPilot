@@ -98,7 +98,7 @@ class FrogPilotFollowing:
         DT_MDL, v_ego, personality, lead.status, lead.dRel, lead.vLead, lead.aLeadK,
         sm["carControl"].longActive, sm["carState"].gasPressed, sm["carState"].brakePressed,
         sm["carControl"].actuators.accel, self.frogpilot_planner.lateral_acceleration,
-        sm["modelV2"].meta.laneChangeState != log.LaneChangeState.off, traffic_mode)
+        sm["modelV2"].meta.laneChangeState != log.LaneChangeState.off, traffic_mode, self.frogpilot_planner.equinox_pedal_eased)
       self.t_follow = launch_tr(self.t_follow, self.update_equinox_launch(v_ego, sm, frogpilot_toggles))
 
     self.following_lead = self.frogpilot_planner.lead_one.status

@@ -22,7 +22,8 @@ time per personality but an elastic band per speed:
 * gap_scale (0.6-1.3) is learned: a gas press while following a lead that is not closing,
   with the gap already past the floor, shrinks it; a brake press while really running close
   to a moving lead widens it. Not learned in a jam, in corners or lane changes, within 2 s of
-  a new lead, or within 10 s of the last correction. Saved to the EquinoxFollowLearn param.
+  a new lead, within 10 s of the last correction, or (gas) while engine braking eases the
+  pedal and 4 s after (equinox_engine_brake.py). Saved to the EquinoxFollowLearn param.
   It is learned in Standard only and used by every profile: a gas press because Relaxed feels
   slow must not shrink the Standard gap.
 
@@ -226,7 +227,7 @@ class GapScaleLearner:
     return json.dumps({"v": 1, "s": round(self.gap_scale, 3)}, separators=(",", ":"))
 
   def update(self, now, dt, v_ego, gas_pressed, brake_pressed, long_active, op_accel, lat_accel, lane_change,
-             lead_status, lead_dist, lead_vrel, profile=STANDARD):
+             lead_status, lead_dist, lead_vrel, profile=STANDARD, pedal_eased=False):
     v_ego = max(0.0, float(v_ego))
     gas = bool(gas_pressed)
     brake = bool(brake_pressed)
@@ -267,7 +268,7 @@ class GapScaleLearner:
 
     if gas and not self._prev_gas and following:
       if (learn and not jam and seasoned and calm and v_ego * 3.6 >= GAS_MIN_KPH and lead_vrel > CLOSING_VREL_MS and
-          lead_dist > floor_gap * 1.1 and op_accel < GAS_OP_ACCEL_MAX and
+          lead_dist > floor_gap * 1.1 and op_accel < GAS_OP_ACCEL_MAX and not pedal_eased and
           now - self._last_brake_t > GAS_AFTER_BRAKE_S and
           now - self._last_feedback_t >= FEEDBACK_COOLDOWN_S):
         self._last_feedback_t = now
@@ -338,14 +339,15 @@ class EquinoxFollowGap:
     return self.learner.gap_scale
 
   def update(self, dt, v_ego, personality, lead_status, lead_dist, lead_v_lead, lead_a_lead,
-             long_active, gas_pressed, brake_pressed, op_accel, lat_accel, lane_change, traffic_mode=False):
+             long_active, gas_pressed, brake_pressed, op_accel, lat_accel, lane_change, traffic_mode=False,
+             pedal_eased=False):
     self.t += dt
     self.profile = gap_profile(personality, traffic_mode)
     lead_status = bool(lead_status) and math.isfinite(float(lead_dist)) and math.isfinite(float(lead_v_lead))
     lead_vrel = float(lead_v_lead) - float(v_ego) if lead_status else 0.0
 
     self.learner.update(self.t, dt, v_ego, gas_pressed, brake_pressed, long_active, op_accel, lat_accel, lane_change,
-                        lead_status, float(lead_dist) if lead_status else 0.0, lead_vrel, self.profile)
+                        lead_status, float(lead_dist) if lead_status else 0.0, lead_vrel, self.profile, pedal_eased)
 
     raw = self.gap.update(v_ego, lead_status, lead_dist, lead_v_lead, lead_a_lead, self.learner.gap_scale, dt, self.profile)
     # Standard's floor is the hard one; a profile's own higher floor is kept by its band

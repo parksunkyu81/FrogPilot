@@ -71,10 +71,12 @@ class FrogPilotAcceleration:
       # Equinox custom: LOW / MID / HIGH / AUTO ceiling; Acceleration Profile, gear mapping and
       # Human-Like Acceleration are not used on this car (they would undo the 0.8.14 tuning)
       lead = sm["radarState"].leadOne
+      # under engine braking openpilot is not really accelerating: a pedal press says nothing about the level (AUTO)
+      op_accel = 0. if self.frogpilot_planner.equinox_pedal_eased else sm["carControl"].actuators.accel
       self.max_accel = self.equinox_pedal.update(
         DT_MDL, frogpilot_toggles.equinox_pedal_level, v_ego,
         sm["carState"].gasPressed, sm["carState"].brakePressed, sm["carControl"].enabled, sm["carControl"].longActive,
-        sm["carControl"].actuators.accel, lead.status, lead.vRel, self.frogpilot_planner.lateral_acceleration,
+        op_accel, lead.status, lead.vRel, self.frogpilot_planner.lateral_acceleration,
         sm["modelV2"].meta.laneChangeState != LaneChangeState.off,
         highway=equinox_on_highway(sm))
     elif acceleration_profile == frogpilot_variables.ACCELERATION_PROFILES["ECO"]:

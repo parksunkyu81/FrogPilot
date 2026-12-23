@@ -3,6 +3,8 @@ from types import SimpleNamespace
 from opendbc.car.gm import carcontroller as cc
 from openpilot.common.pid import PIDController
 from openpilot.frogpilot.controls.lib import equinox_engine_brake as eb
+from openpilot.frogpilot.controls.lib import equinox_follow_gap as fg
+from openpilot.frogpilot.controls.lib import equinox_pedal_level as lvl
 
 DT = 0.05
 T = [0., 1., 2., 4., 6., 10.]
@@ -46,6 +48,30 @@ def test_foot_or_takeover_ends_it_at_once():
     assert m.active
     step(m, lead=CLOSING, n=1, **kw)
     assert not m.active and m.strength == 0., kw
+
+
+def test_eased_recently_covers_the_ceiling_and_four_seconds_after():
+  assert not new().eased_recently(0.)
+  assert not step(new(), eb.OFF, lead=CLOSING).eased_recently(2.)      # off never touched the pedal
+  m = step(new(), lead=CLOSING)                                        # last frame at 1.95 s
+  step(m, lead=CLOSING, n=1, gas=True)
+  assert not m.active and m.eased_recently(5.9) and not m.eased_recently(6.)
+
+
+def test_gas_against_engine_braking_teaches_nothing():
+  def gap(eased):
+    g = fg.GapScaleLearner(log=False)
+    for i in range(600):
+      g.update(i * DT, DT, V, i >= 590, False, True, 0.1, 0., False, True, 40., 0., pedal_eased=eased)
+    return g.gap_scale
+  assert gap(False) < 1. and gap(True) == 1.
+
+  def votes(eased):
+    level = lvl.EquinoxPedalLevel(log=False)
+    for i in range(600):
+      level.update(DT, 3, V, i >= 590, False, True, True, 0. if eased else 0.5, False, 0., 0., False)
+    return level.auto.counts["more"]
+  assert votes(False) == 1 and votes(True) == 0
 
 
 def test_slow_or_opening_lead_lets_go():
