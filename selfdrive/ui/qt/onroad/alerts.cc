@@ -133,9 +133,12 @@ bool OnroadAlerts::paintEquinoxCentreAlert() {
   const bool lane_change = t.startsWith("laneChange/") || t.startsWith("preLaneChangeLeft/") ||
                            t.startsWith("preLaneChangeRight/") || t.startsWith("equinoxTurningLeft/") ||
                            t.startsWith("equinoxTurningRight/") || slowdown;
+  // The steering about to switch off in a turn, the phone link lost / back: the
+  // bottom band would cover the speed, the wheel and the turn info
+  const bool notice = t.startsWith("equinoxHoldWheel/") || t.startsWith("equinoxNaviLink/");
   // A car in the blind zone on the change side: red
   const bool blocked = t.startsWith("laneChangeBlocked/") || t.startsWith("laneChangeBlockedLoud/");
-  if (!atc && !lane_change && !blocked) return false;
+  if (!atc && !lane_change && !notice && !blocked) return false;
 
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing);
@@ -169,7 +172,7 @@ bool OnroadAlerts::paintEquinoxCentreAlert() {
   const int top = std::max(cy - (h1 + h2) / 2 - pad, label_bottom + qRound(10 * k));
   const QRect box(gap_l, top, gap_w, h1 + h2 + 2 * pad);
 
-  // Navigation prompts amber with black text, turn / lane change green with
+  // Navigation prompts and notices amber with black text, turn / lane change and the link's return green with
   // white text and a drop shadow, the blind-zone wait red
   const bool prompt = !blocked && (atc || slowdown || alert.status == cereal::SelfdriveState::AlertStatus::USER_PROMPT);
   p.setPen(QPen(QColor(0, 0, 0, 200), 3));
