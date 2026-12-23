@@ -117,7 +117,8 @@ class EquinoxEngineBrake:
     self.active = False       # the pedal ceiling is in force
     self.last_active_t = -1e9
     self.v_rel_history = deque(maxlen=LV_HISTORY)
-    self.run = None           # the activation being followed for the log
+    self.run = None           # the activation going on, for the log
+    self.ended = []           # activations over, waiting for what the driver does
 
   def eased_recently(self, now):
     """The ceiling is on the pedal or let go under OUTCOME_GAS_S ago: a gas press then answers engine braking, so it must
@@ -161,37 +162,41 @@ class EquinoxEngineBrake:
   def _follow(self, now, level, v_ego, gas, brake, lead, pedal_cmd):
     on = self.strength > ON_STRENGTH
     run = self.run
-    if run is None:
-      if on:
-        self.run = {"t": now, "level": level, "v": v_ego, "p": self.prob, "r": self.ratio, "s": self.strength, "ped0": pedal_cmd,
-                    "ped": pedal_cmd, "lead": bool(lead[0]), "end": None, "v1": v_ego, "gas": None, "brake": None}
-      return
-    if on and run["end"] is None:
+    if on and run is None:
+      self.run = {"t": now, "level": level, "v": v_ego, "p": self.prob, "r": self.ratio, "s": self.strength, "ped0": pedal_cmd,
+                  "ped": pedal_cmd, "lead": bool(lead[0]), "end": None, "v1": v_ego, "gas": None, "brake": None}
+    elif on:
       run["p"], run["r"], run["s"] = max(run["p"], self.prob), max(run["r"], self.ratio), max(run["s"], self.strength)
       run["ped"] = min(run["ped"], pedal_cmd)
       run["v1"] = v_ego
-    elif run["end"] is None:
+    elif run is not None:
       run["end"] = now
-    if gas and run["gas"] is None:
-      run["gas"] = now
-    if brake and run["brake"] is None:
-      run["brake"] = now
-    # settled by the driver's foot, by the time to wait, or by the next activation
-    if run["end"] is not None and (gas or brake or on or now - run["end"] > OUTCOME_BRAKE_S):
-      self._write(run)
+      self.ended.append(run)
       self.run = None
 
-  def _write(self, run):
-    if not self.log_enabled:
-      return
+    # settled by the driver's foot or by the time to wait. The next activation does not settle it: the brake may still come
+    for run in self.ended:
+      run["gas"], run["brake"] = now if gas else None, now if brake else None
+    settled = [run for run in self.ended if gas or brake or now - run["end"] > OUTCOME_BRAKE_S]
+    if settled:
+      self.ended = [run for run in self.ended if run not in settled]
+      self._write(settled)
+
+  @staticmethod
+  def _line(run):
     after = lambda t: None if t is None else round(t - run["end"], 1)
     gas, brake = after(run["gas"]), after(run["brake"])
-    line = json.dumps({"t": round(run["t"], 1), "level": run["level"], "dur": round(run["end"] - run["t"], 2), "kph0": round(run["v"] * 3.6, 1),
+    return json.dumps({"t": round(run["t"], 1), "level": run["level"], "dur": round(run["end"] - run["t"], 2), "kph0": round(run["v"] * 3.6, 1),
                        "kph1": round(run["v1"] * 3.6, 1), "p": round(run["p"], 2), "r": round(run["r"], 2), "s": round(run["s"], 2),
                        "ped0": round(run["ped0"], 3), "ped_min": round(run["ped"], 3), "lead": run["lead"],
                        "gas_after": gas, "brake_after": brake,
                        "end": "gas" if gas is not None and gas <= OUTCOME_GAS_S else "brake" if brake is not None else "none"},
                       separators=(',', ':'))
+
+  def _write(self, runs):
+    if not self.log_enabled:
+      return
+    lines = "".join(self._line(run) + "\n" for run in runs)
 
     def write():
       try:
@@ -199,7 +204,7 @@ class EquinoxEngineBrake:
         if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > LOG_MAX_BYTES:
           os.replace(LOG_PATH, LOG_PATH + ".1")
         with open(LOG_PATH, 'a') as f:
-          f.write(line + "\n")
+          f.write(lines)
       except Exception:
         pass
     threading.Thread(target=write, daemon=True).start()

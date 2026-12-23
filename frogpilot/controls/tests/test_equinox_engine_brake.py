@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 from opendbc.car.gm import carcontroller as cc
@@ -48,6 +49,23 @@ def test_foot_or_takeover_ends_it_at_once():
     assert m.active
     step(m, lead=CLOSING, n=1, **kw)
     assert not m.active and m.strength == 0., kw
+
+
+def test_log_waits_for_the_driver_past_the_next_activation():
+  def outcomes(frames):
+    m, lines, now = new(), [], 0.
+    m._write = lambda runs: lines.extend(json.loads(m._line(run)) for run in runs)
+    for strength, gas, brake, n in frames:
+      for _ in range(n):
+        m.strength = strength
+        m._follow(now, eb.OFF, V, gas, brake, NO_LEAD, 0.12)
+        now += DT
+    return [(x["end"], x["gas_after"], x["brake_after"]) for x in lines]
+  on, off, brake, gas = (1., False, False, 20), (0., False, False, 20), (0., False, True, 1), (0., True, False, 1)
+  assert outcomes([on, off, on, brake]) == [("brake", None, 2.), ("brake", None, 0.)]
+  assert outcomes([on, off, on, gas]) == [("gas", 2., None), ("gas", 0., None)]
+  assert outcomes([on, (0., False, False, 130), brake]) == [("none", None, None)]             # 6 s are over before the brake
+  assert outcomes([on, off, (1., False, False, 130), brake]) == [("none", None, None), ("brake", None, 0.)]
 
 
 def test_eased_recently_covers_the_ceiling_and_four_seconds_after():
