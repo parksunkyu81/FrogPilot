@@ -1,0 +1,122 @@
+from types import SimpleNamespace
+
+from opendbc.car.gm import carcontroller as cc
+from openpilot.common.pid import PIDController
+from openpilot.frogpilot.controls.lib import equinox_engine_brake as eb
+
+DT = 0.05
+T = [0., 1., 2., 4., 6., 10.]
+V = 50. / 3.6
+NO_LEAD = (False, 0., 0., 0.)
+CLOSING = (True, 22., -5., -1.5)
+
+
+def step(m, level=eb.BALANCED, v=V, lead=NO_LEAD, slowing=0., n=40, **kw):
+  # an empty road at a steady speed, with the driving model's numbers as logged there (12-21/22/23)
+  a = dict(allowed=True, a_ego=0., gas=False, brake=False, pitch=0., a_target=0., lead_two=NO_LEAD, leads_v3=(0., 0., 0., 0., 0.),
+           model_v_t=T, model_v_x=[max(v - slowing * t, 0.) for t in T], model_accel=-slowing, brake_probs=[0.02] * 5, gas_probs=[0.004] * 5,
+           hard_brake_probs=[0.] * 5, pedal_cmd=0.12, coast_fn=lambda _: 0.45)
+  a.update(kw)
+  for i in range(n):
+    m.update(i * DT, DT, level, a["allowed"], v, a["a_ego"], a["gas"], a["brake"], a["pitch"], a["a_target"], lead, a["lead_two"], a["leads_v3"],
+             a["model_v_t"], a["model_v_x"], a["model_accel"], a["brake_probs"], a["gas_probs"], a["hard_brake_probs"], a["pedal_cmd"], a["coast_fn"])
+  return m
+
+
+def new():
+  return eb.EquinoxEngineBrake(log=False)
+
+
+def test_free_road_stays_off():
+  assert not step(new()).active
+
+
+def test_closing_lead_turns_it_on_and_off_only_logs():
+  for level in (eb.RELAXED, eb.BALANCED, eb.ACTIVE):
+    m = step(new(), level, lead=CLOSING)
+    assert m.active and m.strength > 0.9 and m.depth == eb.DEPTH[level]
+  off = step(new(), eb.OFF, lead=CLOSING)
+  assert off.strength > 0.9 and not off.active and off.depth == 0.
+  assert not step(new(), 7, lead=CLOSING).active
+
+
+def test_foot_or_takeover_ends_it_at_once():
+  for kw in ({"gas": True}, {"brake": True}, {"allowed": False}, {"pitch": None}, {"a_ego": float("nan")}, {"brake_probs": []}, {"leads_v3": None}):
+    m = step(new(), lead=CLOSING)
+    assert m.active
+    step(m, lead=CLOSING, n=1, **kw)
+    assert not m.active and m.strength == 0., kw
+
+
+def test_slow_or_opening_lead_lets_go():
+  assert not step(new(), v=20. / 3.6, lead=CLOSING).active
+  m = step(new(), lead=CLOSING)
+  assert not step(m, lead=(True, 22., 1., 0.), n=60).active
+
+
+def test_ceiling_is_bounded():
+  for kph in range(25, 140, 5):
+    v = kph / 3.6
+    hold = cc.equinox_engine_brake_ceiling(v, 0., 1., 0.)
+    assert abs(cc.CarController.calc_pedal_command(0., v, True) - hold) < 1e-9
+    assert abs(cc.equinox_engine_brake_ceiling(v, 0., 1., 0.35) - 0.65 * hold) < 1e-9
+    assert cc.equinox_engine_brake_ceiling(v, 0., 9., 9.) >= 0.5 * hold - 1e-9      # never fully off
+    assert cc.equinox_engine_brake_ceiling(v, -0.05, 0.5, 0.35) <= hold             # downhill adds nothing
+    assert cc.equinox_engine_brake_ceiling(v, 0.04, 1., 0.) > hold
+
+
+def pedal_car():
+  c = SimpleNamespace(equinox_rise_scale=1.15, equinox_lead_distance=0., equinox_lead_v_rel=0., equinox_pedal_last=0.2, equinox_post_brake=False,
+                      equinox_post_brake_t=0., equinox_eb_strength=0., equinox_eb_depth=0., equinox_eb_ceiling=None, equinox_pitch=SimpleNamespace(x=0.))
+  c.limit = lambda pedal, accel=0.3, paused=False, long_active=True, launch=0.: \
+    cc.CarController.equinox_pedal_limit(c, pedal, paused, V, accel, long_active, launch)
+  return c
+
+
+def test_pedal_only_comes_down():
+  free, held = pedal_car(), pedal_car()
+  held.equinox_eb_strength, held.equinox_eb_depth = 1., 0.35
+  last, floor = 0.2, cc.equinox_engine_brake_ceiling(V, 0., 1., 0.35)
+  for i in range(100):
+    request = 0.2 + 0.1 * (i % 7 == 0)
+    a, b = free.limit(request), held.limit(request)
+    assert b <= a + 1e-9 and last - b <= 0.2 * 0.04 + 1e-9
+    last = b
+  assert abs(last - floor) < 1e-9
+  assert held.limit(0., accel=-1.) == 0.                 # a real deceleration request still takes the pedal off at once
+  held.equinox_pedal_last = 0.1
+  assert held.limit(0.05) <= 0.1                         # and it never lifts a lower request
+  assert held.limit(0.2, paused=True) == 0. and held.equinox_eb_ceiling is None
+
+
+def test_strength_zero_changes_nothing():
+  a, b = pedal_car(), pedal_car()
+  b.equinox_eb_depth = 0.5
+  for i in range(200):
+    request = 0.15 + 0.1 * ((i // 20) % 2)
+    assert a.limit(request) == b.limit(request)
+
+
+def test_no_surge_after_the_ceiling():
+  """The integrator is held while the ceiling is on the pedal, otherwise the car shoots past the request afterwards."""
+  def peak(freeze):
+    car, pid = pedal_car(), PIDController(([0.], [0.]), ([0., 3., 6., 35.], [0.125, 0.175, 0.225, 0.33]), rate=100)
+    pid.set_limits(2., -4.)
+    hold = cc.equinox_engine_brake_ceiling(V, 0., 0., 0.)
+    car.equinox_pedal_last = pedal = lag = hold
+    car.equinox_lead_distance = 25.
+    a = out = 0.
+    top = -9.
+    for i in range(2200):
+      t = i * 0.01 - 8.
+      on = 0. <= t < 4.
+      car.equinox_eb_strength, car.equinox_eb_depth = (1., 0.35) if on else (0., 0.)
+      holds = on and cc.CarController.equinox_engine_brake_holds(out, V, 0., 1., 0.35)
+      out = pid.update(0.4 - a, speed=V, feedforward=0.1, freeze_integrator=freeze and holds and 0.4 > a)
+      if i % 4 == 0:
+        pedal = car.limit(cc.CarController.calc_pedal_command(out, V, True), accel=out)
+      lag += (pedal - lag) * 0.01 / 0.35
+      a = (lag - hold) * 5.
+      top = max(top, a) if t >= 4. else top
+    return top - 0.4
+  assert peak(True) < 0.3 < peak(False)

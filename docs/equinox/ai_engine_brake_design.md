@@ -1,6 +1,7 @@
 # 이퀴녹스 AI 엔진브레이크 설계 (D 기어 전용)
 
 작성 2026-12-22, 같은 날 재설계. 구현 전 설계다.
+**2026-12-23: 떼기 결정, 자동 세기, 진행 순서는 [engine_brake_activation_design.md](engine_brake_activation_design.md)로 대체했다.** 3장의 분석 자료는 유효하다.
 **전제(사용자 결정): L 모드는 쓰지 않는다. 변속은 항상 D(자동)다.** 운전자가 기어를 만질 일이 없고, 오픈파일럿은 콤마 페달만 조절한다. [one_pedal_design.md](one_pedal_design.md)의 L 모드 계획은 이 문서로 대체한다.
 
 ## 1. 결론

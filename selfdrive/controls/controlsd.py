@@ -187,6 +187,12 @@ class Controls:
     if self.equinox_pedal_resume is not None:
       pedal_request = float(self.CI.CC.calc_pedal_command(self.LoC.last_output_accel, CS.vEgo, True))
       equinox_no_windup = self.equinox_pedal_resume.update(CC.longActive, CS.vEgo, self.sm['carOutput'].actuatorsOutput.gas, pedal_request, DT_CTRL)
+      # engine braking (equinox_engine_brake.py): the pedal ceiling is not the controller's doing, so nothing builds up under it
+      fpp = self.sm['frogpilotPlan']
+      if fpp.equinoxEbActive and self.sm.alive['frogpilotPlan'] and CC.longActive:
+        pitch = float(self.calibrated_pose.orientation.xyz[1]) if self.calibrated_pose is not None else 0.
+        equinox_no_windup |= self.CI.CC.equinox_engine_brake_holds(self.LoC.last_output_accel, CS.vEgo, pitch,
+                                                                   fpp.equinoxEbStrength, fpp.equinoxEbDepth)
 
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits, self.frogpilot_toggles,
                                             equinox_no_windup))

@@ -3305,6 +3305,22 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>&lt;b&gt;가다 서다 하는 길에서 앞차가 움직이면 빠르게 따라 출발합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;출발해 1 km/h를 넘으면 25 km/h까지, 앞차가 멀어지는 속도에 맞춰 페달을 더 밀어 주고 출발하는 동안 차간 시간을 1.0초로 줄입니다. 브레이크를 밟거나, 앞차가 다시 서거나, 앞차와 가까워지면 바로 멈춥니다. 완전히 멈춘 상태에서 openpilot이 차를 출발시키는 것은 "콤마 페달 정차 후 자동 출발"이 켜져 있을 때뿐입니다.</translation>
     </message>
     <message>
+        <source>Comma Pedal Engine Braking</source>
+        <translation>콤마 페달 엔진브레이크</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Ease off the comma pedal early when you are likely to brake, so engine braking does part of the work.&lt;/b&gt;&lt;br&gt;&lt;br&gt;It works in D from 25 km/h, when the driving model and the car ahead suggest that you will brake within about 3 seconds. "Relaxed" only stops adding speed, "Balanced" also eases the pedal by up to 35%, and "Active" by up to 50% and holds it a little longer. It never takes the pedal fully off by itself, and lets go when you press a pedal or the car ahead pulls away. The brake lights do not come on, and braking is still yours. When off, it only keeps a log.</source>
+        <translation>&lt;b&gt;브레이크를 밟을 것 같을 때 콤마 페달을 미리 살짝 줄여, 엔진브레이크가 감속을 일부 맡게 합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;D 기어로 25 km/h 이상 달릴 때, 주행 모델과 앞차의 움직임으로 보아 약 3초 안에 브레이크를 밟을 것 같으면 동작합니다. "편안한"은 더 가속하지 않기만 하고, "균형"은 페달을 최대 35%까지, "적극"은 최대 50%까지 줄이며 조금 더 오래 유지합니다. 이 기능이 페달을 완전히 떼는 일은 없으며, 가스나 브레이크를 밟거나 앞차가 멀어지면 풀립니다. 브레이크등은 켜지지 않고, 브레이크는 여전히 운전자가 밟습니다. 끄기에서는 기록만 합니다.</translation>
+    </message>
+    <message>
+        <source>Balanced</source>
+        <translation>균형</translation>
+    </message>
+    <message>
+        <source>Active</source>
+        <translation>적극</translation>
+    </message>
+    <message>
         <source>Comma Pedal Auto Launch From Stop</source>
         <translation>콤마 페달 정차 후 자동 출발</translation>
     </message>

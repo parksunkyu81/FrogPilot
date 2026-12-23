@@ -323,6 +323,9 @@ class Car:
         self.CI.CC.set_equinox_launch(fpp.equinoxLaunchActive and self.sm.alive['frogpilotPlan'],
                                       fpp.equinoxLaunchFloor, fpp.equinoxLaunchBoostFactor, fpp.equinoxLaunchCap,
                                       fpp.equinoxStandstillGo and self.sm.alive['frogpilotPlan'])
+        # engine braking: a stale plan never keeps the pedal down
+        self.CI.CC.set_equinox_engine_brake(fpp.equinoxEbStrength if fpp.equinoxEbActive and self.sm.alive['frogpilotPlan'] else 0.,
+                                            fpp.equinoxEbDepth)
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos, self.frogpilot_toggles)
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 

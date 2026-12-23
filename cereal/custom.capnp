@@ -273,6 +273,13 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxAiGapTargetDEPRECATED @67 :Float32;
   equinoxAiGapLearnedDEPRECATED @68 :Float32;
   equinoxAiGapSignalDEPRECATED @69 :Float32;
+
+  # Equinox custom: engine braking with the pedal eased, never fully off (equinox_engine_brake.py). Strength, chance and
+  # depth are worked out at Off too; only equinoxEbActive lets the pedal ceiling in.
+  equinoxEbStrength @70 :Float32;  # 0..1
+  equinoxEbProb @71 :Float32;  # chance that the driver brakes within 3 s
+  equinoxEbDepth @72 :Float32;  # share of the hold pedal taken away at strength 1
+  equinoxEbActive @73 :Bool;
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {
