@@ -1,0 +1,56 @@
+import pytest
+
+from openpilot.common.realtime import DT_CTRL
+from openpilot.frogpilot.controls.lib import equinox_turn_help as th
+from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
+
+V = 21. / 3.6
+AWAY = 0.03       # 1/m, about 1 m/s^2 at V
+
+
+def run(limit, seconds, side, turn_dir, far=False, cancelled=False, curvature=AWAY, v=V):
+  out = []
+  for _ in range(round(seconds / DT_CTRL)):
+    out.append(limit.update(-side * curvature, v, turn_dir, far, cancelled) * -side * v ** 2)   # lat accel away from the turn
+  return out
+
+
+@pytest.mark.parametrize("side", [1., -1.])
+def test_may_straighten_before_the_turn_but_not_at_it(side):
+  limit = th.EquinoxTurnOppositeLimit()
+  assert max(run(limit, 1., side, side, far=True)) == pytest.approx(th.TURN_FAR_LAT_ACCEL)
+  assert run(limit, 0.5, side, side, far=True, curvature=0.005)[-1] == pytest.approx(0.005 * V ** 2)   # small ones untouched
+  assert max(run(limit, 1., side, side, far=False)) == 0.
+
+
+@pytest.mark.parametrize("side", [1., -1.])
+@pytest.mark.parametrize("far", [True, False])
+def test_cancel_releases_gradually(side, far):
+  limit = th.EquinoxTurnOppositeLimit()
+  start = run(limit, 1., side, side, far=far)[-1]
+  out = run(limit, 1., side, 0., cancelled=True)
+  assert max(b - a for a, b in zip([start] + out, out, strict=False)) <= th.TURN_RELEASE_LAT_JERK * DT_CTRL + 1e-6
+  assert out[-1] == pytest.approx(start + th.TURN_RELEASE_LAT_JERK, abs=0.01)
+  assert run(limit, th.TURN_RELEASE_S, side, 0., cancelled=True)[-1] == pytest.approx(AWAY * V ** 2)
+
+
+@pytest.mark.parametrize("side", [1., -1.])
+def test_everything_else_is_untouched(side):
+  limit = th.EquinoxTurnOppositeLimit()
+  for turn_dir, far, cancelled in ((side, True, False), (side, False, False), (0., False, True)):
+    assert limit.update(side * AWAY, V, turn_dir, far, cancelled) == side * AWAY      # toward the turn
+  limit.reset()
+  assert limit.update(-side * AWAY, V, 0., False, True) == -side * AWAY               # an old cancel without a turn
+  limit.update(-side * AWAY, V, side, False, False)
+  assert limit.update(-side * AWAY, V, 0., False, False) == -side * AWAY              # done: the bend after the turn is free
+
+
+def test_far_only_with_a_navigation_turn_ahead():
+  start = turn_start_m(V, right=True)
+  assert th.turn_is_far("atc right", start + 1., start) and th.turn_is_far("turn left", 60., turn_start_m(V))
+  assert not th.turn_is_far("turn right", start - 1., start)
+  assert not th.turn_is_far("none", 60., start) and not th.turn_is_far("fork right", 60., start)
+
+
+def test_standstill_is_finite():
+  assert abs(th.EquinoxTurnOppositeLimit().update(-AWAY, 0., 1., True, False)) <= AWAY

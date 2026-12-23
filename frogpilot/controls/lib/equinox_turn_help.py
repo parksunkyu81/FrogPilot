@@ -122,16 +122,57 @@ def plan_floor(direction, desired_curvature, v_ego, roll, torque_from_lateral_ac
   return min(max(ff * direction, 0.0), steer_max)
 
 
-def limit_turn_opposite(curvature, turn_dir):
-  """0.8.14 lateral_planner limit_turn_opposite: while a turn desire is out, the desired curvature may
-  not point away from the turn; it is held at 0 (straight) instead.
+# 0.8.14 lateral_planner limit_turn_opposite: while a turn desire is out, the desired curvature may not point away
+# from the turn; it is held at 0 (straight) instead.
+# 2026-12-16 rlogs: in 20% of the turn-desire time (about 11 turns) the model's curvature pointed away from the turn,
+# 62% of it within 3 s of the desire starting and the rest before the wheel reached 90 deg, none while unwinding, and
+# 49 of 52 samples with the driver's hands light: the model keeps the lane it can see until the intersection opens.
+# 0.8.14 clipped the MPC's path and yaw the same way; FrogPilot's model gives the curvature itself, so it is clipped here.
+#
+# That hold came on with the desire, up to 60 m out (2026-12-24, on request). On 2026-12-23 (0000003d 298 and
+# 676 s, 0000003e 760 s) the driver had pushed the car toward the turn lane, so it pointed 4-7 deg to the right when
+# the desire came at 55-60 m, and the hold kept it from straightening. The driver pushed it back, which cancelled the
+# turn, and all of the held-back curvature came at once: 4-9 deg to the left at up to 0.6 m/s^2.
+#  - before the turn can begin (equinox_desire.turn_start_m) the car may straighten, up to TURN_FAR_LAT_ACCEL;
+#  - from there on it is held at straight, as before;
+#  - after a cancel the limit opens at TURN_RELEASE_LAT_JERK instead of at once.
+TURN_FAR_LAT_ACCEL = 0.4         # m/s^2
+TURN_RELEASE_LAT_JERK = 0.4      # m/s^3
+TURN_RELEASE_S = 3.0             # the limit is gone after this
+TURN_LIMIT_MIN_SPEED = 3.0       # m/s, for lateral accel -> curvature
 
-  2026-12-16 rlogs: in 20% of the turn-desire time (about 11 turns) the model's curvature pointed
-  away from the turn, 62% of it within 3 s of the desire starting and the rest before the wheel
-  reached 90 deg, none while unwinding, and 49 of 52 samples with the driver's hands light: the
-  model keeps the lane it can see until the intersection opens. 0.8.14 clipped the MPC's path and
-  yaw the same way; FrogPilot's model gives the curvature itself, so it is clipped here.
-  turn_dir is the lateral accel direction (+1 right / -1 left), the curvature's sign on this car."""
-  if turn_dir != 0.0 and curvature * turn_dir < 0.0:
-    return 0.0
-  return curvature
+
+def turn_is_far(atc_type, atc_dist, start_m):
+  """The navigation turn point is known and still further out than where the turn can begin."""
+  return atc_type.startswith(("turn left", "turn right", "atc left", "atc right")) and atc_dist > start_m
+
+
+class EquinoxTurnOppositeLimit:
+  """The hold, with room to straighten before the turn and a gradual release after a cancel. Curvature and turn_dir: + right."""
+
+  def __init__(self):
+    self.reset()
+
+  def reset(self):
+    self.direction = 0.0
+    self.lat_accel = 0.0
+    self.release_t = None
+
+  def update(self, curvature, v_ego, turn_dir, far, cancelled):
+    """turn_dir: the turn desire's side (+1 right / -1 left, 0 none). cancelled: the last turn ended by the driver."""
+    if turn_dir != 0.0:
+      self.direction = turn_dir
+      self.lat_accel = TURN_FAR_LAT_ACCEL if far else 0.0
+      self.release_t = None
+    elif self.direction != 0.0 and cancelled:
+      self.release_t = (self.release_t or 0.0) + DT_CTRL
+      self.lat_accel += TURN_RELEASE_LAT_JERK * DT_CTRL
+      if self.release_t > TURN_RELEASE_S:
+        self.reset()
+    else:
+      self.reset()
+
+    if self.direction == 0.0 or curvature * self.direction >= 0.0:
+      return curvature
+    limit = self.lat_accel / max(v_ego, TURN_LIMIT_MIN_SPEED) ** 2
+    return -self.direction * min(abs(curvature), limit)

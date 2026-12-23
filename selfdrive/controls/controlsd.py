@@ -25,8 +25,10 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
 from openpilot.frogpilot.controls.lib.equinox_catch_up import PedalFeedforward
+from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
 from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxPedalResume
-from openpilot.frogpilot.controls.lib.equinox_turn_help import EquinoxTurnHelp, limit_turn_opposite, plan_floor, signal_turn_dir, turn_dir_from_desire
+from openpilot.frogpilot.controls.lib.equinox_turn_help import (EquinoxTurnHelp, EquinoxTurnOppositeLimit, plan_floor, signal_turn_dir,
+                                                                  turn_dir_from_desire, turn_is_far)
 from openpilot.frogpilot.controls.lib.neural_network_feedforward import LatControlNNFF
 
 State = log.SelfdriveState.OpenpilotState
@@ -90,6 +92,7 @@ class Controls:
     self.equinox_turn_help = None
     if self.CP.carFingerprint == "CHEVROLET_EQUINOX_CC" and self.CP.lateralTuning.which() == "torque":
       self.equinox_turn_help = EquinoxTurnHelp()
+      self.equinox_turn_limit = EquinoxTurnOppositeLimit()
       self.sm = self.sm.extend(['equinoxNavi', 'frogpilotModelV2'])
 
     if hasattr(self.LaC, "pid"):
@@ -200,10 +203,18 @@ class Controls:
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
     new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
-    # Equinox custom: no curvature away from the turn while a turn desire is out (equinox_turn_help.py)
-    if self.equinox_turn_help is not None and CC.latActive:
-      new_desired_curvature = limit_turn_opposite(new_desired_curvature,
-                                                  turn_dir_from_desire(self.sm['frogpilotModelV2'].equinoxDesire))
+    # Equinox custom: no curvature away from the turn while a turn desire is out, except to straighten the car
+    # before the turn can begin, and a gradual release after a cancel (equinox_turn_help.py)
+    if self.equinox_turn_help is not None:
+      if CC.latActive:
+        fp_model, navi = self.sm['frogpilotModelV2'], self.sm['equinoxNavi']
+        turn_dir = turn_dir_from_desire(fp_model.equinoxDesire)
+        far = (turn_dir != 0.0 and navi_fresh(self.sm, time.monotonic()) and
+               turn_is_far(str(navi.atcType), navi.xDistToTurn, turn_start_m(CS.vEgo, right=turn_dir > 0.0)))
+        new_desired_curvature = self.equinox_turn_limit.update(new_desired_curvature, CS.vEgo, turn_dir, far,
+                                                               str(fp_model.equinoxTurnEndReason) == "cancel")
+      else:
+        self.equinox_turn_limit.reset()
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["liveDelay"].lateralDelay + self.lat_smooth_seconds
 
