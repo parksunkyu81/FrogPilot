@@ -8,6 +8,12 @@ wheel the car held 1.1-1.8 m/s^2 to the right against about 2 to the left. The w
 * corner_lat_accel: the lateral accel Curve Speed Control may plan a corner with. Right corners taken under
   50 km/h get RIGHT_LAT_ACCEL; from there it blends back to the normal value at 70 km/h (no data above that).
   Openpilot cannot brake on this car, so this only lifts the pedal earlier.
+* corner_geometric_lat_accel (2026-12-23): the same limit with the road bank. The limits above were measured on
+  the lateral accel the car reached, bank included, so the bank must not be added to RIGHT_LAT_ACCEL. Right
+  corners from 70 km/h up and left corners stay as they were. Before, the bank estimate (median 1.2-1.6 deg even on straights) let right corners through at about
+  1.8 m/s^2 on 12-23, past the 1.6 the steering held there.
+* far_curvature_gain (2026-12-23): 12-21..12-23, the car's curvature came out about 1.1 times what the model had
+  shown 2-9 s earlier (medians 0.95-1.3 by radius and time, both sides), so curves further ahead count 10% tighter.
 * EquinoxCornerWarning: asks for hands on the wheel before the speed falls under the steering cutoff with the
   wheel turned (warned before the cutoff in 14 of 15 on those two days). The owner had the warning before
   corners tighter than the steering holds removed on 2026-12-22: it played "핸들을 잡아주세요" at the
@@ -20,6 +26,9 @@ import numpy as np
 RIGHT_LAT_ACCEL = 1.4                     # m/s^2
 RIGHT_FULL_SPEED = 50. / 3.6              # corner speed up to which RIGHT_LAT_ACCEL applies
 RIGHT_END_SPEED = 70. / 3.6
+
+FAR_CURVATURE_GAIN = 1.1                  # model curvature this far ahead comes out this much tighter
+FAR_CURVATURE_T = [1., 2.]                # s ahead: from no gain to the full gain
 
 WARN_CONFIRM_S = 0.2
 CLEAR_S = 2.0                             # one warning per slowdown: this long without the condition ends it
@@ -34,8 +43,19 @@ def corner_lat_accel(curvature, lateral_acceleration):
   """Lateral accel limit for each road curvature (scalar or array)."""
   curvature = np.asarray(curvature, dtype=float)
   corner_speed = np.sqrt(RIGHT_LAT_ACCEL / np.maximum(curvature, 1e-6))
-  right = np.interp(corner_speed, [RIGHT_FULL_SPEED, RIGHT_END_SPEED], [min(RIGHT_LAT_ACCEL, lateral_acceleration), lateral_acceleration])
+  slow = np.interp(corner_speed, [RIGHT_FULL_SPEED, RIGHT_END_SPEED], [1., 0.])
+  right = lateral_acceleration - slow * np.maximum(lateral_acceleration - RIGHT_LAT_ACCEL, 0.)
   return np.where(curvature > 0., right, lateral_acceleration)
+
+
+def corner_geometric_lat_accel(curvature, lateral_acceleration, roll_compensation):
+  """The limit with the road bank. The bank goes into the normal value only, never on top of RIGHT_LAT_ACCEL."""
+  banked = np.maximum(lateral_acceleration + np.sign(curvature) * roll_compensation, 0.)
+  return corner_lat_accel(curvature, banked)
+
+
+def far_curvature_gain(time_to_point):
+  return np.interp(time_to_point, FAR_CURVATURE_T, [1., FAR_CURVATURE_GAIN])
 
 
 class EquinoxCornerWarning:

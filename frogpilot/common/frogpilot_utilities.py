@@ -32,7 +32,7 @@ from openpilot.system.version import get_build_metadata
 from panda import Panda
 
 from openpilot.frogpilot.common import frogpilot_paths, frogpilot_variables
-from openpilot.frogpilot.controls.lib.equinox_corner import corner_lat_accel
+from openpilot.frogpilot.controls.lib.equinox_corner import corner_geometric_lat_accel, far_curvature_gain
 
 class ThreadManager:
   def __init__(self):
@@ -191,8 +191,9 @@ def block_user():
 
 def calculate_curve_speed(road_curvature, lateral_acceleration, roll_compensation, equinox=False):
   if equinox:  # Equinox custom: right corners at what the steering can hold (equinox_corner.py)
-    lateral_acceleration = corner_lat_accel(road_curvature, lateral_acceleration)
-  geometric_lateral_acceleration = np.maximum(lateral_acceleration + np.sign(road_curvature) * roll_compensation, 0)
+    geometric_lateral_acceleration = corner_geometric_lat_accel(road_curvature, lateral_acceleration, roll_compensation)
+  else:
+    geometric_lateral_acceleration = np.maximum(lateral_acceleration + np.sign(road_curvature) * roll_compensation, 0)
   return np.maximum(np.sqrt(geometric_lateral_acceleration / np.maximum(np.abs(road_curvature), 1e-6)), frogpilot_variables.CRUISING_SPEED)
 
 
@@ -229,11 +230,15 @@ def calculate_road_curvature(model_data, v_ego, lateral_acceleration, roll_compe
   distance_to_point = np.concatenate(([0], np.cumsum(np.hypot(np.diff(model_data.position.x), np.diff(model_data.position.y)))))
   time_to_point = distance_to_point / max(v_ego, frogpilot_variables.CRUISING_SPEED)
 
+  peak_curvature = float(np.abs(road_curvature).max())
+  if equinox:  # Equinox custom: curves further ahead come out tighter than the model shows (equinox_corner.py)
+    road_curvature = road_curvature * far_curvature_gain(time_to_point)
+
   curve_speed = calculate_curve_speed(road_curvature, lateral_acceleration, roll_compensation, equinox)
   required_deceleration = (v_ego - curve_speed) / np.maximum(time_to_point, 1)
   index = np.argmax(required_deceleration) if required_deceleration.max() > 0 else np.argmin(curve_speed)
 
-  return float(road_curvature[index]), float(time_to_point[index]), float(np.abs(road_curvature).max())
+  return float(road_curvature[index]), float(time_to_point[index]), peak_curvature
 
 
 def calculate_taco_turn_speeds(orientation_rates, speeds, v_ego):

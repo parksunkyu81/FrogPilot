@@ -1,6 +1,6 @@
 import numpy as np
 
-from openpilot.frogpilot.controls.lib.equinox_corner import MIN_STEER_SPEED, RIGHT_LAT_ACCEL, EquinoxCornerWarning, corner_lat_accel
+from openpilot.frogpilot.controls.lib.equinox_corner import MIN_STEER_SPEED, RIGHT_LAT_ACCEL, EquinoxCornerWarning, corner_geometric_lat_accel, corner_lat_accel, far_curvature_gain
 
 DT = 0.05
 
@@ -24,6 +24,25 @@ def test_fast_corners_keep_the_normal_limit():
 
 def test_never_above_the_given_limit():
   assert np.all(corner_lat_accel(1 / np.linspace(5., 500., 200), 1.1) == 1.1)
+
+
+def test_bank_never_raises_the_right_limit():
+  for bank in (0., 0.3, 1.):
+    assert np.allclose(corner_geometric_lat_accel(1 / np.linspace(5., 130., 50), 1.9, bank), RIGHT_LAT_ACCEL)
+    assert np.isclose(corner_geometric_lat_accel(1 / 400., 1.9, bank), 1.9 + bank)  # fast corners as before
+  assert corner_geometric_lat_accel(1 / 25., 1.9, -1.) == 1.9 - 1.
+  assert corner_geometric_lat_accel(1 / 25., 1.9, -3.) == 0.
+
+
+def test_left_and_straight_keep_the_bank():
+  for curvature in (-1 / 25., -1 / 400.):
+    assert np.isclose(corner_geometric_lat_accel(curvature, 1.9, 0.3), 1.6)
+    assert np.isclose(corner_geometric_lat_accel(curvature, 1.9, -0.3), 2.2)
+  assert corner_geometric_lat_accel(0., 1.9, 0.3) == 1.9
+
+
+def test_far_curves_count_tighter():
+  assert np.allclose(far_curvature_gain(np.array([0., 1., 1.5, 2., 8.])), [1., 1., 1.05, 1.1, 1.1])
 
 
 def test_no_warning_for_tight_corners():
