@@ -378,10 +378,8 @@ void EquinoxHud::draw(QPainter &p, const QRect &surface_rect) {
     pp::sub_mark(pp::H_TURN_INFO);
     drawBottomIcons(p);
     pp::sub_mark(pp::H_BOTTOM_ICONS);
-    if (data_.steer_gauges) {
-      drawSteerGauges(p);
-      pp::sub_mark(pp::H_STEER_GAUGES);
-    }
+    drawSteerGauges(p);
+    pp::sub_mark(pp::H_STEER_GAUGES);
     drawRouteMap(p);
     pp::sub_mark(pp::H_ROUTE_MAP);
     // Last, over everything: under the turn box and the map the glow barely showed
@@ -1362,7 +1360,8 @@ static QColor gaugeColor(float t) {
 // right of the wheel, where the CEM box is now). The bar is shorter beside an
 // open sidebar. FrogPilot's road name, whose place is this gap, goes in the
 // card under the bar, along the card's bottom, the bar centred in the room
-// above it; without one the bar is centred in the card.
+// above it whether or not a name is known, so it never moves while driving.
+// With the pair hidden the name keeps its place, on a strip of its own.
 void EquinoxHud::drawSteerGauges(QPainter &p) {
   constexpr int BALL_W = CONF_BALL_D + CONF_BALL_PEN;
   constexpr int CARD_PAD = 22;
@@ -1374,34 +1373,42 @@ void EquinoxHud::drawSteerGauges(QPainter &p) {
   const int bar_len = std::min(STEER_BAR_LEN, right - left - REST_W);
   if (bar_len < MIN_BAR_LEN) return;
 
+  QString road_name;
+  bool name_row = false;
+  if (frogpilot_nvg != nullptr) {
+    frogpilot_nvg->equinoxRoadNameInCard = true;
+    name_row = frogpilot_nvg->frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool();
+    if (name_row) road_name = frogpilot_nvg->roadName;
+  }
+  if (!data_.steer_gauges && road_name.isEmpty()) return;
+
   const int card_w = bar_len + REST_W;
   const QRect card(left + (right - left - card_w) / 2, speed_panel_top_, card_w, speed_panel_bottom_ - speed_panel_top_);
   p.setPen(Qt::NoPen);
   p.setBrush(EQUINOX_CARD_COLORS[data_.steer_gauges_bg]);
-  p.drawRoundedRect(card, std::lround(32 * SPEED_GROUP_K), std::lround(32 * SPEED_GROUP_K));
-
+  const int card_r = std::lround(32 * SPEED_GROUP_K);
   const int cy = card.top() + card.height() / 2;
   const int x0 = card.left() + CARD_PAD;
 
-  QString road_name;
-  if (frogpilot_nvg != nullptr) {
-    frogpilot_nvg->equinoxRoadNameInCard = true;
-    if (frogpilot_nvg->frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool()) {
-      road_name = frogpilot_nvg->roadName;
-    }
-  }
   constexpr int BAR_H = STEER_BAR_W + 16;   // its ends hang 16 below its middle
   constexpr int NAME_H = 56, NAME_BOTTOM = 8;
   const int name_top = card.top() + card.height() - NAME_BOTTOM - NAME_H;
-  const int bar_top = (road_name.isEmpty() ? cy : (card.top() + name_top) / 2) - BAR_H / 2;
-  drawSteerBar(p, x0 + bar_len / 2, bar_top + STEER_BAR_W / 2, bar_len - STEER_BAR_W);
+  if (data_.steer_gauges) {
+    p.drawRoundedRect(card, card_r, card_r);
+    const int bar_top = (name_row ? (card.top() + name_top) / 2 : cy) - BAR_H / 2;
+    drawSteerBar(p, x0 + bar_len / 2, bar_top + STEER_BAR_W / 2, bar_len - STEER_BAR_W);
+    drawConfidenceBall(p, x0 + bar_len + GAUGE_GAP + BALL_W / 2, cy);
+  }
   if (!road_name.isEmpty()) {
     p.setFont(InterFont(44, QFont::DemiBold));
+    const QString name = p.fontMetrics().elidedText(road_name, Qt::ElideRight, bar_len);
+    if (!data_.steer_gauges) {
+      const int strip_w = p.fontMetrics().horizontalAdvance(name) + 2 * CARD_PAD;
+      p.drawRoundedRect(QRect(x0 + (bar_len - strip_w) / 2, name_top - NAME_BOTTOM, strip_w, NAME_H + 2 * NAME_BOTTOM), card_r, card_r);
+    }
     p.setPen(QColor(255, 255, 255));
-    p.drawText(QRect(x0, name_top, bar_len, NAME_H), Qt::AlignCenter,
-               p.fontMetrics().elidedText(road_name, Qt::ElideRight, bar_len));
+    p.drawText(QRect(x0, name_top, bar_len, NAME_H), Qt::AlignCenter, name);
   }
-  drawConfidenceBall(p, x0 + bar_len + GAUGE_GAP + BALL_W / 2, cy);
 }
 
 // The steering command as a bowed bar filling from its centre toward the side

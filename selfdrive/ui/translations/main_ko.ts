@@ -5169,8 +5169,8 @@ Retry to avoid duplicates.</source>
         <translation>토크 바 배경색</translation>
     </message>
     <message>
-        <source>&lt;b&gt;Pick the background color behind the torque bar and the confidence ball.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Tap a color to use it. The one in use has a white ring, and its name is shown beside the colors. Only this card changes, not the steering wheel or the other cards.</source>
-        <translation>&lt;b&gt;토크 바와 신뢰도 볼 뒤의 배경색을 고릅니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;원하는 색을 누르면 바로 저장됩니다. 지금 쓰는 색에는 흰 테두리가 있고, 색 이름이 옆에 표시됩니다. 핸들이나 다른 카드의 색은 바뀌지 않습니다.</translation>
+        <source>&lt;b&gt;Pick the background color behind the torque bar, the confidence ball and the road name.&lt;/b&gt;&lt;br&gt;&lt;br&gt;Tap a color to use it. The one in use has a white ring, and its name is shown beside the colors. Only this card changes, not the steering wheel or the other cards.</source>
+        <translation>&lt;b&gt;토크 바, 신뢰도 볼, 도로명 뒤의 배경색을 고릅니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;원하는 색을 누르면 바로 저장됩니다. 지금 쓰는 색에는 흰 테두리가 있고, 색 이름이 옆에 표시됩니다. 핸들이나 다른 카드의 색은 바뀌지 않습니다.</translation>
     </message>
     <message>
         <source>Black</source>

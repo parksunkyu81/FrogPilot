@@ -1689,7 +1689,7 @@ class FrogPilotVariables:
     # Equinox custom: the 0.8.14 onroad HUD and its TmapNDA link (docs/equinox/hud_port_design.md)
     toggle.equinox_hud = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.get_value("EquinoxHud")
     toggle.equinox_steer_gauges = self.get_value("EquinoxSteerGauges", condition=toggle.equinox_hud and custom_ui)
-    toggle.equinox_steer_gauges_background = self.get_value("EquinoxSteerGaugesBackground", cast=int, condition=toggle.equinox_steer_gauges)
+    toggle.equinox_steer_gauges_background = self.get_value("EquinoxSteerGaugesBackground", cast=int, condition=toggle.equinox_hud)
     toggle.equinox_wide_lens = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC  # measured wide camera lens, ui.h
     toggle.equinox_nda = self.get_value("EquinoxNda")
     # Equinox custom: the 0.8.14 AutoTurnControl run by equinox_nda (TmapNDA route guidance).

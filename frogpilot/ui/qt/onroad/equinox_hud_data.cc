@@ -149,8 +149,8 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
 
   // Torque bar and confidence ball
   d.steer_gauges = toggles.value(QLatin1String("equinox_steer_gauges")).toBool();
+  d.steer_gauges_bg = std::clamp(toggles.value(QLatin1String("equinox_steer_gauges_background")).toInt(EQUINOX_CARD_COLOR_DEFAULT), 0, EQUINOX_CARD_COLOR_COUNT - 1);
   if (d.steer_gauges) {
-    d.steer_gauges_bg = std::clamp(toggles.value(QLatin1String("equinox_steer_gauges_background")).toInt(EQUINOX_CARD_COLOR_DEFAULT), 0, EQUINOX_CARD_COLOR_COUNT - 1);
     d.steer_cmd = std::clamp(actuators_output.getTorque(), -1.0f, 1.0f);
     fillLaneGauges(d, sm["modelV2"].getModelV2());
   }
