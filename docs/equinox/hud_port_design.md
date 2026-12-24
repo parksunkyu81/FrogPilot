@@ -75,7 +75,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | 핸들 아이콘 + 각도 | steeringAngleDeg | carState.steeringAngleDeg | 쉐보레 로고 이미지 복사 |
 | 앞차 박스 "32 meters / 53 km/h / 1.99 s" | radarState.leadOne, modelV2.leadsV3 | 같음 | FrogPilot 앞차 정보는 숨김 |
 | 차선·경로 | drawLaneLines | **FrogPilot model.cc 유지** | 결정 D1 |
-| 조향 바(가로) / 신뢰도 공(세로) | drawSteerGauge, drawConfidenceGauge(lateralPlan.dProb) | 없음 | 2026-12-23 복원했다가 2026-12-24 요청으로 설정까지 삭제. 그 자리(실험 모드 칸과 오른쪽 열 사이)는 회전 안내 박스가 쓰고 경로 지도는 오른쪽 맨 아래. 길 안내가 없으면 같은 자리에 도로명, 길 안내 중 도로명은 박스 3행에만 나옴(사이드바를 열어도 같음). 사이드바를 열면 자리가 좁아 박스는 오른쪽 아래, 지도는 그 위 |
+| 조향 바(가로) / 신뢰도 공(세로) | drawSteerGauge, drawConfidenceGauge(lateralPlan.dProb) | 없음 | 2026-12-23 복원했다가 2026-12-24 요청으로 설정까지 삭제. 그 자리(실험 모드 칸과 오른쪽 열 사이)는 회전 안내 박스가 쓰고 경로 지도는 오른쪽 맨 아래. FrogPilot 도로명(mapdOut, 콤마 지도·GPS)은 길 안내가 없으면 같은 자리, 길 안내 중에는 박스 바로 위(사이드바를 열면 숨김). 박스 3행의 도로명은 티맵 값. 사이드바를 열면 자리가 좁아 박스는 오른쪽 아래, 지도는 그 위 |
 | 경로 지도(오른쪽 위) + "왼쪽 차로로" | route_map.cc, route_zoom.h | /dev/shm/route_map.bin, equinoxNavi, 차선변경 상태 = modelV2.meta.laneChangeState/Direction + frogpilotModelV2.equinox* | lateralPlan 대신 |
 | 회전 안내 박스(아이콘·남은 거리·도착·도로명) | drawTurnInfo | equinoxNavi | 아이콘 PNG 7개 복사. 표시할 회전이 없으면(xTurnInfo ≤ 0) 세 줄이 왼쪽 끝부터 더 크게 나옴(2026-12-24). 배경 검정 80%, 방면 노랑·도착 흰색·도로명 하늘색, 카메라 안내는 초록 바탕에 검은 글자(2026-12-24) |
 | 깜빡이 띠·차선변경 단계 색, 사각지대 | drawTurnSignals, drawBlindSpot, laneChangeStage | carState blinker/blindspot, frogpilotModelV2.equinoxLaneChangeHoldReason, equinoxAutoLaneChangePending | |

@@ -1389,8 +1389,10 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 }
 
 // FrogPilot's road name on a strip of its own, centred between the CEM / CSC
-// boxes and the right column, level with the speed panel's bottom. Not while
-// the turn-info box is shown: its third row has the name.
+// boxes and the right column, level with the speed panel's bottom, or on top of
+// the turn-info box while that has the place. It comes from the comma's own map
+// and GPS; the box's third row is the phone's. Beside an open sidebar, where
+// the route map is on top of the box, it is left out while a route is guided.
 void EquinoxHud::drawRoadName(QPainter &p) {
   constexpr int PAD = 22;
   constexpr int NAME_H = 56, NAME_BOTTOM = 8;
@@ -1403,13 +1405,14 @@ void EquinoxHud::drawRoadName(QPainter &p) {
 
   frogpilot_nvg->equinoxRoadNameInHud = true;
   if (!frogpilot_nvg->frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool()) return;
-  if (frogpilot_nvg->roadName.isEmpty() || turnInfoShown()) return;
+  if (frogpilot_nvg->roadName.isEmpty() || (turnInfoShown() && !turnBoxCentred())) return;
 
   p.setFont(InterFont(44, QFont::DemiBold));
   const QString name = p.fontMetrics().elidedText(frogpilot_nvg->roadName, Qt::ElideRight, max_name_w);
   const int strip_w = p.fontMetrics().horizontalAdvance(name) + 2 * PAD;
   const int strip_h = NAME_H + 2 * NAME_BOTTOM;
-  const QRect strip((left + right - strip_w) / 2, speed_panel_bottom_ - strip_h, strip_w, strip_h);
+  const int bottom = turnInfoShown() ? turnBox().top() - ROUTE_MAP_BOX_GAP : speed_panel_bottom_;
+  const QRect strip((left + right - strip_w) / 2, bottom - strip_h, strip_w, strip_h);
   const int r = std::lround(32 * SPEED_GROUP_K);
   p.setPen(Qt::NoPen);
   p.setBrush(QColor(24, 72, 120, 204));
