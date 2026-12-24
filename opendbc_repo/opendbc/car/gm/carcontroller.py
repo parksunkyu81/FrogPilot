@@ -146,6 +146,11 @@ EQUINOX_PEDAL_FALL_MIN_SPEED = 8. * CV.KPH_TO_MS
 EQUINOX_ENGINE_BRAKE_FALL_PER_S = 0.2
 EQUINOX_ENGINE_BRAKE_DEPTH_MAX = 0.5
 EQUINOX_ENGINE_BRAKE_PITCH_MAX = 0.06   # rad
+# Once the ceiling lets go, the pedal came back at the full free-road rate (jerk 1.16 m/s^3 against 0.33 in ordinary
+# rises, 12-24 evening drives). With no lead within 45 m it now rises at half of that until it has caught up with the
+# request: 0.66 in the replay, 0.3 km/h slower after 2 s. Behind a closer lead the rate is already low and stays as it is.
+EQUINOX_ENGINE_BRAKE_RELEASE_SCALE = 0.5
+EQUINOX_ENGINE_BRAKE_RELEASE_MAX_S = 3.0
 EQUINOX_PEDAL_PER_ACCEL_BP = [0., 5., 10., 20., 30.]   # measured, pedal per m/s^2
 EQUINOX_PEDAL_PER_ACCEL_V = [0.10, 0.12, 0.15, 0.20, 0.25]
 
@@ -271,6 +276,7 @@ class CarController(CarControllerBase):
     self.equinox_eb_strength = 0.
     self.equinox_eb_depth = 0.
     self.equinox_eb_ceiling = None
+    self.equinox_eb_release_t = None   # s since the ceiling let go of a pedal it held down; None: no such return going on
 
   def set_equinox_launch(self, active: bool, floor: float, factor: float, cap: float, standstill_go: bool = False) -> None:
     """Called by card every frame with frogpilotPlan's 0.8.14 launch assist outputs."""
@@ -344,6 +350,16 @@ class CarController(CarControllerBase):
     dt = DT_CTRL * LONGITUDINAL_STEP
     rise_per_s = self.equinox_rise_scale * equinox_pedal_rise_rate(v_ego, self.equinox_lead_distance, self.equinox_lead_v_rel)
     last = self.equinox_pedal_last
+    request = pedal
+    if paused or not long_active:
+      self.equinox_eb_release_t = None
+    elif self.equinox_eb_release_t is not None and self.equinox_eb_strength <= 0.:
+      # back from engine braking: gently on a free road, until the pedal has caught up
+      self.equinox_eb_release_t += dt
+      if self.equinox_lead_distance <= 0. or self.equinox_lead_distance >= EQUINOX_PEDAL_RISE_FREE_GAP_M:
+        rise_per_s *= EQUINOX_ENGINE_BRAKE_RELEASE_SCALE
+      if pedal <= last + rise_per_s * dt or self.equinox_eb_release_t > EQUINOX_ENGINE_BRAKE_RELEASE_MAX_S:
+        self.equinox_eb_release_t = None   # this step reaches the request
     lead_leaving = self.equinox_lead_distance > 0. and self.equinox_lead_v_rel >= EQUINOX_RESTART_LEAD_V_REL
     self.equinox_restart_t = self.equinox_restart_t + dt if lead_leaving else 0.
 
@@ -385,6 +401,10 @@ class CarController(CarControllerBase):
       ceiling = equinox_engine_brake_ceiling(v_ego, self.equinox_pitch.x, self.equinox_eb_strength, self.equinox_eb_depth)
       start = last if self.equinox_eb_ceiling is None else self.equinox_eb_ceiling
       self.equinox_eb_ceiling = max(ceiling, start - EQUINOX_ENGINE_BRAKE_FALL_PER_S * dt)
+      if pedal > self.equinox_eb_ceiling:
+        self.equinox_eb_release_t = 0.
+      elif request <= pedal:
+        self.equinox_eb_release_t = None
       pedal = min(pedal, self.equinox_eb_ceiling)
     else:
       self.equinox_eb_ceiling = None

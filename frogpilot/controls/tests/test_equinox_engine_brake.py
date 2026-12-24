@@ -125,7 +125,7 @@ def test_ceiling_is_bounded():
 
 def pedal_car():
   c = SimpleNamespace(equinox_rise_scale=1.15, equinox_lead_distance=0., equinox_lead_v_rel=0., equinox_pedal_last=0.2, equinox_post_brake=False,
-                      equinox_post_brake_t=0., equinox_restart_t=0., equinox_restart=False, equinox_restart_done=False, equinox_eb_strength=0., equinox_eb_depth=0., equinox_eb_ceiling=None, equinox_pitch=SimpleNamespace(x=0.))
+                      equinox_post_brake_t=0., equinox_restart_t=0., equinox_restart=False, equinox_restart_done=False, equinox_eb_strength=0., equinox_eb_depth=0., equinox_eb_ceiling=None, equinox_eb_release_t=None, equinox_pitch=SimpleNamespace(x=0.))
   c.limit = lambda pedal, accel=0.3, paused=False, long_active=True, launch=0.: \
     cc.CarController.equinox_pedal_limit(c, pedal, paused, V, accel, long_active, launch)
   return c
@@ -153,6 +153,50 @@ def test_strength_zero_changes_nothing():
   for i in range(200):
     request = 0.15 + 0.1 * ((i // 20) % 2)
     assert a.limit(request) == b.limit(request)
+
+
+def test_pedal_returns_gently_on_a_free_road_only():
+  def back(lead, held=True):
+    """pedal gained in the first step after the ceiling lets go, and the steps until it is at the request"""
+    c = pedal_car()
+    c.equinox_lead_distance = lead
+    c.equinox_pedal_last = 0.1
+    if held:
+      c.equinox_eb_strength = 1.
+      for _ in range(50):
+        c.limit(0.3)
+      c.equinox_eb_strength = 0.
+    start, first, n = c.equinox_pedal_last, None, 0
+    while c.equinox_pedal_last < 0.3 - 1e-9:
+      p = c.limit(0.3)
+      first = p - start if first is None else first
+      n += 1
+      assert n < 200
+    before = c.equinox_pedal_last
+    return first, c.limit(0.5) - before      # and the next rise, once it has caught up
+
+  full, near = 0.35 * 1.15 * 0.04, 0.12 * 1.15 * 0.04
+  for lead, first, later in ((0., full / 2, full), (60., full / 2, full), (20., near, near)):
+    a, b = back(lead)
+    assert abs(a - first) < 1e-9 and abs(b - later) < 1e-9
+  assert abs(back(0., held=False)[0] - full) < 1e-9     # no engine braking before: as ever
+
+
+def test_gentle_return_ends():
+  c = pedal_car()
+  c.equinox_eb_strength = 1.
+  for _ in range(50):
+    c.limit(0.3)
+  c.equinox_eb_strength = 0.
+  c.limit(0.3)
+  assert c.equinox_eb_release_t is not None
+  c.limit(0., paused=True)
+  assert c.equinox_eb_release_t is None                 # the brake has its own window
+  c = pedal_car()
+  c.equinox_eb_release_t, c.equinox_pedal_last = 0., 0.
+  for i in range(80):
+    c.limit(c.equinox_pedal_last + 0.5)
+  assert c.equinox_eb_release_t is None                 # 3 s at most
 
 
 def test_no_surge_after_the_ceiling():
