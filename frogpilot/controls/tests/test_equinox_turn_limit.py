@@ -8,10 +8,10 @@ V = 21. / 3.6
 AWAY = 0.03       # 1/m, about 1 m/s^2 at V
 
 
-def run(limit, seconds, side, turn_dir, far=False, cancelled=False, curvature=AWAY, v=V):
+def run(limit, seconds, side, turn_dir, far=False, cancelled=False, curvature=AWAY, v=V, latched=None):
   out = []
   for _ in range(round(seconds / DT_CTRL)):
-    out.append(limit.update(-side * curvature, v, turn_dir, far, cancelled) * -side * v ** 2)   # lat accel away from the turn
+    out.append(limit.update(-side * curvature, v, turn_dir, far, cancelled, turn_dir != 0. if latched is None else latched) * -side * v ** 2)   # lat accel away from the turn
   return out
 
 
@@ -38,19 +38,39 @@ def test_cancel_releases_gradually(side, far):
 def test_everything_else_is_untouched(side):
   limit = th.EquinoxTurnOppositeLimit()
   for turn_dir, far, cancelled in ((side, True, False), (side, False, False), (0., False, True)):
-    assert limit.update(side * AWAY, V, turn_dir, far, cancelled) == side * AWAY      # toward the turn
+    assert limit.update(side * AWAY, V, turn_dir, far, cancelled, turn_dir != 0.) == side * AWAY      # toward the turn
   limit.reset()
-  assert limit.update(-side * AWAY, V, 0., False, True) == -side * AWAY               # an old cancel without a turn
-  limit.update(-side * AWAY, V, side, False, False)
-  assert limit.update(-side * AWAY, V, 0., False, False) == -side * AWAY              # done: the bend after the turn is free
+  assert limit.update(-side * AWAY, V, 0., False, True, False) == -side * AWAY               # an old cancel without a turn
+  limit.update(-side * AWAY, V, side, False, False, True)
+  assert limit.update(-side * AWAY, V, 0., False, False, False) == -side * AWAY              # done: the bend after the turn is free
 
 
 def test_far_only_with_a_navigation_turn_ahead():
   start = turn_start_m(V, right=True)
-  assert th.turn_is_far("atc right", start + 1., start) and th.turn_is_far("turn left", 60., turn_start_m(V))
-  assert not th.turn_is_far("turn right", start - 1., start)
-  assert not th.turn_is_far("none", 60., start) and not th.turn_is_far("fork right", 60., start)
+  assert th.turn_is_far("atc right", start + 1., start, 1.) and th.turn_is_far("turn left", 60., turn_start_m(V), -1.)
+  assert not th.turn_is_far("turn right", start - 1., start, 1.)
+  assert not th.turn_is_far("none", 60., start, 1.) and not th.turn_is_far("fork right", 60., start, 1.)
+  assert not th.turn_is_far("atc left", 149., start, 1.) and not th.turn_is_far("turn right prepare", 149., start, -1.)   # the next turn
 
 
 def test_standstill_is_finite():
-  assert abs(th.EquinoxTurnOppositeLimit().update(-AWAY, 0., 1., True, False)) <= AWAY
+  assert abs(th.EquinoxTurnOppositeLimit().update(-AWAY, 0., 1., True, False, True)) <= AWAY
+
+
+@pytest.mark.parametrize("side", [1., -1.])
+def test_near_stays_near_until_the_turn_is_over(side):
+  limit = th.EquinoxTurnOppositeLimit()
+  run(limit, 0.5, side, side, far=False)
+  assert max(run(limit, 0.5, side, side, far=True)) == 0.                 # the next instruction, same side
+  assert max(run(limit, 0.1, side, 0., latched=True)) == 0.               # the desire pulsed again
+  assert max(run(limit, 0.5, side, side, far=True)) == 0.
+  run(limit, 0.05, side, 0., latched=False)                               # over
+  assert max(run(limit, 0.5, side, side, far=True)) == pytest.approx(th.TURN_FAR_LAT_ACCEL)
+
+
+@pytest.mark.parametrize("side", [1., -1.])
+def test_a_longer_gap_is_not_a_pulse(side):
+  limit = th.EquinoxTurnOppositeLimit()
+  run(limit, 0.5, side, side)
+  out = run(limit, 1., side, 0., latched=True)
+  assert max(out[:int(th.TURN_PULSE_GAP_S * 100) - 1]) == 0. and out[-1] > 0.5

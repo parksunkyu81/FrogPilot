@@ -136,15 +136,20 @@ def plan_floor(direction, desired_curvature, v_ego, roll, torque_from_lateral_ac
 #  - before the turn can begin (equinox_desire.turn_start_m) the car may straighten, up to TURN_FAR_LAT_ACCEL;
 #  - from there on it is held at straight, as before;
 #  - after a cancel the limit opens at TURN_RELEASE_LAT_JERK instead of at once.
+# Only this turn's own point counts, and a turn that came near stays near until it is over: on 2026-12-24 (00000040
+# 867 s) the point passed 45 m before the junction and the instruction moved on to a left turn 149 m ahead. That
+# distance was taken for the right turn still latched, and the car steered left for 3 s just before it.
 TURN_FAR_LAT_ACCEL = 0.4         # m/s^2
 TURN_RELEASE_LAT_JERK = 0.4      # m/s^3
 TURN_RELEASE_S = 3.0             # the limit is gone after this
+TURN_PULSE_GAP_S = 0.2           # the desire drops to none for 0.1 s when it is pulsed again: keep the hold through it
 TURN_LIMIT_MIN_SPEED = 3.0       # m/s, for lateral accel -> curvature
 
 
-def turn_is_far(atc_type, atc_dist, start_m):
-  """The navigation turn point is known and still further out than where the turn can begin."""
-  return atc_type.startswith(("turn left", "turn right", "atc left", "atc right")) and atc_dist > start_m
+def turn_is_far(atc_type, atc_dist, start_m, turn_dir):
+  """The navigation point of a turn to this side is known and still further out than where the turn can begin."""
+  side = ("turn left", "atc left") if turn_dir < 0.0 else ("turn right", "atc right")
+  return turn_dir != 0.0 and atc_type.startswith(side) and atc_dist > start_m
 
 
 class EquinoxTurnOppositeLimit:
@@ -154,23 +159,34 @@ class EquinoxTurnOppositeLimit:
     self.reset()
 
   def reset(self):
+    self.near = False
+    self.release()
+
+  def release(self):
     self.direction = 0.0
     self.lat_accel = 0.0
     self.release_t = None
+    self.gap_t = 0.0
 
-  def update(self, curvature, v_ego, turn_dir, far, cancelled):
-    """turn_dir: the turn desire's side (+1 right / -1 left, 0 none). cancelled: the last turn ended by the driver."""
+  def update(self, curvature, v_ego, turn_dir, far, cancelled, latched):
+    """turn_dir: the turn desire's side (+1 right / -1 left, 0 none). cancelled: the last turn ended by the driver.
+    latched: a turn is going on; the desire itself goes to none for a frame or two when it is pulsed again."""
     if turn_dir != 0.0:
+      self.near |= not far
       self.direction = turn_dir
-      self.lat_accel = TURN_FAR_LAT_ACCEL if far else 0.0
+      self.lat_accel = 0.0 if self.near else TURN_FAR_LAT_ACCEL
       self.release_t = None
+      self.gap_t = 0.0
     elif self.direction != 0.0 and cancelled:
       self.release_t = (self.release_t or 0.0) + DT_CTRL
       self.lat_accel += TURN_RELEASE_LAT_JERK * DT_CTRL
       if self.release_t > TURN_RELEASE_S:
-        self.reset()
+        self.release()
+    elif latched and self.gap_t < TURN_PULSE_GAP_S:
+      self.gap_t += DT_CTRL
     else:
-      self.reset()
+      self.release()
+    self.near &= latched
 
     if self.direction == 0.0 or curvature * self.direction >= 0.0:
       return curvature
