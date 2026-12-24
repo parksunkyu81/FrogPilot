@@ -374,10 +374,10 @@ void EquinoxHud::draw(QPainter &p, const QRect &surface_rect) {
     pp::sub_mark(pp::H_SPEED_LIMIT);
     drawTurnSignalLabel(p);
     pp::sub_mark(pp::H_TURN_LABEL);
-    drawTurnInfo(p);
-    pp::sub_mark(pp::H_TURN_INFO);
     drawBottomIcons(p);
     pp::sub_mark(pp::H_BOTTOM_ICONS);
+    drawTurnInfo(p);   // after the CEM box is placed: turnBoxCentred keeps right of it
+    pp::sub_mark(pp::H_TURN_INFO);
     drawSteerGauges(p);
     pp::sub_mark(pp::H_STEER_GAUGES);
     drawRouteMap(p);
@@ -1082,7 +1082,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     const int cem_bottom = static_cast<int>(std::lround(angle_badge_bottom * scale_)) - CEM_BADGE_LIFT;
     frogpilot_nvg->equinoxCemPosition = QPoint(cem_left, cem_bottom - widget_size);
     frogpilot_nvg->equinoxCscPosition = QPoint(cem_left, cem_bottom - 2 * widget_size - CSC_CEM_GAP);
-    frogpilot_nvg->equinoxRoadNameRight = static_cast<int>(std::lround((turnBox().left() - CSC_TURN_GAP) * scale_));
+    frogpilot_nvg->equinoxRoadNameRight = static_cast<int>(std::lround((rightTurnBox().left() - CSC_TURN_GAP) * scale_));
   }
 
   // The eight status tiles: one panel of 139 x 136 cells, a blue title band
@@ -1417,14 +1417,15 @@ static QColor gaugeColor(float t) {
 // open sidebar. FrogPilot's road name, whose place is this gap, goes in the
 // card under the bar, along the card's bottom, the bar centred in the room
 // above it whether or not a name is known, so it never moves while driving.
-// With the pair hidden the name keeps its place, on a strip of its own.
+// With the pair hidden the name keeps its place, on a strip of its own, but not
+// while the turn-info box has that place (turnBoxCentred): its third row has it.
 void EquinoxHud::drawSteerGauges(QPainter &p) {
   constexpr int BALL_W = CONF_BALL_D + CONF_BALL_PEN;
   constexpr int CARD_PAD = 22;
   constexpr int MIN_BAR_LEN = 200;
   if (cem_right_ <= 0 || speed_panel_top_ <= 0 || speed_panel_bottom_ <= speed_panel_top_) return;
   const int left = cem_right_ + WHEEL_GAP;
-  const int right = turnBox().left() - WHEEL_GAP;
+  const int right = rightTurnBox().left() - WHEEL_GAP;
   constexpr int REST_W = GAUGE_GAP + BALL_W + 2 * CARD_PAD;
   const int bar_len = std::min(STEER_BAR_LEN, right - left - REST_W);
   if (bar_len < MIN_BAR_LEN) return;
@@ -1436,7 +1437,7 @@ void EquinoxHud::drawSteerGauges(QPainter &p) {
     name_row = frogpilot_nvg->frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool();
     if (name_row) road_name = frogpilot_nvg->roadName;
   }
-  if (!data_.steer_gauges && road_name.isEmpty()) return;
+  if (!data_.steer_gauges && (road_name.isEmpty() || (turnBoxCentred() && turnInfoShown()))) return;
 
   const int card_w = bar_len + REST_W;
   const QRect card(left + (right - left - card_w) / 2, speed_panel_top_, card_w, speed_panel_bottom_ - speed_panel_top_);
@@ -1581,10 +1582,29 @@ void EquinoxHud::drawLeadBox(QPainter &p, const QPointF &vd, float px_per_m, con
 // ***** U3: right side *****
 
 // 0.8.14 rightColumnLayout: the turn-info box, bottom right
-QRect EquinoxHud::turnBox() const {
+QRect EquinoxHud::rightTurnBox() const {
   constexpr int INFO_CLEAR = 50 - BOTTOM_ROW_DROP;
   return QRect(width() - RIGHT_COLUMN_MARGIN - RIGHT_COLUMN_W, height() - 10 - TURN_BOX_H - INFO_CLEAR,
                RIGHT_COLUMN_W, TURN_BOX_H);
+}
+
+// With the torque bar and the confidence ball hidden the turn-info box takes
+// their place and the route map drops to the bottom right, both level with the
+// speed panel's bottom. Not beside an open sidebar: the gap is too narrow.
+bool EquinoxHud::turnBoxCentred() const {
+  if (data_.steer_gauges || cem_right_ <= 0 || speed_panel_bottom_ <= 0) return false;
+  return rightTurnBox().left() - cem_right_ - 2 * WHEEL_GAP >= RIGHT_COLUMN_W;
+}
+
+QRect EquinoxHud::turnBox() const {
+  const QRect right_box = rightTurnBox();
+  if (!turnBoxCentred()) return right_box;
+  return QRect((cem_right_ + right_box.left() - RIGHT_COLUMN_W) / 2, speed_panel_bottom_ - TURN_BOX_H, RIGHT_COLUMN_W, TURN_BOX_H);
+}
+
+// Only while a route is guided
+bool EquinoxHud::turnInfoShown() const {
+  return data_.nda_fresh && data_.go_pos_dist > 0 && data_.go_pos_time > 0 && width() >= 1200;
 }
 
 // 0.8.14 drawTurnSignals: the blinker's lane-change stage as a label in a dark
@@ -1655,11 +1675,9 @@ static QStringList wrapTwoLines(const QFontMetricsF &fm, const QString &text, qr
 //   2  "도착: 75분(13:19)" and the distance to the destination
 //   3  the camera description (green tag), else the road name
 void EquinoxHud::drawTurnInfo(QPainter &p) {
-  if (!data_.nda_fresh) return;
+  if (!turnInfoShown()) return;
   const int go_dist = data_.go_pos_dist;
   const int go_time = data_.go_pos_time;
-  if (!(go_dist > 0 && go_time > 0)) return;
-  if (width() < 1200) return;
 
   auto K = [](qreal v) { return v * RIGHT_COLUMN_K; };
   auto KF = [](int px) { return (int)std::lround(px * RIGHT_COLUMN_K); };
@@ -1843,19 +1861,23 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
 
 // 0.8.14 drawRouteMap: the whole route (or the zoomed lane change) right on
 // top of the turn-info box, same edges, 12 px clear, never above RECORDER_GAP
-// under FrogPilot's experimental mode button.
-void EquinoxHud::drawRouteMap(QPainter &p) {
-  if (!data_.nda_fresh || fpsm_ == nullptr) return;
-  const QRect turn_box = turnBox();
+// under FrogPilot's experimental mode button. At the bottom of the column while
+// the box is in the centre (turnBoxCentred).
+QRect EquinoxHud::routeMapBox() const {
+  const QRect turn_box = rightTurnBox();
   int min_top = 10;
   if (frogpilot_nvg != nullptr && scale_ > 0.0f) {
     const int btn_bottom = static_cast<int>(std::ceil((frogpilot_nvg->experimentalButtonPosition.y() + btn_size) / scale_));
     min_top = std::max(min_top, btn_bottom + RECORDER_GAP);
   }
-  const int bottom = turn_box.top() - ROUTE_MAP_BOX_GAP;
+  const int bottom = turnBoxCentred() ? speed_panel_bottom_ : turn_box.top() - ROUTE_MAP_BOX_GAP;
   const int top = std::max(min_top, bottom - ROUTE_MAP_H);
-  route_map_.draw(p, QRect(turn_box.left(), top, turn_box.width(), bottom - top),
-                  (*fpsm_)["equinoxNavi"].getEquinoxNavi(), data_.lc_state, data_.lc_dir);
+  return QRect(turn_box.left(), top, turn_box.width(), bottom - top);
+}
+
+void EquinoxHud::drawRouteMap(QPainter &p) {
+  if (!data_.nda_fresh || fpsm_ == nullptr) return;
+  route_map_.draw(p, routeMapBox(), (*fpsm_)["equinoxNavi"].getEquinoxNavi(), data_.lc_state, data_.lc_dir);
 }
 
 // 0.8.14 drawBlindSpot: Side Blind Zone Alert (carState.left/rightBlindspot)

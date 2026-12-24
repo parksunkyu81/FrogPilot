@@ -52,7 +52,11 @@ private:
   void drawTurnInfo(QPainter &p);
   void drawRouteMap(QPainter &p);
   void drawBlindSpot(QPainter &p);
+  QRect rightTurnBox() const;
+  bool turnBoxCentred() const;
   QRect turnBox() const;
+  bool turnInfoShown() const;
+  QRect routeMapBox() const;
   void updatePedalIcon();
   bool deviceColumnShown() const;
 
