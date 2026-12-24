@@ -63,7 +63,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | BAT / CPU / AMB 온도 | batteryPercent, cpuTempC, ambientTempC | 없음 | D2 결정: 온도 칸 전체 삭제(drawThermal 옮기지 않음) |
 | 신호등 | controlsState.trafficState | 없음 | 삭제(TASK-088): redLight는 실제 빨간불이 아니라 '앞차 없이 모델이 멈추려 함'이고 실험 모드 칸 신호등 아이콘과 같은 값 |
 | 페달 신호 | carControl.actuatorsOutput.gas(0~0.85) | carOutput.actuatorsOutput.gas | §1-3 수정 필요 |
-| 페달 상태(화살표) | carState gas/brake, 명령 증감 | carState, carOutput, frogpilotCarState.equinoxParkBrake | 파킹(ParkBrakeSwActive)이 걸리고 페달을 안 밟으면 D에서는 오토홀드 (A)(미인게이지면 회색), 기어 P에서는 P + PARK |
+| 페달 상태(화살표) | carState gas/brake, 명령 증감 | carState, carOutput, frogpilotCarState.equinoxParkBrake | 파킹(ParkBrakeSwActive)이 걸리고 페달을 안 밟으면 D에서는 오토홀드 (A)(미인게이지면 회색). 기어 P에서는 제목이 운행시간으로 바뀌고 시동 후 시간(47분, 1:23)이 나옴(deviceState.startedMonoTime, 2026-12-25) |
 | 조향 신호 | actuatorsOutput.steer ×300 | carOutput.actuatorsOutput.torque ×300(STEER_MAX 300) | |
 | ACC / LKAS | carControl.enabled/longActive, latActive | 같음(carControl) | |
 | TR 값 (제목 = 주행 성향) | controlsState.dynamicTRValue, FollowGapLevel | frogpilotPlan.tFollow, LongitudinalPersonality, frogpilotCarState.trafficModeEnabled | 탭: Traffic→Standard→Relaxed 순환. 세 단계 모두 저장(Traffic은 EquinoxTrafficMode) |

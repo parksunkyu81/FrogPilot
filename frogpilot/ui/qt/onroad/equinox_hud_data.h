@@ -49,6 +49,7 @@ struct EquinoxHudData {
   // Device column right of the tiles (deviceState, the sidebar's TEMP / CPU /
   // MEMORY). Levels: 0 normal, 1 warning, 2 danger, as the sidebar colours them.
   bool device_seen = false;
+  int drive_time_s = 0;         // since the ignition came on, stops included
   int temp_c = 0;
   int cpu_pct = 0;
   int memory_pct = 0;

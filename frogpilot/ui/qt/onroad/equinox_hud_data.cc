@@ -71,6 +71,10 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   // Device column: the sidebar's values and limits (Sidebar::updateState)
   const auto &device_state = sm["deviceState"].getDeviceState();
   d.device_seen = sm.rcv_frame("deviceState") > 0;
+  // startedMonoTime is hardwared's time.monotonic(), 0 while offroad
+  const uint64_t started_ns = device_state.getStartedMonoTime();
+  const uint64_t now_ns = nanos_monotonic();
+  d.drive_time_s = started_ns > 0 && now_ns > started_ns ? static_cast<int>((now_ns - started_ns) / 1000000000ULL) : 0;
   d.temp_c = static_cast<int>(std::lround(device_state.getMaxTempC()));
   const auto cpu_loads = device_state.getCpuUsagePercent();
   int cpu_sum = 0;
