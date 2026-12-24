@@ -19,6 +19,10 @@ CAMERA_CANCEL_DELAY_FRAMES = 10
 # Enforce a minimum interval between steering messages to avoid a fault
 MIN_STEER_MSG_INTERVAL_MS = 15
 
+# Equinox custom: after steering switches off, keep sending at the active rate for this long. At the inactive rate
+# the release could reach the EPS 100 ms after the last torque, which faulted it under 10 km/h (2026-12-24)
+EQUINOX_RELEASE_FRAMES = 50
+
 # FrogPilot variables
 BRAKE_PITCH_FACTOR_BP = [5., 10.]
 BRAKE_PITCH_FACTOR_V = [0., 1.]
@@ -226,6 +230,7 @@ class CarController(CarControllerBase):
     # Equinox custom: the comma pedal command last sent, reported as actuatorsOutput.gas for the HUD
     self.equinox_pedal_out = 0.
     self.last_steer_frame = 0
+    self.equinox_release_until = 0  # frame, see EQUINOX_RELEASE_FRAMES
     self.last_button_frame = 0
     self.cancel_counter = 0
 
@@ -421,6 +426,11 @@ class CarController(CarControllerBase):
 
     # Steering (Active: 50Hz, inactive: 10Hz)
     steer_step = self.params.STEER_STEP if CC.latActive else self.params.INACTIVE_STEER_STEP
+    if self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC:
+      if CC.latActive:
+        self.equinox_release_until = self.frame + EQUINOX_RELEASE_FRAMES
+      elif self.frame <= self.equinox_release_until:
+        steer_step = self.params.STEER_STEP
 
     if self.CP.networkLocation == NetworkLocation.fwdCamera:
       # Also send at 50Hz:
