@@ -18,7 +18,7 @@ from openpilot.common.gps import get_gps_location_service
 
 from openpilot.selfdrive.car.car_specific import CarSpecificEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
-from openpilot.selfdrive.selfdrived.events import Events, ET, equinox_navi_link_alert
+from openpilot.selfdrive.selfdrived.events import Events, ET, equinox_camera_brake_alert, equinox_navi_link_alert
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
@@ -27,6 +27,7 @@ from openpilot.system.version import get_build_metadata
 from openpilot.system.hardware import HARDWARE
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.controls.lib.equinox_camera_brake import EquinoxCameraBrake
 from openpilot.frogpilot.controls.lib.equinox_navi_link import EquinoxNaviLink
 
 REPLAY = "REPLAY" in os.environ
@@ -163,6 +164,7 @@ class SelfdriveD:
     self.frogpilot_AM = AlertManager()
     self.frogpilot_events = Events(frogpilot=True)
     self.equinox_navi_link = EquinoxNaviLink()  # Equinox custom
+    self.equinox_camera_brake = EquinoxCameraBrake()  # Equinox custom
 
     self.distance_pressed_previously = False
 
@@ -595,6 +597,13 @@ class SelfdriveD:
       state = self.equinox_navi_link.update(time.monotonic(), self.sm.recv_time['equinoxNavi'], self.sm['equinoxNavi'].lastPacketAgeS, CS.vEgo)
       if state is not None:
         frogpilot_alerts.append(equinox_navi_link_alert(state, self.frogpilot_toggles.equinox_atc > 0, self.frogpilot_toggles.equinox_camera))
+    # Equinox custom: lifting the pedal is not enough for the camera ahead, the driver has to brake (10 Hz)
+    if self.equinox_car and self.frogpilot_toggles.equinox_camera and self.sm.frame % 10 == 0:
+      plan = self.sm['frogpilotPlan']
+      if self.equinox_camera_brake.update(10 * DT_CTRL, self.sm['carControl'].longActive, CS.brakePressed, CS.gasPressed,
+                                          CS.vEgoCluster if CS.vEgoCluster > 0. else CS.vEgo, CS.aEgo,
+                                          plan.equinoxSpeedSource, plan.equinoxSpeedLimitKph, plan.equinoxSpeedLeftDist):
+        frogpilot_alerts.append(equinox_camera_brake_alert(plan.equinoxSpeedLimitKph))
     self.frogpilot_AM.add_many(self.sm.frame, frogpilot_alerts)
     self.frogpilot_AM.process_alerts(self.sm.frame, clear_event_types)
 

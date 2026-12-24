@@ -505,6 +505,17 @@ def equinox_navi_link_alert(state: str, atc: bool, camera: bool) -> Alert:
   return alert
 
 
+def equinox_camera_brake_alert(limit_kph: int) -> Alert:
+  # Not an event, like the one above (equinox_camera_brake.EquinoxCameraBrake). One chime: the driver has to act,
+  # and looks at the road.
+  alert = Alert("브레이크가 필요합니다", f"페달만 떼서는 {limit_kph}km/h까지 못 줄입니다",
+                AlertStatus.userPrompt, AlertSize.mid,
+                Priority.MID, VisualAlert.none, AudibleAlert.prompt, 3.)
+  alert.alert_type = f"equinoxCameraBrake/{ET.PERMANENT}"
+  alert.event_type = ET.PERMANENT
+  return alert
+
+
 def equinox_turning_alert(left: bool) -> AlertCallbackType:
   # 0.8.14 turn_in_progress_alert: under 10 km/h the car does not steer -> turn it yourself.
   # Not ported: its "핸들을 잡아 주세요" line from 0.8.14 controlsd's steering-limit tracking.

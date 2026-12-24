@@ -133,9 +133,10 @@ bool OnroadAlerts::paintEquinoxCentreAlert() {
   const bool lane_change = t.startsWith("laneChange/") || t.startsWith("preLaneChangeLeft/") ||
                            t.startsWith("preLaneChangeRight/") || t.startsWith("equinoxTurningLeft/") ||
                            t.startsWith("equinoxTurningRight/") || slowdown;
-  // The steering about to switch off in a turn, the phone link lost / back: the
+  // The steering about to switch off in a turn, the phone link lost / back, a camera that needs the brake: the
   // bottom band would cover the speed, the wheel and the turn info
-  const bool notice = t.startsWith("equinoxHoldWheel/") || t.startsWith("equinoxNaviLink/");
+  const bool notice = t.startsWith("equinoxHoldWheel/") || t.startsWith("equinoxNaviLink/") ||
+                      t.startsWith("equinoxCameraBrake/");
   // A car in the blind zone on the change side: red
   const bool blocked = t.startsWith("laneChangeBlocked/") || t.startsWith("laneChangeBlockedLoud/");
   if (!atc && !lane_change && !notice && !blocked) return false;
