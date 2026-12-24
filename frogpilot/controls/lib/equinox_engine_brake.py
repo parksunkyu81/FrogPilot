@@ -8,6 +8,8 @@ This module decides the strength s (0..1), 20 Hz in the planner:
   p = chance that the driver brakes within 3 s: 29 inputs, logistic, equinox_engine_brake_model.json
   r = deceleration needed behind the lead / the engine braking there is
   s = max((p - 0.15) / 0.35, (r - 0.45) / 0.75), filtered
+  p counts from 0.40 instead while the plan accelerates with no lead within 4 s. The car's own acceleration raises p, so
+  at 0.15 the ceiling switched itself on and off every 2 s on an empty road (12-24 evening drives). r is unchanged.
 The GM carcontroller turns it into a pedal ceiling, hold pedal x (1 - depth x s), and controlsd keeps the accel
 integrator from winding up under it. The ceiling can only lower the pedal.
 
@@ -36,6 +38,9 @@ ON_STRENGTH = 0.05
 
 P_RANGE = (0.15, 0.50)
 R_RANGE = (0.45, 1.20)
+FREE_P_START = 0.40         # in place of P_RANGE[0] while accelerating on a free road; as wide a ramp
+FREE_GAP_S = 4.
+FREE_PLAN_ACCEL = 0.1       # m/s^2
 MIN_SPEED_MS = 25. / 3.6
 LEAD_OPENING_MS = 0.5       # the lead is pulling away: catching up has the pedal (equinox_catch_up.py)
 
@@ -66,6 +71,12 @@ def needed_decel(v_ego, d_rel, v_rel, a_lead):
 
 def needed_ratio(need, coast, pitch):
   return min(need / _clip(coast + GRAVITY * math.sin(pitch), *DECEL_CLIP), 3.)
+
+
+def prob_start(v_ego, a_target, lead):
+  """The chance of a brake at which engine braking starts."""
+  free = not lead[0] or lead[1] > FREE_GAP_S * v_ego
+  return FREE_P_START if free and a_target > FREE_PLAN_ACCEL else P_RANGE[0]
 
 
 class BrakeModel:
@@ -146,7 +157,8 @@ class EquinoxEngineBrake:
     else:
       self.prob = self.model.predict(x)
       self.ratio = needed_ratio(x[INPUTS.index('need')], coast_fn(v_ego), pitch) if lead[0] else 0.
-      want = max((self.prob - P_RANGE[0]) / (P_RANGE[1] - P_RANGE[0]), (self.ratio - R_RANGE[0]) / (R_RANGE[1] - R_RANGE[0]))
+      want = max((self.prob - prob_start(v_ego, a_target, lead)) / (P_RANGE[1] - P_RANGE[0]),
+                 (self.ratio - R_RANGE[0]) / (R_RANGE[1] - R_RANGE[0]))
       if v_ego < MIN_SPEED_MS or (lead[0] and lead[2] > LEAD_OPENING_MS):
         want = 0.
       want = _clip(want, 0., 1.)

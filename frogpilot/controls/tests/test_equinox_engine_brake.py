@@ -43,6 +43,20 @@ def test_closing_lead_turns_it_on_and_off_only_logs():
   assert not step(new(), 7, lead=CLOSING).active
 
 
+def test_free_road_needs_a_surer_cue_while_accelerating():
+  far, near = (True, 4.1 * V, 0., 0.), (True, 3.9 * V, 0., 0.)
+
+  def active(prob, a_target, lead):
+    m = new()
+    m.model = SimpleNamespace(predict=lambda x: prob)
+    return step(m, eb.RELAXED, lead=lead, a_target=a_target).active
+  for lead in (NO_LEAD, far):
+    assert not active(0.39, 0.7, lead) and active(0.45, 0.7, lead)
+    assert active(0.25, 0., lead)                        # not accelerating: as before
+  assert active(0.25, 0.7, near)                         # a lead within 4 s: as before
+  assert step(new(), lead=(True, 60., -9., -1.5), a_target=0.7).active      # a far lead closing in fast still counts
+
+
 def test_foot_or_takeover_ends_it_at_once():
   for kw in ({"gas": True}, {"brake": True}, {"allowed": False}, {"pitch": None}, {"a_ego": float("nan")}, {"brake_probs": []}, {"leads_v3": None}):
     m = step(new(), lead=CLOSING)

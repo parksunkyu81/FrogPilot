@@ -11,6 +11,10 @@ pedal has caught up with the request, when the request leaves it at zero, or aft
 leaves out the slope feedforward: downhill the pedal can settle under it, so a pedal that stopped rising counts
 as caught up too.
 Everything after that, and every start under MIN_SPEED_MS (launches), is unchanged.
+
+EquinoxCeilingRelease does the same after engine braking (equinox_engine_brake.py) lets go of the pedal, which then
+rises at the same limited rate. 2026-12-24 evening: with the integrator held only under the ceiling, each release added
+to the request, 0.9 -> 2.0 m/s^2 over ten of them, and the car jumped to 2 m/s^2 on a 0.7 plan.
 """
 MIN_SPEED_MS = 10. / 3.6
 PEDAL_ON = 0.001      # pedal units
@@ -19,6 +23,7 @@ RISE_EPS = 1e-4       # pedal units; the slowest limited rise is about 0.002 per
 SETTLED_S = 0.12      # no rise for three 25 Hz steps: caught up
 ZERO_S = 0.6          # past the 0.3 s hold and still no pedal: none is being asked for
 MAX_S = 3.0
+RELEASE_SETTLED_S = 0.2   # as SETTLED_S, plus the time the release takes to reach the pedal
 
 
 class EquinoxPedalResume:
@@ -49,4 +54,28 @@ class EquinoxPedalResume:
       not_asked = pedal_sent <= PEDAL_ON and self.t >= ZERO_S
       if caught_up or not_asked or self.t >= MAX_S:
         self.active = False
+    return self.active
+
+
+class EquinoxCeilingRelease:
+  def __init__(self):
+    self.active = False
+    self.t = 0.
+    self.flat_t = 0.
+    self.pedal_last = 0.
+
+  def update(self, long_active: bool, holding: bool, pedal_sent: float, pedal_request: float, dt: float) -> bool:
+    """True while the integrator must not wind up: the engine braking ceiling is holding the pedal under the request, or
+    let go and the pedal is still on its way back."""
+    if not long_active:
+      self.active = False
+    elif holding:
+      self.active = True
+      self.t = self.flat_t = 0.
+    elif self.active:
+      self.t += dt
+      self.flat_t = 0. if pedal_sent > self.pedal_last + RISE_EPS else self.flat_t + dt
+      if pedal_sent >= pedal_request - CAUGHT_UP or self.flat_t >= RELEASE_SETTLED_S or self.t >= MAX_S:
+        self.active = False
+    self.pedal_last = pedal_sent
     return self.active

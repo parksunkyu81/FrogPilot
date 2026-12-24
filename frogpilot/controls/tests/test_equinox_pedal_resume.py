@@ -1,5 +1,5 @@
 from openpilot.common.pid import PIDController
-from openpilot.frogpilot.controls.lib.equinox_pedal_resume import MAX_S, MIN_SPEED_MS, EquinoxPedalResume
+from openpilot.frogpilot.controls.lib.equinox_pedal_resume import MAX_S, MIN_SPEED_MS, EquinoxCeilingRelease, EquinoxPedalResume
 
 DT = 0.01
 V = 25. / 3.6
@@ -61,3 +61,22 @@ def test_integrator_only_moves_down_when_frozen():
   assert step(1., True) == 0.1
   assert step(-1., True) < 0.1
   assert step(1., False) > 0.1
+
+
+def test_ceiling_release_holds_until_the_pedal_is_back():
+  r = EquinoxCeilingRelease()
+  assert not r.update(True, False, 0.1, 0.4, DT)         # never held: nothing to do
+  assert r.update(True, True, 0.15, 0.4, DT)
+  up = [0.15 + p for p in ramp(1.5, hold=0.1)]
+  assert all(r.update(True, False, p, 0.4, DT) == (p < 0.39) for p in up)
+  assert not r.update(True, False, 0.15, 0.4, DT)        # over until the next ceiling
+
+
+def test_ceiling_release_always_ends():
+  r = EquinoxCeilingRelease()
+  r.update(True, True, 0.15, 0.4, DT)
+  assert not [r.update(True, False, 0.15, 0.4, DT) for _ in range(25)][-1]      # the pedal settled under the request
+  r.update(True, True, 0.15, 9., DT)
+  assert not [r.update(True, False, p, 9., DT) for p in ramp(MAX_S + 0.1)][-1]
+  r.update(True, True, 0.15, 0.4, DT)
+  assert not r.update(False, True, 0.15, 0.4, DT)
