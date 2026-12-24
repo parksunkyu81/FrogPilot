@@ -1551,6 +1551,8 @@ static QStringList wrapTwoLines(const QFontMetricsF &fm, const QString &text, qr
 //   1  the guidance text as a 방면, then the turn in words ("초량2동 방면 좌회전")
 //   2  "도착: 75분(13:19)" and the distance to the destination
 //   3  the camera description (green tag), else the road name
+// With no turn to show the left column would be empty: the rows start at the
+// box's left edge instead, larger.
 void EquinoxHud::drawTurnInfo(QPainter &p) {
   if (!turnInfoShown()) return;
   const int go_dist = data_.go_pos_dist;
@@ -1566,22 +1568,27 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
   const qreal col_cx = x0 + COL_PAD + COL_W / 2;
   const qreal icon_cy = y0 + 78;
   const qreal dist_base = y0 + box_h - 16;
-  const qreal tx = x0 + COL_PAD + COL_W + K(16);
+  const bool wide = data_.turn_info <= 0;
+  const qreal tx = wide ? x0 + 26 : x0 + COL_PAD + COL_W + K(16);
   const qreal tr = x0 + box_w - K(18);
   const qreal avail = tr - tx;
   const qreal row1_base = y0 + 60;
-  const qreal row2_base = y0 + 118;
-  const qreal row3_base = y0 + 181;
+  // Without a 방면 either, the two rows left share the height
+  const bool two_rows = wide && data_.tbt_text.isEmpty();
+  const qreal row2_base = y0 + (two_rows ? 86 : 118);
+  const qreal row3_base = y0 + (two_rows ? 158 : 181);
 
   p.save();
   p.setRenderHint(QPainter::Antialiasing);
   p.setOpacity(1.0);
 
   p.setPen(QPen(QColor(255, 255, 255), 2));
-  p.setBrush(QColor(0, 0, 0, 120));
+  p.setBrush(QColor(0, 0, 0, 205));   // dark enough for the text over a sunlit road
   p.drawRoundedRect(QRectF(x0, y0, box_w, box_h), K(30), K(30));
 
   const QColor white(255, 255, 255);
+  const QColor way_color(255, 214, 10);     // row 1, the 방면 and the turn
+  const QColor road_color(120, 215, 255);   // row 3, the road name
 
   const int turn_info = data_.turn_info;
   if (turn_info > 0) {
@@ -1623,11 +1630,16 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
   constexpr float TEXT_K = 0.85f;
   auto TF = [&](int px) { return (int)std::lround(px * RIGHT_COLUMN_K * TEXT_K); };
   constexpr qreal PAIR_GAP = 16;
+  // Largest size of each row; a long text shrinks from there
+  const int row1_px = wide ? 55 : TF(52);
+  const int row2_px = wide ? 50 : TF(52);
+  const int row3_px = wide ? 55 : TF(50);
+  const int tag_px = TF(50);   // the green tag's height is made for this size
 
   // `left` from tx and `right` ending at tr, both at the largest size from
   // `from` down to `floor` that keeps them PAIR_GAP apart; left elided if even
   // the floor does not fit.
-  auto pairRow = [&](qreal base, const QString &left, const QString &right, int from, int floor) {
+  auto pairRow = [&](qreal base, const QString &left, const QString &right, int from, int floor, const QColor &color) {
     int px = from;
     for (; px > floor; px--) {
       configFont(p, "Open Sans", px, "Bold");
@@ -1637,9 +1649,9 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
     configFont(p, "Open Sans", px, "Bold");
     const QFontMetricsF fm(p.font());
     const qreal right_w = right.isEmpty() ? 0 : fm.horizontalAdvance(right);
-    if (!right.isEmpty()) drawShadowText(p, tr - right_w, base, right, white, false);
+    if (!right.isEmpty()) drawShadowText(p, tr - right_w, base, right, color, false);
     const qreal left_w = avail - (right.isEmpty() ? 0 : right_w + PAIR_GAP);
-    drawShadowText(p, tx, base, fm.elidedText(left, Qt::ElideRight, left_w), white, false);
+    drawShadowText(p, tx, base, fm.elidedText(left, Qt::ElideRight, left_w), color, false);
   };
 
   const QDateTime eta = QDateTime::currentDateTimeUtc().toOffsetFromUtc(9 * 3600).addSecs(go_time);
@@ -1661,10 +1673,10 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
     default: break;   // 8, the destination: the icon column already says 목적지
   }
   // Row 1: the 방면 (elided if need be) and the turn word right after it, one
-  // size from TF(52) down to TF(40) until they fit
+  // size from row1_px down to TF(40) until they fit
   auto row1 = [&]() {
     const qreal GAP = 14;
-    int px = TF(52);
+    int px = row1_px;
     for (; px > TF(40); px--) {
       configFont(p, "Open Sans", px, "Bold");
       const QFontMetricsF fm(p.font());
@@ -1676,23 +1688,23 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
     const QFontMetricsF fm(p.font());
     const qreal turn_w = turn_word.isEmpty() ? 0 : fm.horizontalAdvance(turn_word) + (tbt.isEmpty() ? 0 : GAP);
     const QString shown = fm.elidedText(tbt, Qt::ElideRight, std::max<qreal>(0, tr - tx - turn_w));
-    if (!shown.isEmpty()) drawShadowText(p, tx, row1_base, shown, white, false);
+    if (!shown.isEmpty()) drawShadowText(p, tx, row1_base, shown, way_color, false);
     if (!turn_word.isEmpty()) {
       const qreal x = tx + (shown.isEmpty() ? 0 : fm.horizontalAdvance(shown) + GAP);
-      drawShadowText(p, x, row1_base, turn_word, white, false);
+      drawShadowText(p, x, row1_base, turn_word, way_color, false);
     }
   };
   const QString &sdi = data_.sdi_descr;
   const QString &road = data_.road_name;
 
   // Row 3: the road name, or the camera tag in its place. A tag that does not
-  // fit one line down to TF(40) wraps onto rows 2-3 at TF(50), hiding row 2.
+  // fit one line down to TF(40) wraps onto rows 2-3 at tag_px, hiding row 2.
   bool tag_two_lines = false;
   if (sdi.isEmpty()) {
-    pairRow(row3_base, road, QString(), TF(50), TF(40));
+    pairRow(row3_base, road, QString(), row3_px, TF(40), road_color);
   } else {
     const qreal tag_avail = avail - K(10);
-    int px = TF(50);
+    int px = tag_px;
     for (; px > TF(40); px--) {
       configFont(p, "Open Sans", px, "Bold");
       if (QFontMetricsF(p.font()).horizontalAdvance(sdi) <= tag_avail) break;
@@ -1700,7 +1712,7 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
     configFont(p, "Open Sans", px, "Bold");
     QStringList lines{sdi};
     if (QFontMetricsF(p.font()).horizontalAdvance(sdi) > tag_avail) {
-      configFont(p, "Open Sans", TF(50), "Bold");
+      configFont(p, "Open Sans", tag_px, "Bold");
       lines = wrapTwoLines(QFontMetricsF(p.font()), sdi, tag_avail);
     }
     tag_two_lines = lines.size() > 1;
@@ -1713,7 +1725,8 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(0, 228, 48));
     p.drawRoundedRect(QRectF(tx - K(10), first_base - INK_UP, tw + K(20), row3_base + INK_DOWN - (first_base - INK_UP)), K(10), K(10));
-    for (int i = 0; i < lines.size(); i++) drawShadowText(p, tx, first_base + LINE * i, lines[i], white, false);
+    p.setPen(QColor(17, 17, 17));   // white barely shows on this green
+    for (int i = 0; i < lines.size(); i++) p.drawText(QPointF(tx, first_base + LINE * i), lines[i]);
   }
   // A 방면 too long to share row 1 with the turn word even at TF(40) gets row 1
   // to itself and the turn word takes row 2 (the 도착 row hidden meanwhile).
@@ -1724,12 +1737,12 @@ void EquinoxHud::drawTurnInfo(QPainter &p) {
     split_turn = fm.horizontalAdvance(tbt) + 14 + fm.horizontalAdvance(turn_word) > avail;
   }
   if (split_turn) {
-    pairRow(row1_base, tbt, QString(), TF(52), TF(34));
-    pairRow(row2_base, turn_word, QString(), TF(52), TF(40));
+    pairRow(row1_base, tbt, QString(), TF(52), TF(34), way_color);
+    pairRow(row2_base, turn_word, QString(), TF(52), TF(40), way_color);
   } else {
     row1();
     if (!tag_two_lines) {
-      pairRow(row2_base, QString("도착: %1(%2)").arg(dur, eta.toString("HH:mm")), km, TF(52), TF(34));
+      pairRow(row2_base, QString("도착: %1(%2)").arg(dur, eta.toString("HH:mm")), km, row2_px, TF(34), white);
     }
   }
 
