@@ -44,8 +44,6 @@ FrogPilotVisualsPanel::FrogPilotVisualsPanel(FrogPilotSettingsWindow *parent, bo
     {"AdjacentPath", tr("Adjacent Lanes"), tr("<b>Draw the paths of the lanes either side of you, so you can see where openpilot thinks they run.</b><br><br>They only appear above your \"Minimum Lane Change Speed\" (20 mph or 32 km/h by default), and only where openpilot sees a lane between you and the road edge."), ""},
     {"BlindSpotPath", tr("Blind Spot Path"), tr("<b>Turn the lane beside you red whenever your car's sensors see something in that blind spot.</b><br><br>It only shows up above your \"Minimum Lane Change Speed\" (20 mph or 32 km/h by default), so it stays away in slow traffic and parking lots. Keep checking your mirrors regardless."), ""},
     {"Compass", tr("Compass"), tr("<b>Add a compass to the driving screen showing which way you are heading.</b><br><br>Without a GPS fix it freezes on the last heading it knew rather than disappearing, so treat a compass that never moves as no reading at all."), ""},
-    {"EquinoxSteerGauges", tr("Torque Bar and Confidence Ball"), tr("<b>Show the torque bar and the confidence ball at the bottom of the driving screen.</b><br><br>The bar fills toward the side openpilot is steering to, and turns from green to red as it nears its steering limit. The red square shows where the car sits in its lane. The ball rises and turns green the more clearly the lane lines are seen.<br><br>Turning this off hides only these two. It never changes how the car drives."), ""},
-    {"EquinoxSteerGaugesBackground", tr("Torque Bar Background Color"), tr("<b>Pick the background color behind the torque bar, the confidence ball and the road name.</b><br><br>Tap a color to use it. The one in use has a white ring, and its name is shown beside the colors. Only this card changes, not the steering wheel or the other cards."), ""},
     {"OnroadDistanceButton", tr("Driving Personality Button"), tr("<b>Add a button to the driving screen that switches your following distance between Aggressive, Standard, and Relaxed without going into the menus.</b><br><br>It works as a second \"Distance\" button, so holding it, or changing what that button does under \"WHEEL BUTTONS\", gives you those actions instead. This changes how the car actually drives, not just what you see. It also shows which one is active."), ""},
     {"PedalsOnUI", tr("Gas / Brake Pedal Indicators"), tr("<b>Show gas and brake indicators on the driving screen that light up as the car speeds up or slows down, whether openpilot or you are driving.</b><br><br>\"Dynamic\" fades them in and out with how hard the car is accelerating or braking. \"Static\" shows them fully lit when active and dim when not."), ""},
     {"RotatingWheel", tr("Rotating Steering Wheel"), tr("<b>Turn the steering wheel picture on screen in time with your real steering wheel.</b>"), ""},
@@ -106,11 +104,6 @@ FrogPilotVisualsPanel::FrogPilotVisualsPanel(FrogPilotSettingsWindow *parent, bo
     } else if (param == "CameraView") {
       std::vector<QString> cameraOptions{tr("Auto"), tr("Driver"), tr("Standard"), tr("Wide")};
       visualToggle = new ButtonParamControl(param, title, desc, icon, cameraOptions);
-
-    // Equinox custom: the names of EQUINOX_CARD_COLORS, in its order
-    } else if (param == "EquinoxSteerGaugesBackground") {
-      std::vector<QString> colorNames{tr("Black"), tr("Charcoal"), tr("Gray"), tr("Light Gray"), tr("Navy"), tr("Blue"), tr("Green"), tr("Brown")};
-      visualToggle = new EquinoxColorControl(param, title, desc, icon, colorNames);
 
     } else {
       visualToggle = new ParamControl(param, title, desc, icon);
@@ -242,11 +235,6 @@ void FrogPilotVisualsPanel::updateToggles() {
 
     if (key == "BlindSpotPath") {
       setVisible &= parent->hasBSM;
-    }
-
-    // Equinox custom: drawn by the 0.8.14 HUD only
-    else if (key == "EquinoxSteerGauges" || key == "EquinoxSteerGaugesBackground") {
-      setVisible &= parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && params.getBool("EquinoxHud");
     }
 
     else if (key == "ShowSpeedLimits") {

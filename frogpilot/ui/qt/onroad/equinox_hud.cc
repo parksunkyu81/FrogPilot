@@ -15,7 +15,6 @@
 #include <QTransform>
 
 #include "common/timing.h"
-#include "frogpilot/ui/qt/onroad/equinox_card_colors.h"
 #include "frogpilot/ui/qt/onroad/equinox_paint_profile.h"
 
 // Ported from the 0.8.14 EON fork's selfdrive/ui/qt/onroad.cc (NvgWindow::
@@ -378,8 +377,8 @@ void EquinoxHud::draw(QPainter &p, const QRect &surface_rect) {
     pp::sub_mark(pp::H_BOTTOM_ICONS);
     drawTurnInfo(p);   // after the CEM box is placed: turnBoxCentred keeps right of it
     pp::sub_mark(pp::H_TURN_INFO);
-    drawSteerGauges(p);
-    pp::sub_mark(pp::H_STEER_GAUGES);
+    drawRoadName(p);
+    pp::sub_mark(pp::H_ROAD_NAME);
     drawRouteMap(p);
     pp::sub_mark(pp::H_ROUTE_MAP);
     // Last, over everything: under the turn box and the map the glow barely showed
@@ -1077,7 +1076,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   // box), and the road name keeps left of the turn-info box. Widget pixels.
   cem_right_ = wheel_cx + wheel_unit_w / 2 + WHEEL_GAP + static_cast<int>(std::lround(widget_size / scale_));
   if (frogpilot_nvg != nullptr) {
-    frogpilot_nvg->equinoxRoadNameInCard = false;   // drawSteerGauges sets it while its card is there
+    frogpilot_nvg->equinoxRoadNameInHud = false;   // drawRoadName sets it while it has room for the name
     const int cem_left = static_cast<int>(std::lround((wheel_cx + wheel_unit_w / 2 + WHEEL_GAP) * scale_));
     const int cem_bottom = static_cast<int>(std::lround(angle_badge_bottom * scale_)) - CEM_BADGE_LIFT;
     frogpilot_nvg->equinoxCemPosition = QPoint(cem_left, cem_bottom - widget_size);
@@ -1389,157 +1388,34 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   p.setBrush(Qt::NoBrush);
 }
 
-// ***** Torque bar and confidence ball (0.8.14 drawSteerGauge, drawConfidenceGauge) *****
-
-static constexpr int STEER_BAR_W = 60;        // track stroke width; its round caps reach half of it past the ends
-static constexpr int STEER_BAR_LEN = 422;     // the whole bar, caps included
-static constexpr int CONF_BALL_D = 64;
-static constexpr int CONF_BALL_PEN = 10;      // black rim, half of it outside the ball
-static constexpr int CONF_TRACK_W = 41;
-static constexpr int CONF_TRACK_H = 226;     // 14 clear of the card's top and bottom
-static constexpr int GAUGE_GAP = 22;
-
-// Green -> amber -> red: t = 0 is green (plenty of headroom), t = 1 red (at the limit).
-static QColor gaugeColor(float t) {
-  t = std::clamp(t, 0.0f, 1.0f);
-  const QColor safe(90, 200, 110), mid(230, 165, 40), danger(230, 55, 55);
-  const QColor &a = t < 0.5f ? safe : mid;
-  const QColor &b = t < 0.5f ? mid : danger;
-  const float u = t < 0.5f ? t / 0.5f : (t - 0.5f) / 0.5f;
-  return QColor(a.red() + (b.red() - a.red()) * u,
-                a.green() + (b.green() - a.green()) * u,
-                a.blue() + (b.blue() - a.blue()) * u);
-}
-
-// Both in one card in the wheel card's shape, level with it top and bottom,
-// centred between the CEM / CSC boxes and the turn-info box (0.8.14 had them
-// right of the wheel, where the CEM box is now). The bar is shorter beside an
-// open sidebar. FrogPilot's road name, whose place is this gap, goes in the
-// card under the bar, along the card's bottom, the bar centred in the room
-// above it whether or not a name is known, so it never moves while driving.
-// With the pair hidden the name keeps its place, on a strip of its own, but not
-// while the turn-info box has that place (turnBoxCentred): its third row has it.
-void EquinoxHud::drawSteerGauges(QPainter &p) {
-  constexpr int BALL_W = CONF_BALL_D + CONF_BALL_PEN;
-  constexpr int CARD_PAD = 22;
-  constexpr int MIN_BAR_LEN = 200;
-  if (cem_right_ <= 0 || speed_panel_top_ <= 0 || speed_panel_bottom_ <= speed_panel_top_) return;
+// FrogPilot's road name on a strip of its own, centred between the CEM / CSC
+// boxes and the right column, level with the speed panel's bottom. Not while
+// the turn-info box is shown: its third row has the name.
+void EquinoxHud::drawRoadName(QPainter &p) {
+  constexpr int PAD = 22;
+  constexpr int NAME_H = 56, NAME_BOTTOM = 8;
+  constexpr int MIN_NAME_W = 200;
+  if (frogpilot_nvg == nullptr || cem_right_ <= 0 || speed_panel_bottom_ <= 0) return;
   const int left = cem_right_ + WHEEL_GAP;
   const int right = rightTurnBox().left() - WHEEL_GAP;
-  constexpr int REST_W = GAUGE_GAP + BALL_W + 2 * CARD_PAD;
-  const int bar_len = std::min(STEER_BAR_LEN, right - left - REST_W);
-  if (bar_len < MIN_BAR_LEN) return;
+  const int max_name_w = right - left - 2 * PAD;
+  if (max_name_w < MIN_NAME_W) return;
 
-  QString road_name;
-  bool name_row = false;
-  if (frogpilot_nvg != nullptr) {
-    frogpilot_nvg->equinoxRoadNameInCard = true;
-    name_row = frogpilot_nvg->frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool();
-    if (name_row) road_name = frogpilot_nvg->roadName;
-  }
-  if (!data_.steer_gauges && (road_name.isEmpty() || (turnBoxCentred() && turnInfoShown()))) return;
+  frogpilot_nvg->equinoxRoadNameInHud = true;
+  if (!frogpilot_nvg->frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool()) return;
+  if (frogpilot_nvg->roadName.isEmpty() || turnInfoShown()) return;
 
-  const int card_w = bar_len + REST_W;
-  const QRect card(left + (right - left - card_w) / 2, speed_panel_top_, card_w, speed_panel_bottom_ - speed_panel_top_);
+  p.setFont(InterFont(44, QFont::DemiBold));
+  const QString name = p.fontMetrics().elidedText(frogpilot_nvg->roadName, Qt::ElideRight, max_name_w);
+  const int strip_w = p.fontMetrics().horizontalAdvance(name) + 2 * PAD;
+  const int strip_h = NAME_H + 2 * NAME_BOTTOM;
+  const QRect strip((left + right - strip_w) / 2, speed_panel_bottom_ - strip_h, strip_w, strip_h);
+  const int r = std::lround(32 * SPEED_GROUP_K);
   p.setPen(Qt::NoPen);
-  p.setBrush(EQUINOX_CARD_COLORS[data_.steer_gauges_bg]);
-  const int card_r = std::lround(32 * SPEED_GROUP_K);
-  const int cy = card.top() + card.height() / 2;
-  const int x0 = card.left() + CARD_PAD;
-
-  constexpr int BAR_H = STEER_BAR_W + 16;   // its ends hang 16 below its middle
-  constexpr int NAME_H = 56, NAME_BOTTOM = 8;
-  const int name_top = card.top() + card.height() - NAME_BOTTOM - NAME_H;
-  if (data_.steer_gauges) {
-    p.drawRoundedRect(card, card_r, card_r);
-    const int bar_top = (name_row ? (card.top() + name_top) / 2 : cy) - BAR_H / 2;
-    drawSteerBar(p, x0 + bar_len / 2, bar_top + STEER_BAR_W / 2, bar_len - STEER_BAR_W);
-    drawConfidenceBall(p, x0 + bar_len + GAUGE_GAP + BALL_W / 2, cy);
-  }
-  if (!road_name.isEmpty()) {
-    p.setFont(InterFont(44, QFont::DemiBold));
-    const QString name = p.fontMetrics().elidedText(road_name, Qt::ElideRight, bar_len);
-    if (!data_.steer_gauges) {
-      const int strip_w = p.fontMetrics().horizontalAdvance(name) + 2 * CARD_PAD;
-      p.drawRoundedRect(QRect(x0 + (bar_len - strip_w) / 2, name_top - NAME_BOTTOM, strip_w, NAME_H + 2 * NAME_BOTTOM), card_r, card_r);
-    }
-    p.setPen(QColor(255, 255, 255));
-    p.drawText(QRect(x0, name_top, bar_len, NAME_H), Qt::AlignCenter, name);
-  }
-}
-
-// The steering command as a bowed bar filling from its centre toward the side
-// openpilot steers to, green -> amber -> red up to the 300 torque cap (the
-// 조향 신호 tile's value). Hands on the wheel: empty and dimmed. The red
-// outline is where the car sits between its two lane lines, faint without them.
-void EquinoxHud::drawSteerBar(QPainter &p, int cx, int cy, int w) {
-  constexpr int BOW = 16;      // how much the bar bows up in the middle
-  constexpr int FILL_W = 39;
-  constexpr int REF_W = 52, REF_H = 39;
-  constexpr int MARK = 42, MARK_PEN = 10;
-
-  const bool active = data_.lat_active && !data_.steering_pressed;
-  steer_shown_ = active ? steer_shown_ + (data_.steer_cmd - steer_shown_) * 0.18f : 0.0f;
-  lane_shown_ += ((data_.lane_valid ? data_.lane_offset : 0.0f) - lane_shown_) * 0.18f;
-
-  // A quadratic bezier: t = 0 the left end, 0.5 the centre, 1 the right end
-  const int x0 = cx - w / 2, x1 = cx + w / 2;
-  const int y_end = cy + BOW;
-  auto bar_point = [&](float t) {
-    const float mt = 1.0f - t;
-    return QPointF(mt * mt * x0 + 2.0f * mt * t * cx + t * t * x1,
-                   mt * mt * y_end + 2.0f * mt * t * (cy - BOW) + t * t * y_end);
-  };
-
-  p.save();
-  p.setOpacity(1.0);
-
-  QPainterPath bar;
-  bar.moveTo(x0, y_end);
-  bar.quadTo(cx, cy - BOW, x1, y_end);
-  p.strokePath(bar, QPen(QColor(255, 255, 255, active ? 210 : 110), STEER_BAR_W, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-
-  const float ratio = std::abs(steer_shown_);
-  if (active && ratio > 0.01f) {
-    constexpr int STEPS = 24;
-    QPainterPath fill;
-    fill.moveTo(bar_point(0.5f));
-    for (int i = 1; i <= STEPS; i++) {
-      fill.lineTo(bar_point(0.5f - 0.5f * steer_shown_ * i / STEPS));   // + is left
-    }
-    p.strokePath(fill, QPen(gaugeColor(ratio), FILL_W, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-  }
-
-  // The centre, over the fill so its round cap never bulges past it
-  p.setPen(Qt::NoPen);
-  p.setBrush(QColor(40, 44, 48, active ? 235 : 110));
-  p.drawRoundedRect(QRectF(cx - REF_W / 2.0, cy - REF_H / 2.0, REF_W, REF_H), 5, 5);
-
-  const QPointF mark = bar_point((lane_shown_ + 1.0f) / 2.0f);
-  p.setBrush(Qt::NoBrush);
-  p.setPen(QPen(QColor(254, 32, 32, data_.lane_valid ? 255 : 120), MARK_PEN, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-  p.drawRoundedRect(QRectF(mark.x() - MARK / 2.0, mark.y() - MARK / 2.0, MARK, MARK), 7, 7);
-
-  p.restore();
-}
-
-// How clearly the lane lines are seen: the ball rises and goes red -> amber -> green.
-void EquinoxHud::drawConfidenceBall(QPainter &p, int cx, int cy) {
-  confidence_shown_ += (data_.lane_confidence - confidence_shown_) * 0.15f;
-
-  const qreal top = cy - CONF_TRACK_H / 2.0;
-  const qreal ball_r = (CONF_BALL_D + CONF_BALL_PEN) / 2.0;   // to the rim's edge
-  const qreal ball_y = top + ball_r + (1.0 - confidence_shown_) * (CONF_TRACK_H - 2 * ball_r);
-
-  p.save();
-  p.setOpacity(1.0);
-  p.setPen(Qt::NoPen);
-  p.setBrush(QColor(255, 255, 255, 90));
-  p.drawRoundedRect(QRectF(cx - CONF_TRACK_W / 2.0, top, CONF_TRACK_W, CONF_TRACK_H), CONF_TRACK_W / 2.0, CONF_TRACK_W / 2.0);
-  p.setPen(QPen(QColor(0, 0, 0), CONF_BALL_PEN));
-  p.setBrush(gaugeColor(1.0f - confidence_shown_));
-  p.drawEllipse(QPointF(cx, ball_y), CONF_BALL_D / 2.0, CONF_BALL_D / 2.0);
-  p.restore();
+  p.setBrush(QColor(24, 72, 120, 204));
+  p.drawRoundedRect(strip, r, r);
+  p.setPen(QColor(255, 255, 255));
+  p.drawText(strip, Qt::AlignCenter, name);
 }
 
 // The lead as a rectangle outline in its danger colour, with the distance /
@@ -1588,11 +1464,12 @@ QRect EquinoxHud::rightTurnBox() const {
                RIGHT_COLUMN_W, TURN_BOX_H);
 }
 
-// With the torque bar and the confidence ball hidden the turn-info box takes
-// their place and the route map drops to the bottom right, both level with the
-// speed panel's bottom. Not beside an open sidebar: the gap is too narrow.
+// The turn-info box sits in the centre, between the CEM / CSC boxes and the
+// right column, with the route map at the bottom right, both level with the
+// speed panel's bottom. Beside an open sidebar that gap is too narrow: the box
+// then goes to the bottom right with the map on top of it.
 bool EquinoxHud::turnBoxCentred() const {
-  if (data_.steer_gauges || cem_right_ <= 0 || speed_panel_bottom_ <= 0) return false;
+  if (cem_right_ <= 0 || speed_panel_bottom_ <= 0) return false;
   return rightTurnBox().left() - cem_right_ - 2 * WHEEL_GAP >= RIGHT_COLUMN_W;
 }
 

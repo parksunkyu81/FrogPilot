@@ -45,9 +45,7 @@ private:
   void drawSpeed(QPainter &p);
   void drawSpeedLimit(QPainter &p);
   void drawBottomIcons(QPainter &p);
-  void drawSteerGauges(QPainter &p);
-  void drawSteerBar(QPainter &p, int cx, int cy, int w);
-  void drawConfidenceBall(QPainter &p, int cx, int cy);
+  void drawRoadName(QPainter &p);
   void drawTurnSignalLabel(QPainter &p);
   void drawTurnInfo(QPainter &p);
   void drawRouteMap(QPainter &p);
@@ -90,11 +88,6 @@ private:
   int speed_board_top_ = 0;
   int tile_anchor_top_ = 0;
   int cem_right_ = 0;
-
-  // Torque bar and confidence ball, smoothed per paint
-  float steer_shown_ = 0.0f;
-  float lane_shown_ = 0.0f;
-  float confidence_shown_ = 0.0f;
 
   QPixmap ic_wheel;
   QPixmap ic_nav_[7];   // xTurnInfo 1..7: turn left / right, fork left / right, rotary, tollgate, U-turn

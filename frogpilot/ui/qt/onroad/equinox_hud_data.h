@@ -68,14 +68,6 @@ struct EquinoxHudData {
   float steering_angle = 0.0f;
   bool steering_pressed = false;
 
-  // Torque bar and confidence ball (EquinoxSteerGauges)
-  bool steer_gauges = false;
-  int steer_gauges_bg = 0;      // index into EQUINOX_CARD_COLORS
-  float steer_cmd = 0.0f;       // carOutput.actuatorsOutput.torque, -1..1, + = left
-  bool lane_valid = false;      // both lane lines seen, a plausible lane apart
-  float lane_offset = 0.0f;     // the car in its lane: -1 on the left line, +1 on the right
-  float lane_confidence = 0.0f; // 0..1, how clearly the lane lines are seen
-
   // TmapNDA (equinoxNavi); everything below is zero unless nda_fresh
   bool nda_fresh = false;
   int nda_active = 0;

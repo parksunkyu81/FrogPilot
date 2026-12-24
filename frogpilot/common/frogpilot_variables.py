@@ -897,8 +897,6 @@ SETTING_LABELS = {
   "EquinoxNda": {"name": "TmapNDA Navigation Link"},
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
   "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "On"}},
-  "EquinoxSteerGauges": {"name": "Torque Bar and Confidence Ball"},
-  "EquinoxSteerGaugesBackground": {"name": "Torque Bar Background Color", "values": {0: "Black", 1: "Charcoal", 2: "Gray", 3: "Light Gray", 4: "Navy", 5: "Blue", 6: "Green", 7: "Brown"}},
   "EquinoxStopCoast": {"name": "Comma Pedal Stop Coasting", "values": {0: "Off", 1: "Log Only"}},
   "EquinoxEngineBrakeLevel": {"name": "Comma Pedal Engine Braking", "values": {0: "Off", 1: "Relaxed", 2: "Balanced", 3: "Active"}},
   "EquinoxTrafficMode": {"name": "Traffic Driving Profile"},
@@ -1688,8 +1686,6 @@ class FrogPilotVariables:
 
     # Equinox custom: the 0.8.14 onroad HUD and its TmapNDA link (docs/equinox/hud_port_design.md)
     toggle.equinox_hud = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.get_value("EquinoxHud")
-    toggle.equinox_steer_gauges = self.get_value("EquinoxSteerGauges", condition=toggle.equinox_hud and custom_ui)
-    toggle.equinox_steer_gauges_background = self.get_value("EquinoxSteerGaugesBackground", cast=int, condition=toggle.equinox_hud)
     toggle.equinox_wide_lens = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC  # measured wide camera lens, ui.h
     toggle.equinox_nda = self.get_value("EquinoxNda")
     # Equinox custom: the 0.8.14 AutoTurnControl run by equinox_nda (TmapNDA route guidance).
