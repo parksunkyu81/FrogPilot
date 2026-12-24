@@ -223,6 +223,7 @@ class CarState(CarStateBase):
       self.fp_ret.equinoxGear = int(pt_cp.vl["ECMPRDNL2"]["EquinoxGear"])
       self.fp_ret.equinoxGearTarget = int(pt_cp.vl["ECMPRDNL2"]["EquinoxGearTarget"])
       self.fp_ret.equinoxEngineRpm = float(pt_cp.vl["ECMEngineStatus"]["EngineRPM"])
+      self.fp_ret.equinoxParkBrake = pt_cp.vl["BCMGeneralPlatformStatus"]["ParkBrakeSwActive"] == 1
 
     return ret
 

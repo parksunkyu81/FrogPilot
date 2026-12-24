@@ -137,6 +137,7 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.gear_shifter = static_cast<int>(car_state.getGearShifter());
   d.gear = fp_car_state.getEquinoxGear();
   d.gear_target = fp_car_state.getEquinoxGearTarget();
+  d.park_brake = fp_car_state.getEquinoxParkBrake();
   d.engine_rpm = static_cast<int>(std::lround(fp_car_state.getEquinoxEngineRpm()));
 
   // ACC tile: on while openpilot is engaged and MAIN has not paused the pedal, as 0.8.14 showed it.

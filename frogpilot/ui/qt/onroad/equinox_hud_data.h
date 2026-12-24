@@ -33,6 +33,7 @@ struct EquinoxHudData {
   float steer_out = 0.0f;     // |carOutput.actuatorsOutput.torque|, 0..1 of STEER_MAX
   bool gas_pressed = false;
   bool brake_pressed = false;
+  bool park_brake = false;      // the car holds itself: Auto Hold, or the park brake in P
   bool engaged = false;
   bool launch_active = false; // frogpilotPlan.equinoxLaunchActive
   bool engine_brake = false;  // frogpilotPlan.equinoxEbActive

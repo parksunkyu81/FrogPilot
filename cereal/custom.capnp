@@ -56,6 +56,7 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   equinoxGearTarget @26 :UInt8;  # Equinox custom: gear being shifted to (ECMPRDNL2 byte 1)
   equinoxEngineRpm @27 :Float32;  # Equinox custom: ECMEngineStatus.EngineRPM
   equinoxAiGapDEPRECATED @28 :Bool;  # Equinox custom: removed 2026-12-23, never reuse
+  equinoxParkBrake @29 :Bool;  # Equinox custom: the park brake bit as the car sends it, Auto Hold included (carState.parkingBrake leaves that out)
 
   enum DoorLockStatus {
     unavailable @0;
