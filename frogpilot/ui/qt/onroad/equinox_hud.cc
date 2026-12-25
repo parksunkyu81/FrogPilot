@@ -317,7 +317,7 @@ void EquinoxHud::updateState(const UIState &s, const FrogPilotUIState &fs, const
 
 // 페달 상태: what the car is doing. The driver's brake, the launch assist, the
 // pedal command actually sent (or the driver's gas), otherwise 감속 (coasting).
-// 엔진브레이크 while the engine-brake ceiling is on the pedal; the driver's gas ends it, so 가속 wins.
+// 엔진브레이크 only while the engine-brake ceiling really holds the pedal down; the driver's gas ends it, so 가속 wins.
 // 가속 -> 감속 waits 500 ms so a brief dip does not flash the red arrow.
 // drawBottomIcons shows 감속 as AUTO HOLD (A) while the electric park brake is on in D; in P the tile shows the drive time instead.
 void EquinoxHud::updatePedalIcon() {

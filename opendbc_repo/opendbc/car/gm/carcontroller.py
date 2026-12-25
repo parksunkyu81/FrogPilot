@@ -140,9 +140,10 @@ EQUINOX_PEDAL_FALL_LEAD_CLOSING = -1.0  # m/s
 EQUINOX_PEDAL_FALL_MIN_SPEED = 8. * CV.KPH_TO_MS
 
 # Equinox custom: engine braking (frogpilot/controls/lib/equinox_engine_brake.py). The planner's strength (0..1) and depth
-# put a ceiling on the pedal: the hold pedal, uphill with what the grade costs, less depth x strength of it. It comes down
+# put a ceiling on the pedal: the hold pedal for the grade, less depth x strength of it. It comes down
 # at 0.2/s from the pedal in use and never raises the pedal, so every faster fall above still wins. It cannot take the
-# pedal off: at most half of the hold pedal goes. The launch pedal is not under it (that ends at 25 km/h, where this starts).
+# pedal off: it stays at half of the level road's hold pedal or more. The launch pedal is not under it (that ends at 25 km/h,
+# where this starts). Until 2026-12-25 only uphill counted: 2% down and steeper, the car sped up for 42% of the time it was on.
 EQUINOX_ENGINE_BRAKE_FALL_PER_S = 0.2
 # The hold pedal of the ceiling: EQUINOX_PEDAL_OFFSET up to 45 km/h, the 12-16/17 measured hold from 58 km/h. The offset is
 # lower than that there (the integrator fills it in normal driving, but it is held under the ceiling), so the car lost speed.
@@ -150,7 +151,11 @@ EQUINOX_ENGINE_BRAKE_FALL_PER_S = 0.2
 EQUINOX_ENGINE_BRAKE_HOLD_BP = [0., 3., 6., 12.5, 16.1, 20., 24.2, 28.6]
 EQUINOX_ENGINE_BRAKE_HOLD_V = [0.058, 0.058, 0.087, 0.119, 0.156, 0.194, 0.215, 0.244]
 EQUINOX_ENGINE_BRAKE_DEPTH_MAX = 0.5
-EQUINOX_ENGINE_BRAKE_PITCH_MAX = 0.06   # rad
+EQUINOX_ENGINE_BRAKE_PITCH_MAX = 0.06   # rad, up and down
+# The ceiling counts as holding the pedal down (HUD icon, learners) when the request is this far over it, and for a moment
+# after so the icon does not flicker. 70% of the activations never touch the pedal: the plan is already under the ceiling.
+EQUINOX_ENGINE_BRAKE_HOLDING_MIN = 0.005   # pedal units
+EQUINOX_ENGINE_BRAKE_HOLDING_KEEP_S = 0.5
 # Once the ceiling lets go, the pedal came back at the full free-road rate (jerk 1.16 m/s^3 against 0.33 in ordinary
 # rises, 12-24 evening drives). With no lead within 45 m it now rises at half of that until it has caught up with the
 # request: 0.66 in the replay, 0.3 km/h slower after 2 s. Behind a closer lead the rate is already low and stays as it is.
@@ -214,10 +219,11 @@ def equinox_pedal_soft_fall(v_ego: float, accel: float, lead_distance: float, le
 
 def equinox_engine_brake_ceiling(v_ego: float, pitch: float, strength: float, depth: float) -> float:
   """The highest pedal engine braking allows at this strength (see EQUINOX_ENGINE_BRAKE_*)."""
-  uphill_accel = ACCELERATION_DUE_TO_GRAVITY * float(np.clip(pitch, 0., EQUINOX_ENGINE_BRAKE_PITCH_MAX))
-  hold = float(np.interp(v_ego, EQUINOX_ENGINE_BRAKE_HOLD_BP, EQUINOX_ENGINE_BRAKE_HOLD_V)) + \
-         float(np.interp(v_ego, EQUINOX_PEDAL_PER_ACCEL_BP, EQUINOX_PEDAL_PER_ACCEL_V)) * uphill_accel
-  return hold * (1. - float(np.clip(depth, 0., EQUINOX_ENGINE_BRAKE_DEPTH_MAX)) * float(np.clip(strength, 0., 1.)))
+  grade_accel = ACCELERATION_DUE_TO_GRAVITY * float(np.clip(pitch, -EQUINOX_ENGINE_BRAKE_PITCH_MAX, EQUINOX_ENGINE_BRAKE_PITCH_MAX))
+  level_hold = float(np.interp(v_ego, EQUINOX_ENGINE_BRAKE_HOLD_BP, EQUINOX_ENGINE_BRAKE_HOLD_V))
+  hold = level_hold + float(np.interp(v_ego, EQUINOX_PEDAL_PER_ACCEL_BP, EQUINOX_PEDAL_PER_ACCEL_V)) * grade_accel
+  ceiling = hold * (1. - float(np.clip(depth, 0., EQUINOX_ENGINE_BRAKE_DEPTH_MAX)) * float(np.clip(strength, 0., 1.)))
+  return max(ceiling, level_hold * (1. - EQUINOX_ENGINE_BRAKE_DEPTH_MAX))
 
 
 def apply_deadzone(error, deadzone):
@@ -282,6 +288,8 @@ class CarController(CarControllerBase):
     self.equinox_eb_depth = 0.
     self.equinox_eb_ceiling = None
     self.equinox_eb_release_t = None   # s since the ceiling let go of a pedal it held down; None: no such return going on
+    self.equinox_eb_holding = False    # the ceiling holds the pedal down; card reports it as frogpilotCarState.equinoxEbHolding
+    self.equinox_eb_holding_t = 0.     # s left of EQUINOX_ENGINE_BRAKE_HOLDING_KEEP_S
 
   def set_equinox_launch(self, active: bool, floor: float, factor: float, cap: float, standstill_go: bool = False) -> None:
     """Called by card every frame with frogpilotPlan's 0.8.14 launch assist outputs."""
@@ -402,17 +410,21 @@ class CarController(CarControllerBase):
       # a closing lead or a crawl still drop the pedal at once.
       pedal = max(pedal, last - EQUINOX_PEDAL_FALL_PER_S * dt)
 
+    self.equinox_eb_holding_t = max(self.equinox_eb_holding_t - dt, 0.) if long_active and not paused else 0.
     if self.equinox_eb_strength > 0. and long_active and not paused:
       ceiling = equinox_engine_brake_ceiling(v_ego, self.equinox_pitch.x, self.equinox_eb_strength, self.equinox_eb_depth)
       start = last if self.equinox_eb_ceiling is None else self.equinox_eb_ceiling
       self.equinox_eb_ceiling = max(ceiling, start - EQUINOX_ENGINE_BRAKE_FALL_PER_S * dt)
       if pedal > self.equinox_eb_ceiling:
         self.equinox_eb_release_t = 0.
+        if request > self.equinox_eb_ceiling + EQUINOX_ENGINE_BRAKE_HOLDING_MIN:
+          self.equinox_eb_holding_t = EQUINOX_ENGINE_BRAKE_HOLDING_KEEP_S
       elif request <= pedal:
         self.equinox_eb_release_t = None
       pedal = min(pedal, self.equinox_eb_ceiling)
     else:
       self.equinox_eb_ceiling = None
+    self.equinox_eb_holding = self.equinox_eb_holding_t > 0.
 
     if not paused and not self.equinox_post_brake:
       # 0.8.14 launch assist: not rate limited, already capped

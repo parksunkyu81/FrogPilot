@@ -11,7 +11,7 @@ def car(v_rel=1.5, distance=6.):
   return SimpleNamespace(equinox_rise_scale=1.15, equinox_lead_distance=distance, equinox_lead_v_rel=v_rel, equinox_pedal_last=0.,
                          equinox_post_brake=False, equinox_post_brake_t=0., equinox_restart_t=0., equinox_restart=False,
                          equinox_restart_done=False,
-                         equinox_eb_strength=0., equinox_eb_depth=0., equinox_eb_ceiling=None, equinox_eb_release_t=None, equinox_pitch=SimpleNamespace(x=0.))
+                         equinox_eb_strength=0., equinox_eb_depth=0., equinox_eb_ceiling=None, equinox_eb_release_t=None, equinox_eb_holding=False, equinox_eb_holding_t=0., equinox_pitch=SimpleNamespace(x=0.))
 
 
 def run(c, seconds, launch=LAUNCH, paused=False, request=0.07, long_active=True, kph=7.):

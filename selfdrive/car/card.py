@@ -257,6 +257,8 @@ class Car:
     FPCS = self.frogpilot_card.update(CS, FPCS, self.sm, self.frogpilot_toggles)
     # Equinox custom: the GM carcontroller gave up on a standstill auto launch (alert in selfdrived)
     FPCS.equinoxStandstillLaunchFailed = bool(getattr(self.CI.CC, "equinox_ss_gave_up", False))
+    # Equinox custom: engine braking really holds the pedal down (HUD icon, learners)
+    FPCS.equinoxEbHolding = bool(getattr(self.CI.CC, "equinox_eb_holding", False))
 
     return CS, RD, FPCS
 

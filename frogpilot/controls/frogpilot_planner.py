@@ -95,7 +95,7 @@ class FrogPilotPlanner:
 
   @property
   def equinox_pedal_eased(self):
-    # Equinox custom: engine braking holds the pedal down, or did a moment ago. The learners skip the driver's gas then
+    # Equinox custom: engine braking really holds the pedal down, or did a moment ago. The learners skip the driver's gas then
     return self.equinox_engine_brake is not None and self.equinox_engine_brake.eased_recently(time.monotonic())
 
   def update_equinox_engine_brake(self, long_control_active, v_ego, sm, frogpilot_toggles):
@@ -113,7 +113,8 @@ class FrogPilotPlanner:
       v_ego, car_state.aEgo, car_state.gasPressed, car_state.brakePressed, orientation[1] if len(orientation) == 3 else None,
       sm["longitudinalPlan"].aTarget, lead_one, lead_two, leads_v3, list(model.velocity.t), list(model.velocity.x),
       model.action.desiredAcceleration, list(predictions.brakeDisengageProbs), list(predictions.gasDisengageProbs),
-      list(predictions.brake3MetersPerSecondSquaredProbs), sm["carOutput"].actuatorsOutput.gas, self.equinox_coast.coast_decel)
+      list(predictions.brake3MetersPerSecondSquaredProbs), sm["carOutput"].actuatorsOutput.gas, self.equinox_coast.coast_decel,
+      held=sm["frogpilotCarState"].equinoxEbHolding)
 
   def update(self, now, time_validated, sm, frogpilot_toggles):
     self.accel_pressed = sm["frogpilotCarState"].accelPressCount > self.accel_press_count

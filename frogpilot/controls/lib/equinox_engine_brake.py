@@ -128,23 +128,27 @@ class EquinoxEngineBrake:
     self.ratio = 0.
     self.depth = 0.
     self.active = False       # the pedal ceiling is in force
-    self.last_active_t = -1e9
+    self.last_held_t = -1e9   # ... and the request was over it, so the pedal was really held down
     self.v_rel_history = deque(maxlen=LV_HISTORY)
     self.run = None           # the activation going on, for the log
     self.ended = []           # activations over, waiting for what the driver does
 
   def eased_recently(self, now):
-    """The ceiling is on the pedal or let go under OUTCOME_GAS_S ago: a gas press then answers engine braking, so it must
-    not teach the pedal level (AUTO) or the following gap."""
-    return now - self.last_active_t < OUTCOME_GAS_S
+    """The ceiling holds the pedal down or let go under OUTCOME_GAS_S ago: a gas press then answers engine braking, so it
+    must not teach the pedal level (AUTO) or the following gap. An activation that never touched the pedal does not count
+    (2026-12-25: 22% of the engaged time taught nothing, 5% with the pedal really held)."""
+    return now - self.last_held_t < OUTCOME_GAS_S
 
   def reset(self):
     self.strength = self.prob = self.ratio = 0.
     self.active = False
 
   def update(self, now, dt, level, allowed, v_ego, a_ego, gas, brake, pitch, a_target, lead, lead_two, leads_v3, model_v_t, model_v_x,
-             model_accel, brake_probs, gas_probs, hard_brake_probs, pedal_cmd, coast_fn):
-    """Once per planner frame. allowed: openpilot has the pedal, in D, with fresh messages. pitch: None when not known."""
+             model_accel, brake_probs, gas_probs, hard_brake_probs, pedal_cmd, coast_fn, held=False):
+    """Once per planner frame. allowed: openpilot has the pedal, in D, with fresh messages. pitch: None when not known.
+    held: frogpilotCarState.equinoxEbHolding, the ceiling holds the pedal down."""
+    if held:
+      self.last_held_t = now
     level = level if level in DEPTH else OFF
     self.depth = DEPTH[level]
     v_rel_1s_ago = self.v_rel_history[0] if len(self.v_rel_history) == LV_HISTORY else 0.
@@ -167,8 +171,6 @@ class EquinoxEngineBrake:
       tau = RISE_TAU_S if want > self.strength else FALL_TAU_S[level]
       self.strength += (want - self.strength) * min(dt / tau, 1.)
       self.active = level != OFF and self._on()
-      if self.active:
-        self.last_active_t = now
 
     self._follow(now, level, v_ego, gas, brake, lead, pedal_cmd)
 

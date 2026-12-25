@@ -59,7 +59,7 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.brake_pressed = car_state.getBrakePressed();
   d.engaged = selfdrive_state.getEnabled();
   d.launch_active = frogpilot_plan.getEquinoxLaunchActive();
-  d.engine_brake = frogpilot_plan.getEquinoxEbActive();
+  d.engine_brake = fpsm["frogpilotCarState"].getFrogpilotCarState().getEquinoxEbHolding();
   d.lat_active = car_control.getLatActive();
   d.t_follow = frogpilot_plan.getTFollow();
   d.personality = std::clamp(static_cast<int>(selfdrive_state.getPersonality()), 0, 2);

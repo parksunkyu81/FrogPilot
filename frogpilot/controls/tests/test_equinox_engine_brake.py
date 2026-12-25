@@ -18,11 +18,12 @@ def step(m, level=eb.BALANCED, v=V, lead=NO_LEAD, slowing=0., n=40, **kw):
   # an empty road at a steady speed, with the driving model's numbers as logged there (12-21/22/23)
   a = dict(allowed=True, a_ego=0., gas=False, brake=False, pitch=0., a_target=0., lead_two=NO_LEAD, leads_v3=(0., 0., 0., 0., 0.),
            model_v_t=T, model_v_x=[max(v - slowing * t, 0.) for t in T], model_accel=-slowing, brake_probs=[0.02] * 5, gas_probs=[0.004] * 5,
-           hard_brake_probs=[0.] * 5, pedal_cmd=0.12, coast_fn=lambda _: 0.45)
+           hard_brake_probs=[0.] * 5, pedal_cmd=0.12, coast_fn=lambda _: 0.45, held=False)
   a.update(kw)
   for i in range(n):
     m.update(i * DT, DT, level, a["allowed"], v, a["a_ego"], a["gas"], a["brake"], a["pitch"], a["a_target"], lead, a["lead_two"], a["leads_v3"],
-             a["model_v_t"], a["model_v_x"], a["model_accel"], a["brake_probs"], a["gas_probs"], a["hard_brake_probs"], a["pedal_cmd"], a["coast_fn"])
+             a["model_v_t"], a["model_v_x"], a["model_accel"], a["brake_probs"], a["gas_probs"], a["hard_brake_probs"], a["pedal_cmd"], a["coast_fn"],
+             held=a["held"])
   return m
 
 
@@ -99,10 +100,11 @@ def test_log_waits_for_the_driver_past_the_next_activation():
   assert outcomes([on, off, (1., False, False, 130), brake]) == [("none", None, None), ("brake", None, 0.)]
 
 
-def test_eased_recently_covers_the_ceiling_and_four_seconds_after():
+def test_eased_recently_covers_a_held_pedal_and_four_seconds_after():
   assert not new().eased_recently(0.)
-  assert not step(new(), eb.OFF, lead=CLOSING).eased_recently(2.)      # off never touched the pedal
-  m = step(new(), lead=CLOSING)                                        # last frame at 1.95 s
+  m = step(new(), lead=CLOSING)
+  assert m.active and not m.eased_recently(2.)                         # on, but the pedal was under the ceiling anyway
+  m = step(new(), lead=CLOSING, held=True)                             # last frame at 1.95 s
   step(m, lead=CLOSING, n=1, gas=True)
   assert not m.active and m.eased_recently(5.9) and not m.eased_recently(6.)
 
@@ -137,13 +139,18 @@ def test_ceiling_is_bounded():
     assert abs(hold - offset) < 1e-3 if kph <= 45 else offset < hold < offset + 0.05     # the measured hold on faster roads
     assert abs(cc.equinox_engine_brake_ceiling(v, 0., 1., 0.35) - 0.65 * hold) < 1e-9
     assert cc.equinox_engine_brake_ceiling(v, 0., 9., 9.) >= 0.5 * hold - 1e-9      # never fully off
-    assert cc.equinox_engine_brake_ceiling(v, -0.05, 0.5, 0.35) <= hold             # downhill adds nothing
     assert cc.equinox_engine_brake_ceiling(v, 0.04, 1., 0.) > hold
+    last = hold
+    for pitch in (-0.01, -0.02, -0.04, -0.06, -0.3):                                # downhill: less, but never under half
+      c = cc.equinox_engine_brake_ceiling(v, pitch, 1., 0.)
+      assert 0.5 * hold - 1e-9 <= c <= last and c < hold
+      assert cc.equinox_engine_brake_ceiling(v, pitch, 1., 0.5) >= 0.5 * hold - 1e-9
+      last = c
 
 
 def pedal_car():
   c = SimpleNamespace(equinox_rise_scale=1.15, equinox_lead_distance=0., equinox_lead_v_rel=0., equinox_pedal_last=0.2, equinox_post_brake=False,
-                      equinox_post_brake_t=0., equinox_restart_t=0., equinox_restart=False, equinox_restart_done=False, equinox_eb_strength=0., equinox_eb_depth=0., equinox_eb_ceiling=None, equinox_eb_release_t=None, equinox_pitch=SimpleNamespace(x=0.))
+                      equinox_post_brake_t=0., equinox_restart_t=0., equinox_restart=False, equinox_restart_done=False, equinox_eb_strength=0., equinox_eb_depth=0., equinox_eb_ceiling=None, equinox_eb_release_t=None, equinox_eb_holding=False, equinox_eb_holding_t=0., equinox_pitch=SimpleNamespace(x=0.))
   c.limit = lambda pedal, accel=0.3, paused=False, long_active=True, launch=0.: \
     cc.CarController.equinox_pedal_limit(c, pedal, paused, V, accel, long_active, launch)
   return c
@@ -163,6 +170,31 @@ def test_pedal_only_comes_down():
   held.equinox_pedal_last = 0.1
   assert held.limit(0.05) <= 0.1                         # and it never lifts a lower request
   assert held.limit(0.2, paused=True) == 0. and held.equinox_eb_ceiling is None
+
+
+def test_holding_only_while_the_pedal_is_held_down():
+  c = pedal_car()
+  c.equinox_pedal_last = 0.05
+  c.equinox_eb_strength = 1.
+  for _ in range(50):
+    c.limit(0.05)
+    assert not c.equinox_eb_holding                      # on, but the request is already under the ceiling
+  for _ in range(100):
+    c.limit(0.3)
+  assert c.equinox_eb_holding
+  c.equinox_eb_strength = 0.
+  c.limit(0.3)
+  assert c.equinox_eb_holding                            # kept for 0.5 s, so the icon does not flicker
+  for _ in range(13):
+    c.limit(0.3)
+  assert not c.equinox_eb_holding
+  for kw in ({"paused": True}, {"long_active": False}):
+    c.equinox_eb_strength = 1.
+    for _ in range(50):
+      c.limit(0.3)
+    assert c.equinox_eb_holding
+    c.limit(0.3, **kw)
+    assert not c.equinox_eb_holding, kw
 
 
 def test_strength_zero_changes_nothing():
