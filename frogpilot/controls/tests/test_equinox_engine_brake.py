@@ -51,10 +51,27 @@ def test_free_road_needs_a_surer_cue_while_accelerating():
     m.model = SimpleNamespace(predict=lambda x: prob)
     return step(m, eb.RELAXED, lead=lead, a_target=a_target).active
   for lead in (NO_LEAD, far):
-    assert not active(0.39, 0.7, lead) and active(0.45, 0.7, lead)
+    assert not active(0.44, 0.7, lead) and active(0.47, 0.7, lead)
     assert active(0.25, 0., lead)                        # not accelerating: as before
   assert active(0.25, 0.7, near)                         # a lead within 4 s: as before
   assert step(new(), lead=(True, 60., -9., -1.5), a_target=0.7).active      # a far lead closing in fast still counts
+
+
+def test_weak_cues_do_not_switch_it_on_and_off():
+  def starts(level, probs):
+    m, n, last = new(), 0, False
+    for i, p in enumerate(probs):
+      m.model = SimpleNamespace(predict=lambda x, p=p: p)
+      step(m, level, n=1)
+      on = m.run is not None
+      assert m.active == (on and level != eb.OFF)
+      n, last = n + (on and not last), on
+    return n
+  weak, sure = 0.15 + 0.35 * 0.12, 0.15 + 0.35 * 0.3
+  for level in (eb.OFF, eb.RELAXED):
+    assert starts(level, ([weak] * 30 + [0.] * 30) * 4) == 0           # under the start: never on
+    assert starts(level, [sure] * 30 + [weak] * 100) == 1              # once on, a weak cue keeps it on
+    assert starts(level, [sure] * 30 + [0.] * 60 + [sure] * 30) == 2
 
 
 def test_foot_or_takeover_ends_it_at_once():
@@ -116,7 +133,8 @@ def test_ceiling_is_bounded():
   for kph in range(25, 140, 5):
     v = kph / 3.6
     hold = cc.equinox_engine_brake_ceiling(v, 0., 1., 0.)
-    assert abs(cc.CarController.calc_pedal_command(0., v, True) - hold) < 1e-9
+    offset = cc.CarController.calc_pedal_command(0., v, True)
+    assert abs(hold - offset) < 1e-3 if kph <= 45 else offset < hold < offset + 0.05     # the measured hold on faster roads
     assert abs(cc.equinox_engine_brake_ceiling(v, 0., 1., 0.35) - 0.65 * hold) < 1e-9
     assert cc.equinox_engine_brake_ceiling(v, 0., 9., 9.) >= 0.5 * hold - 1e-9      # never fully off
     assert cc.equinox_engine_brake_ceiling(v, -0.05, 0.5, 0.35) <= hold             # downhill adds nothing

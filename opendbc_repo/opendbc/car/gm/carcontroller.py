@@ -144,6 +144,11 @@ EQUINOX_PEDAL_FALL_MIN_SPEED = 8. * CV.KPH_TO_MS
 # at 0.2/s from the pedal in use and never raises the pedal, so every faster fall above still wins. It cannot take the
 # pedal off: at most half of the hold pedal goes. The launch pedal is not under it (that ends at 25 km/h, where this starts).
 EQUINOX_ENGINE_BRAKE_FALL_PER_S = 0.2
+# The hold pedal of the ceiling: EQUINOX_PEDAL_OFFSET up to 45 km/h, the 12-16/17 measured hold from 58 km/h. The offset is
+# lower than that there (the integrator fills it in normal driving, but it is held under the ceiling), so the car lost speed.
+# 12-21..23 drives, 50-95 km/h: error 0.102 -> 0.082 m/s^2 (one of the three days got worse, 0.091 -> 0.106).
+EQUINOX_ENGINE_BRAKE_HOLD_BP = [0., 3., 6., 12.5, 16.1, 20., 24.2, 28.6]
+EQUINOX_ENGINE_BRAKE_HOLD_V = [0.058, 0.058, 0.087, 0.119, 0.156, 0.194, 0.215, 0.244]
 EQUINOX_ENGINE_BRAKE_DEPTH_MAX = 0.5
 EQUINOX_ENGINE_BRAKE_PITCH_MAX = 0.06   # rad
 # Once the ceiling lets go, the pedal came back at the full free-road rate (jerk 1.16 m/s^3 against 0.33 in ordinary
@@ -210,7 +215,7 @@ def equinox_pedal_soft_fall(v_ego: float, accel: float, lead_distance: float, le
 def equinox_engine_brake_ceiling(v_ego: float, pitch: float, strength: float, depth: float) -> float:
   """The highest pedal engine braking allows at this strength (see EQUINOX_ENGINE_BRAKE_*)."""
   uphill_accel = ACCELERATION_DUE_TO_GRAVITY * float(np.clip(pitch, 0., EQUINOX_ENGINE_BRAKE_PITCH_MAX))
-  hold = float(np.interp(v_ego, EQUINOX_PEDAL_OFFSET_BP, EQUINOX_PEDAL_OFFSET_V)) + \
+  hold = float(np.interp(v_ego, EQUINOX_ENGINE_BRAKE_HOLD_BP, EQUINOX_ENGINE_BRAKE_HOLD_V)) + \
          float(np.interp(v_ego, EQUINOX_PEDAL_PER_ACCEL_BP, EQUINOX_PEDAL_PER_ACCEL_V)) * uphill_accel
   return hold * (1. - float(np.clip(depth, 0., EQUINOX_ENGINE_BRAKE_DEPTH_MAX)) * float(np.clip(strength, 0., 1.)))
 

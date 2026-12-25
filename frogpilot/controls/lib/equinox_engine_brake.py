@@ -10,6 +10,7 @@ This module decides the strength s (0..1), 20 Hz in the planner:
   s = max((p - 0.15) / 0.35, (r - 0.45) / 0.75), filtered
   p counts from 0.40 instead while the plan accelerates with no lead within 4 s. The car's own acceleration raises p, so
   at 0.15 the ceiling switched itself on and off every 2 s on an empty road (12-24 evening drives). r is unchanged.
+  It starts over s = 0.15 (p over 0.20, or 0.45 on that free road; r over 0.56) and ends under 0.05.
 The GM carcontroller turns it into a pedal ceiling, hold pedal x (1 - depth x s), and controlsd keeps the accel
 integrator from winding up under it. The ceiling can only lower the pedal.
 
@@ -34,7 +35,8 @@ OFF, RELAXED, BALANCED, ACTIVE = range(4)   # EquinoxEngineBrakeLevel
 DEPTH = {OFF: 0., RELAXED: 0., BALANCED: 0.35, ACTIVE: 0.5}   # share of the hold pedal taken away at s = 1
 FALL_TAU_S = {OFF: 0.6, RELAXED: 0.6, BALANCED: 0.6, ACTIVE: 1.0}
 RISE_TAU_S = 0.25
-ON_STRENGTH = 0.05
+ON_STRENGTH = 0.05          # engine braking ends under this
+START_STRENGTH = 0.15       # and starts over this: weak cues switched it on and off within 3 s (12-24/25 drives)
 
 P_RANGE = (0.15, 0.50)
 R_RANGE = (0.45, 1.20)
@@ -164,15 +166,19 @@ class EquinoxEngineBrake:
       want = _clip(want, 0., 1.)
       tau = RISE_TAU_S if want > self.strength else FALL_TAU_S[level]
       self.strength += (want - self.strength) * min(dt / tau, 1.)
-      self.active = level != OFF and self.strength > ON_STRENGTH
+      self.active = level != OFF and self._on()
       if self.active:
         self.last_active_t = now
 
     self._follow(now, level, v_ego, gas, brake, lead, pedal_cmd)
 
+  def _on(self):
+    """self.run is the activation going on, so it also remembers which of the two thresholds counts."""
+    return self.strength > (START_STRENGTH if self.run is None else ON_STRENGTH)
+
   # ---- one line per activation, with what the driver did about it ----
   def _follow(self, now, level, v_ego, gas, brake, lead, pedal_cmd):
-    on = self.strength > ON_STRENGTH
+    on = self._on()
     run = self.run
     if on and run is None:
       self.run = {"t": now, "level": level, "v": v_ego, "p": self.prob, "r": self.ratio, "s": self.strength, "ped0": pedal_cmd,
