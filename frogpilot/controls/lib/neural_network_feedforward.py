@@ -64,10 +64,10 @@ EQX_TURN_FADE_SPEED = 10.0         # m/s; the offset rule below fades out from E
 EQX_TURN_MIN_CURVATURE = 0.02      # 1/m (50 m radius): a junction turn, not a lane bend
 EQX_TURN_END_CURVATURE = 0.01      # 1/m: the turn is over below this
 EQX_TURN_I_RETURN_PER_S = 0.3      # integrator units per second back to the pre-turn value
-EQX_TURN_KI = 2.0                  # integrator gain inside a low-speed turn (the PID's own is 0.3)
-EQX_TURN_KI_UNWIND = 4.0           # the same once the wheel is past the plan
+EQX_TURN_KI = 6.0                  # integrator gain inside a low-speed turn (the PID's own is 0.3)
+EQX_TURN_KI_UNWIND = 2.0           # the same once the wheel is past the plan
 EQX_TURN_RELEASE_PER_S = 0.8       # integrator units per second: release of a value holding against the turn
-EQX_TURN_KP = 2.0                  # proportional gain while the wheel is short of the turn (the PID's own is 1.0)
+EQX_TURN_KP = 1.25                 # proportional gain while the wheel is short of the turn (the PID's own is 1.0)
 # 2026-12-22: navigation turns still stopped short. 12-21 and 12-22 rlogs, hands off, plan tighter than
 # 50 m, under 30 km/h: 259 s of 433 s were 15% or more short of the plan, and in about half of that the
 # command was under the limit. The wheel hardly moves there (EPS friction is about a third of the limit),
@@ -80,7 +80,15 @@ EQX_TURN_KP = 2.0                  # proportional gain while the wheel is short 
 # 499 -> 430 deg, time 15% short 163 -> 141 and 98 -> 79 s, 46 of 130 turns better and 1 worse (4 deg).
 # Heading past the plan as the wheel unwinds goes up a little, 93 -> 116 and 89 -> 113 deg over all turns,
 # 3.4 deg at most in one. The gain holds with the wheel model's speed, friction or stiffness 30% off.
-# Turns that sit at the 3 Nm limit do not change; those need a lower speed. Not driven yet.
+# Turns that sit at the 3 Nm limit do not change; those need a lower speed.
+# 2026-12-25: retuned KP 2 -> 1.25, KI 2 -> 6, KI_UNWIND 4 -> 2 on 213 turns of 12-21..24 with a wheel model refitted to them
+# (R2 0.88 on days it did not see, 0.69 before). Compared with the plan of 0.3 s earlier, which is what the plan is made for
+# (liveDelay). On the 65 turns not used for the choice: heading short of the plan 519 -> 501 deg (navigation turns -4.5%),
+# time 15% short -5%, torque reversals -12%, past the plan +4.5 deg over all of them, no turn worse by more than 0.2 deg.
+# Virtual turns with the plan redrawn from where the car is: 1% less wide (0.4-4% over four wheel models), 5% fewer reversals.
+# What is left is the 3 Nm limit (54%) and the torque still ramping up (33%): a controller at full torque on any shortfall gains
+# only 5-7%. Tried and dropped: more KP (wider once the plan reacts), torque from the plan 1 s ahead (the model sees only 27-40% of
+# the coming change on the way in, so it gains nothing and cuts inside), 10% more feedforward. Not driven yet.
 
 # Equinox custom (2026-12-22): steering friction compensation, in torque units (1.0 = the 3 Nm limit).
 # The stock value is 0.05; the 12-22 rlogs (hands light, 8-25 m/s) fit 0.105-0.119 while the wheel moves.
