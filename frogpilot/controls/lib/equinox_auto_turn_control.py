@@ -125,6 +125,15 @@ TURN_SPEED_MIN_KPH = 15
 TURN_HOLD_M = 20.
 # The hold arms only on the final approach to a turn.
 TURN_ARM_M = 30.
+# Equinox custom (2026-12-25): the hold ends as soon as the car is through the corner: turned TURN_OUT_HEADING_DEG towards
+# the turn since the hold armed, and the wheel back under TURN_OUT_WHEEL_DEG. By distance alone the cap stayed on a straight
+# exit road for a median of 3 s, and the driver pressed the gas in most of those (12-21..24 drives, tuning-log.md). A turn
+# that bends less than that keeps the full distance. Heading is integrated from the wheel angle as in equinox_desire.py
+# (TURN_LATCH_*; carState.yawRate reads 0 on this car). Tighter than its "done" (45 / 45 deg): this one lets the car speed up.
+TURN_OUT_HEADING_DEG = 50.
+TURN_OUT_WHEEL_DEG = 30.
+TURN_OUT_WHEELBASE = 2.72
+TURN_OUT_STEER_RATIO = 16.8
 
 NO_LIMIT_KPH = 250.
 ATC_SAFE_SEC = 2.0          # update_auto_turn(): safe_sec = 2.0
@@ -254,6 +263,8 @@ class AutoTurnControl:
     self.turn_hold_info = 0          # xTurnInfo of the turn whose cap is held past the point
     self.turn_last_dist = 0.
     self.turn_hold_m = 0.
+    self.turn_armed_heading = 0.     # deg turned towards the armed turn since it armed
+    self.turn_hold_heading = 0.      # the same for the held turn
 
   def set_params(self, mode, speed_turn, turn_end, decel_rate, auto_decel=AUTO_DECEL_FALLBACK):
     """decel_rate in 0.01 m/s^2; 0 or less = 자동 (auto_decel, see auto_decel_rate)."""
@@ -315,8 +326,9 @@ class AutoTurnControl:
     self._tbt_next_key = next_key
 
   # ── per cycle ─────────────────────────────────────────────────────────────
-  def update(self, now, v_ego, delta_dist, steering_pressed, steering_torque):
-    """TBT part of CarrotServ.update_navi(). Returns the ATC speed cap [km/h] (NO_LIMIT_KPH = none)."""
+  def update(self, now, v_ego, delta_dist, steering_pressed, steering_torque, steering_angle_deg=None):
+    """TBT part of CarrotServ.update_navi(). Returns the ATC speed cap [km/h] (NO_LIMIT_KPH = none).
+    steering_angle_deg: left positive, None when not known (the turn hold then ends by distance alone)."""
     self.now = now
     self.xDistToTurn = self.xDistToTurn - delta_dist
     self.xDistToTurnNext = self.xDistToTurnNext - delta_dist
@@ -334,7 +346,7 @@ class AutoTurnControl:
       self.xDistToTurnNext = 0
       self.xTurnInfoNext = -1
 
-    self._update_turn_hold(delta_dist)
+    self._update_turn_hold(delta_dist, steering_angle_deg)
 
     v_ego_kph = v_ego * 3.6
     atc_desired, self.atcType, self.atcSpeed, self.atcDist = self._update_auto_turn(
@@ -360,14 +372,19 @@ class AutoTurnControl:
     v = self.autoTurnControlSpeedTurn
     return float(max(v, TURN_SPEED_MIN_KPH)) if v > 0 else 0.
 
-  def _update_turn_hold(self, delta_dist):
-    """Keep the intersection-turn cap for TURN_HOLD_M past the turn point.
+  def _update_turn_hold(self, delta_dist, steering_angle_deg=None):
+    """Keep the intersection-turn cap for TURN_HOLD_M past the turn point, or until the car is through the corner.
 
     Armed while a left or right turn is under TURN_ARM_M ahead. The point
     counts as reached when the distance goes to 0 or below, or the instruction
     is replaced (another type, or the distance jumps back up); whatever
     distance was still left is added to the hold.
     """
+    if steering_angle_deg is not None:
+      left_deg = math.degrees(delta_dist * math.tan(math.radians(steering_angle_deg) / TURN_OUT_STEER_RATIO) / TURN_OUT_WHEELBASE)
+      self.turn_armed_heading += left_deg if self.turn_armed == 1 else -left_deg
+      self.turn_hold_heading += left_deg if self.turn_hold_info == 1 else -left_deg
+
     if self.turn_hold_m > 0.:
       self.turn_hold_m = max(0., self.turn_hold_m - delta_dist)
 
@@ -377,11 +394,18 @@ class AutoTurnControl:
                  self.xDistToTurn > self.turn_last_dist + 5.)
       if reached:
         self.turn_hold_info = self.turn_armed
+        self.turn_hold_heading = self.turn_armed_heading
         self.turn_armed = 0
         self.turn_hold_m = TURN_HOLD_M + max(0., self.turn_last_dist)
         if same and self.xDistToTurn <= 0.:
           self.turn_hold_m = max(0., TURN_HOLD_M + self.xDistToTurn)
+    if self.turn_hold_m > 0. and steering_angle_deg is not None and self.turn_hold_heading >= TURN_OUT_HEADING_DEG:
+      wheel_toward = steering_angle_deg if self.turn_hold_info == 1 else -steering_angle_deg
+      if wheel_toward < TURN_OUT_WHEEL_DEG:
+        self.turn_hold_m = 0.
     if self.xTurnInfo in (1, 2) and 0. < self.xDistToTurn < TURN_ARM_M:
+      if self.turn_armed != self.xTurnInfo:
+        self.turn_armed_heading = 0.
       self.turn_armed = self.xTurnInfo
       self.turn_last_dist = float(self.xDistToTurn)
 

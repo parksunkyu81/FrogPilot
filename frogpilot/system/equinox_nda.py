@@ -685,7 +685,7 @@ class AtcRunner:
     self.atc.set_params(mode, get_int("EquinoxAtcTurnSpeed", DEFAULT_SPEED_TURN), turn_end, decel,
                         self.auto_decel)
 
-  def update(self, now, apilot, v_ego, steering_pressed=False, steering_torque=0.):
+  def update(self, now, apilot, v_ego, steering_pressed=False, steering_torque=0., steering_angle_deg=None):
     self._read_params(now)
     self.v_ego = v_ego
     self.steering_pressed = bool(steering_pressed)
@@ -698,7 +698,7 @@ class AtcRunner:
     dt = 0. if self.last_t is None else clip(now - self.last_t, 0., 0.5)
     self.last_t = now
     self.cap_kph = self.atc.update(now, self.v_ego, self.v_ego * dt,
-                                   self.steering_pressed, self.steering_torque)
+                                   self.steering_pressed, self.steering_torque, steering_angle_deg)
     self._log(now)
 
   def fill(self, msg):
@@ -737,7 +737,7 @@ class AtcRunner:
       'atc': atc.atcType, 'cap_kph': None if self.cap_kph >= NO_LIMIT_KPH else round(self.cap_kph, 1),
       'target_kph': round(target_kph, 1), 'target_dist': round(target_dist, 1),
       'steer_pressed': self.steering_pressed,
-      'turn_hold_m': round(atc.turn_hold_m, 1),
+      'turn_hold_m': round(atc.turn_hold_m, 1), 'turn_heading': round(atc.turn_hold_heading),
     }, separators=(',', ':'))
     path = self.log_path
 
@@ -871,6 +871,7 @@ def main():
   v_ego = 0.
   steering_pressed = False
   steering_torque = 0.
+  steering_angle_deg = None
   frame = 0
 
   with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -890,15 +891,17 @@ def main():
             v_ego = float(cs.vEgo)
             steering_pressed = bool(cs.steeringPressed)
             steering_torque = float(cs.steeringTorque)
+            steering_angle_deg = float(cs.steeringAngleDeg)
             carstate_t = now
           elif now - carstate_t > CARSTATE_STALE_S:
             v_ego = 0.  # offroad / controls down: nothing moves, no override
             steering_pressed = False
             steering_torque = 0.
+            steering_angle_deg = None
 
           with server.lock:
             apilot, server.apilot = server.apilot, None
-          for name, fn in (("auto turn", lambda: turn_guide.update(now, apilot, v_ego, steering_pressed, steering_torque)),
+          for name, fn in (("auto turn", lambda: turn_guide.update(now, apilot, v_ego, steering_pressed, steering_torque, steering_angle_deg)),
                            ("section log", lambda: section_log.update(now, apilot, server.json_road_limit, v_ego)),
                            ("route map", lambda: route_map is not None and route_map.update(now, apilot, v_ego))):
             try:
