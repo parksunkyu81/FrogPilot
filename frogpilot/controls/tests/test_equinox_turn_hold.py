@@ -75,3 +75,25 @@ def test_the_next_turn_starts_from_zero():
   d.go(1., 0.)
   assert d.c.turn_armed == 1 and abs(d.c.turn_armed_heading) < 1.
   assert d.go(30., 0.) <= 15.                        # straight past it: held, the last turn does not count
+
+
+@pytest.mark.parametrize("turn_type, side, info", [(LEFT, 1., 1), (RIGHT, -1., 2)])
+def test_distance_flicker_at_the_point_is_the_same_turn(turn_type, side, info):
+  d = Drive(turn_type)
+  d.go(20., 0.)
+  d.go(9., side * wheel_for(10.))                    # past the point, about 50 deg turned
+  d.c.xTurnInfo, d.c.xDistToTurn = info, 1.          # and the point is ahead again
+  d.go(4.25, side * wheel_for(10.))
+  d.packet(turn_type, 150)                           # the next instruction
+  assert d.go(1., side * 10.) > 15.                  # through the corner: no second hold
+  assert d.c.turn_hold_m == 0.
+
+
+def test_a_second_turn_the_same_way_starts_from_zero():
+  d = Drive(RIGHT)
+  d.go(20., 0.)
+  d.go(12., -wheel_for(10.))
+  d.go(1., 0.)
+  d.packet(RIGHT, 28)
+  d.go(1., 0.)
+  assert d.c.turn_armed == 2 and abs(d.c.turn_armed_heading) < 1.

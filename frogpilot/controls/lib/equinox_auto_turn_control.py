@@ -134,6 +134,11 @@ TURN_OUT_HEADING_DEG = 50.
 TURN_OUT_WHEEL_DEG = 30.
 TURN_OUT_WHEELBASE = 2.72
 TURN_OUT_STEER_RATIO = 16.8
+# The navigation distance can go from -3 back to +1 m at the turn point. That armed the same turn a second time with its
+# heading back at 0, so the cap stayed on for the full distance (22 of 69 turns, 12-23..25 drives). A turn armed this close
+# to its point, this soon after the last one the same way, is the same turn and keeps the heading turned so far.
+TURN_SAME_DIST_M = 10.
+TURN_SAME_TRAVEL_M = 40.
 
 NO_LIMIT_KPH = 250.
 ATC_SAFE_SEC = 2.0          # update_auto_turn(): safe_sec = 2.0
@@ -265,6 +270,7 @@ class AutoTurnControl:
     self.turn_hold_m = 0.
     self.turn_armed_heading = 0.     # deg turned towards the armed turn since it armed
     self.turn_hold_heading = 0.      # the same for the held turn
+    self.turn_past_m = 1e9           # travelled since the held turn's point
 
   def set_params(self, mode, speed_turn, turn_end, decel_rate, auto_decel=AUTO_DECEL_FALLBACK):
     """decel_rate in 0.01 m/s^2; 0 or less = 자동 (auto_decel, see auto_decel_rate)."""
@@ -385,6 +391,7 @@ class AutoTurnControl:
       self.turn_armed_heading += left_deg if self.turn_armed == 1 else -left_deg
       self.turn_hold_heading += left_deg if self.turn_hold_info == 1 else -left_deg
 
+    self.turn_past_m += delta_dist
     if self.turn_hold_m > 0.:
       self.turn_hold_m = max(0., self.turn_hold_m - delta_dist)
 
@@ -395,6 +402,7 @@ class AutoTurnControl:
       if reached:
         self.turn_hold_info = self.turn_armed
         self.turn_hold_heading = self.turn_armed_heading
+        self.turn_past_m = 0.
         self.turn_armed = 0
         self.turn_hold_m = TURN_HOLD_M + max(0., self.turn_last_dist)
         if same and self.xDistToTurn <= 0.:
@@ -405,7 +413,9 @@ class AutoTurnControl:
         self.turn_hold_m = 0.
     if self.xTurnInfo in (1, 2) and 0. < self.xDistToTurn < TURN_ARM_M:
       if self.turn_armed != self.xTurnInfo:
-        self.turn_armed_heading = 0.
+        same_turn = (self.xTurnInfo == self.turn_hold_info and self.xDistToTurn < TURN_SAME_DIST_M and
+                     self.turn_past_m < TURN_SAME_TRAVEL_M)
+        self.turn_armed_heading = self.turn_hold_heading if same_turn else 0.
       self.turn_armed = self.xTurnInfo
       self.turn_last_dist = float(self.xDistToTurn)
 
