@@ -13,8 +13,15 @@ A level changes two things only:
 It never touches the deceleration floor: this car cannot brake under openpilot.
 
 AUTO starts every drive at MID and steps one level at a time by how the driver answers
-openpilot's acceleration: a gas press while openpilot accelerates votes "more", a short brake
-tap votes "less". Nothing is voted in a traffic jam.
+openpilot's acceleration: a gas press while the plan asks for most of the level's ceiling votes
+"more", a short brake tap votes "less" (not in a crawling queue).
+
+What counts as a vote was retuned on 2026-12-25 with one-hour virtual drives (tuning-log.md). With
+the 0.8.14 rules AUTO had not moved once in 12 h of engaged driving (12-16 to 12-25): 13 votes, and
+over half of the engaged time, traffic lights included, was "jam" with no votes at all. A driver who
+wants another level only shows it at the ceiling, about 3 minutes of every engaged hour, so 2.5 votes
+inside a 10 minute half-life could not come together. Now only presses at a firm request count, two
+of a kind step the level, and votes fade with the time spent at such a request, not with the clock.
 
 Since 2026-12-18 (TASK-400) AUTO keeps two of those learners: one for the motorway, starting at
 HIGH, and one for every other road, starting at MID (ZONE_*). The owner switched to HIGH by hand on
@@ -25,9 +32,8 @@ MID 1.22 / 0.85 / 0.76). "Motorway" is TmapNDA's isHighway with the car at HIGHW
 held ZONE_HOLD_S before it switches (an interchange or a flicker does not swap the level); a 60-80
 km/h arterial road without that flag stays on MID.
 
-0.8.14 ran its PID on speed error, so its accel command carried ~1.0 just to hold speed on the
-highway and the learner had to subtract that hold level. FrogPilot's command is the acceleration
-itself, so "accelerating" is simply the command above PUSH_ACCEL.
+"Most of the ceiling" is the plan's aTarget against the ceiling handed to it. The controller's own
+accel command, used until 2026-12-25, runs below the plan and missed 4 in 10 accelerations.
 """
 import json
 import os
@@ -72,10 +78,11 @@ PROFILE_CEILINGS = {
 }
 PROFILE_RISE_SCALE = {**RISE_SCALE, "sport_plus": 1.50}  # 1.50: carcontroller's cap
 
-# ---- AUTO learner (0.8.14 comma_pedal_auto.py) ----
-PUSH_ACCEL = 0.2              # m/s^2 accel command that counts as accelerating
-PUSH_MIN_S = 1.0              # and for this long before a pedal press counts
-PUSH_MIN_V = 3.0 * KPH_TO_MS
+# ---- AUTO learner (0.8.14 comma_pedal_auto.py, vote rules retuned 2026-12-25) ----
+FIRM_SHARE = 0.70             # the plan asks for this share of the level's ceiling: only there would another level change much
+FIRM_MIN_ACCEL = 0.2          # m/s^2
+FIRM_MIN_S = 0.5              # and for this long before a pedal press counts
+FIRM_MIN_V = 3.0 * KPH_TO_MS
 LAT_ACCEL_MAX = 1.5
 LEAD_CLOSING_MS = -0.5
 CLUSTER_S = 3.0               # presses this close together are one press
@@ -83,9 +90,9 @@ BRAKE_TAP_MAX_S = 1.5
 BRAKE_TAP_KEEP_SPEED = 0.80   # a tap leaves the car at least this share of its speed
 BRAKE_MIN_V = 20.0 * KPH_TO_MS
 
-HALF_LIFE_S = 600.0           # votes halve every 10 min of engaged driving
-STEP_MIN_VOTES = 2.5
-STEP_SHARE = 0.65
+HALF_LIFE_S = 120.0           # votes halve every 2 min of firm requests, half an hour of engaged driving at MID
+STEP_MIN_VOTES = 1.7          # two votes within about a quarter of an hour of engaged driving
+STEP_SHARE = 0.75             # one fresh vote the other way holds the level
 MIN_CHANGE_INTERVAL_S = 60.0
 DECIDE_INTERVAL_S = 1.0
 LOG_INTERVAL_S = 300.0
@@ -103,6 +110,9 @@ JAM_WINDOW_S = 60
 JAM_MIN_SAMPLES = 20
 JAM_ENTER_KPH = 25.0
 JAM_LEAVE_KPH = 30.0
+# A brake tap in a crawling queue is about the queue: no "less" vote. A gas press at the ceiling still counts.
+QUEUE_ENTER_KPH = 15.0
+QUEUE_LEAVE_KPH = 20.0
 
 
 def level_name(param_value):
@@ -134,9 +144,11 @@ def profile_ceiling(level, v_ego):
 
 
 class JamDetector:
-  """Mean speed over the last minute below 25 km/h (left above 30 km/h), one sample a second."""
+  """Mean speed over the last minute below enter_kph (left above leave_kph), one sample a second."""
 
-  def __init__(self):
+  def __init__(self, enter_kph=JAM_ENTER_KPH, leave_kph=JAM_LEAVE_KPH):
+    self.enter_kph = enter_kph
+    self.leave_kph = leave_kph
     self.samples = deque(maxlen=JAM_WINDOW_S)
     self._acc_t = 0.0
     self.jam = False
@@ -149,7 +161,7 @@ class JamDetector:
       self.samples.append(max(0.0, float(v_ego)) * 3.6)
       if len(self.samples) >= JAM_MIN_SAMPLES:
         self.mean_kph = sum(self.samples) / len(self.samples)
-        self.jam = self.mean_kph < (JAM_LEAVE_KPH if self.jam else JAM_ENTER_KPH)
+        self.jam = self.mean_kph < (self.leave_kph if self.jam else self.enter_kph)
     return self.jam
 
 
@@ -163,7 +175,7 @@ class PedalAutoLearner:
     self.more = 0.0
     self.less = 0.0
 
-    self._push_s = 0.0
+    self._firm_s = 0.0
     self._last_pedal_t = -1e9
     self._prev_gas = False
     self._prev_brake = False
@@ -171,60 +183,49 @@ class PedalAutoLearner:
     self._last_decide_t = -1e9
     self._last_change_t = -1e9
     self._last_log_t = None
-    self.counts = {"more": 0, "less": 0, "brake_ignored": 0, "jam_skipped": 0, "steps": 0}
+    self.counts = {"more": 0, "less": 0, "brake_ignored": 0, "queue_skipped": 0, "steps": 0}
 
   def resume(self, gas_pressed, brake_pressed):
     """Hand the pedal back to this learner after the other road type had it: no stale edges."""
-    self._push_s = 0.0
+    self._firm_s = 0.0
     self._pending_brake = None
     self._prev_gas = bool(gas_pressed)
     self._prev_brake = bool(brake_pressed)
 
   def update(self, now, dt, v_ego, gas_pressed, brake_pressed, engaged, long_active,
-             op_accel, lead_closing, lat_accel, lane_change, jam=False):
-    """engaged: openpilot is on (votes fade); long_active: it is commanding the pedal right now."""
+             plan_accel, ceiling, lead_closing, lat_accel, lane_change, queue=False):
+    """long_active: openpilot is commanding the pedal right now; ceiling: the level's, as the plan got it."""
     gas = bool(gas_pressed)
     brake = bool(brake_pressed)
     v_ego = float(v_ego)
 
-    if jam:
-      if engaged and ((gas and not self._prev_gas) or (brake and not self._prev_brake)):
-        self.counts["jam_skipped"] += 1
-      self._push_s = 0.0
-      self._pending_brake = None
-      if gas or brake:
-        self._last_pedal_t = now
-      self._prev_gas = gas
-      self._prev_brake = brake
-      self._maybe_log(now)
-      return
-
-    if engaged:
+    # How long openpilot has been asking for most of what this level allows, with nothing that would
+    # make a pedal press about something other than its strength.
+    firm = bool(engaged and long_active and not gas and not brake and
+                float(plan_accel) > max(FIRM_SHARE * float(ceiling), FIRM_MIN_ACCEL) and v_ego > FIRM_MIN_V and
+                not lead_closing and abs(float(lat_accel)) <= LAT_ACCEL_MAX and not lane_change)
+    if firm:
+      self._firm_s += dt
       k = 0.5 ** (dt / HALF_LIFE_S)
       self.more *= k
       self.less *= k
-
-    # How long openpilot has been accelerating on its own, with nothing that would make a pedal
-    # press about something other than its strength.
-    pushing = bool(long_active and not gas and not brake and float(op_accel) > PUSH_ACCEL and
-                   v_ego > PUSH_MIN_V and not lead_closing and abs(float(lat_accel)) <= LAT_ACCEL_MAX and
-                   not lane_change)
-    if pushing:
-      self._push_s += dt
     elif not (gas or brake):
-      self._push_s = 0.0
+      self._firm_s = 0.0
 
     gas_edge = gas and not self._prev_gas
     brake_edge = brake and not self._prev_brake
     fresh = now - self._last_pedal_t >= CLUSTER_S
-    if gas_edge and fresh and self._push_s >= PUSH_MIN_S:
+    if gas_edge and fresh and self._firm_s >= FIRM_MIN_S:
       self._vote(now, "more", v_ego)
-    elif brake_edge and fresh and self._push_s >= PUSH_MIN_S and v_ego >= BRAKE_MIN_V:
-      self._pending_brake = {"t": now, "v": v_ego}
+    elif brake_edge and fresh and self._firm_s >= FIRM_MIN_S and v_ego >= BRAKE_MIN_V:
+      if queue:
+        self.counts["queue_skipped"] += 1
+      else:
+        self._pending_brake = {"t": now, "v": v_ego}
     if gas or brake:
       self._last_pedal_t = now
       if gas_edge or brake_edge:
-        self._push_s = 0.0
+        self._firm_s = 0.0
 
     # A brake press that slows or stops the car says nothing about pedal strength (this car
     # cannot brake under openpilot, so the driver brakes for every light); only a tap counts.
@@ -316,7 +317,7 @@ class EquinoxPedalLevel:
     self.zone = "city"
     self._zone_t = 0.0
     self.auto = self.learners[self.zone]
-    self.jam_detector = JamDetector()
+    self.queue_detector = JamDetector(QUEUE_ENTER_KPH, QUEUE_LEAVE_KPH)
 
     self.t = 0.0
     self.is_auto = False
@@ -340,7 +341,8 @@ class EquinoxPedalLevel:
       self.auto.resume(gas_pressed, brake_pressed)
 
   def update(self, dt, param_value, v_ego, gas_pressed, brake_pressed, engaged, long_active,
-             op_accel, lead_status, lead_v_rel, lat_accel, lane_change, highway=False):
+             plan_accel, lead_status, lead_v_rel, lat_accel, lane_change, highway=False):
+    """plan_accel: the plan's aTarget, made under the ceiling this returned last."""
     self.t += dt
     now = self.t
     try:
@@ -348,12 +350,12 @@ class EquinoxPedalLevel:
     except (TypeError, ValueError):
       self.is_auto = False
 
-    jam = self.jam_detector.update(v_ego, dt)
+    queue = self.queue_detector.update(v_ego, dt)
     self.update_zone(dt, v_ego, highway, gas_pressed, brake_pressed)
     if self.is_auto:
-      self.auto.update(now, dt, v_ego, gas_pressed, brake_pressed, engaged, long_active, op_accel,
+      self.auto.update(now, dt, v_ego, gas_pressed, brake_pressed, engaged, long_active, plan_accel, self.max_accel,
                        lead_closing=bool(lead_status) and lead_v_rel < LEAD_CLOSING_MS,
-                       lat_accel=lat_accel, lane_change=lane_change, jam=jam)
+                       lat_accel=lat_accel, lane_change=lane_change, queue=queue)
       level = self.auto.level
     else:
       level = level_name(param_value)

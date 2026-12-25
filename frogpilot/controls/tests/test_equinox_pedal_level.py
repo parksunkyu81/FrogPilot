@@ -8,8 +8,9 @@ LOW, MID, HIGH, AUTO = range(4)  # EquinoxPedalLevel values
 ECO, STANDARD, SPORT, SPORT_PLUS = 1, 0, 2, 3  # AccelerationProfile values
 
 
-def step(level, param, kph, highway=False, gas=False, accel=0., long_active=True):
-  return level.update(DT, param, kph / 3.6, gas, False, long_active, long_active, accel, False, 0., 0., False, highway=highway)
+def step(level, param, kph, highway=False, gas=False, accel=0., long_active=True, brake=False, lead_v_rel=None):
+  return level.update(DT, param, kph / 3.6, gas, brake, long_active, long_active, accel,
+                      lead_v_rel is not None, lead_v_rel or 0., 0., False, highway=highway)
 
 
 def run(level, param, kph, seconds, highway=False):
@@ -59,12 +60,99 @@ def test_a_picked_level_stays_on_the_motorway():
     assert level.level == name and not level.is_auto
 
 
-def test_auto_steps_up_on_gas_presses():
+def push(level, kph, seconds, share, **kwargs):
+  """openpilot asks for this share of the level's ceiling."""
+  for _ in range(round(seconds / DT)):
+    step(level, AUTO, kph, accel=share * level.max_accel, **kwargs)
+
+
+def answer(level, kph, share=1., firm_s=4., gas=False, press_s=1., **kwargs):
+  """Cruise, a firm (or not) request, then the driver's press on top of it."""
+  run(level, AUTO, kph, 5)
+  push(level, kph, firm_s, share, **kwargs)
+  for _ in range(round(press_s / DT)):
+    step(level, AUTO, kph, gas=gas, brake=not gas, long_active=gas)
+  run(level, AUTO, kph, 1)  # a tap votes when it is let go
+
+
+def votes(level):
+  return level.auto.counts["more"], level.auto.counts["less"]
+
+
+@pytest.mark.parametrize("gas, want", [(True, "high"), (False, "low")])
+def test_auto_steps_on_two_presses_of_a_kind(gas, want):
   level = lvl.EquinoxPedalLevel(log=False)
-  for _ in range(20):
-    for i in range(round(8 / DT)):
-      step(level, AUTO, 45, gas=i * DT > 6, accel=0.6)
-  assert level.level == "high"
+  run(level, AUTO, 45, 60)
+  answer(level, 45, gas=gas)
+  run(level, AUTO, 45, 120)  # cruising between the two does not fade the vote
+  assert level.level == "mid"
+  answer(level, 45, gas=gas)
+  run(level, AUTO, 45, 2)
+  assert level.level == want
+  assert level.auto.more == level.auto.less == 0.
+
+
+def test_only_a_press_at_a_firm_request_votes():
+  level = lvl.EquinoxPedalLevel(log=False)
+  run(level, AUTO, 45, 60)
+  for gas in (True, False):
+    answer(level, 45, share=lvl.FIRM_SHARE - 0.1, gas=gas)      # far from the ceiling
+    answer(level, 45, firm_s=lvl.FIRM_MIN_S - 0.2, gas=gas)     # only just asked for
+    answer(level, 45, gas=gas, lead_v_rel=-1.)                  # closing on the lead
+  assert votes(level) == (0, 0)
+  answer(level, 45, press_s=lvl.BRAKE_TAP_MAX_S + 0.5)          # a brake press that is no tap
+  assert votes(level) == (0, 0)
+
+
+def test_auto_votes_at_the_low_motorway_ceilings():
+  # MID asks for no more than 0.50 m/s^2 at 100 km/h, HIGH 0.69: the threshold goes with the ceiling
+  level = lvl.EquinoxPedalLevel(log=False)
+  run(level, AUTO, 100, 60)
+  answer(level, 100, gas=True)
+  assert votes(level) == (1, 0)
+
+
+def test_votes_fade_with_firm_requests():
+  level = lvl.EquinoxPedalLevel(log=False)
+  run(level, AUTO, 45, 60)
+  answer(level, 45, gas=True)
+  push(level, 45, lvl.HALF_LIFE_S, 1.)  # content with a lot of it since
+  assert level.auto.more == pytest.approx(0.5, abs=0.02)
+  answer(level, 45, gas=True)
+  run(level, AUTO, 45, 2)
+  assert level.level == "mid"
+
+
+def test_one_of_each_changes_nothing():
+  level = lvl.EquinoxPedalLevel(log=False)
+  run(level, AUTO, 45, 60)
+  for i in range(6):
+    answer(level, 45, gas=i % 2 == 0)
+  assert level.level == "mid"
+
+
+def test_crawling_queue_takes_gas_but_no_brake_votes():
+  level = lvl.EquinoxPedalLevel(log=False)
+  run(level, AUTO, 8, 60)  # mean speed far under QUEUE_ENTER_KPH
+  assert level.queue_detector.jam
+  answer(level, 22, firm_s=1.)
+  assert votes(level) == (0, 0) and level.auto.counts["queue_skipped"] == 1
+  answer(level, 22, firm_s=1., gas=True)
+  assert votes(level) == (1, 0)
+
+
+def test_stop_and_go_town_traffic_still_votes():
+  level = lvl.EquinoxPedalLevel(log=False)
+  for _ in range(4):  # mean speed 22 km/h: a "jam" for the 0.8.14 rules
+    run(level, AUTO, 0, 15)
+    run(level, AUTO, 44, 15)
+  answer(level, 45)
+  assert votes(level) == (0, 1)
+
+
+def test_follow_gap_keeps_its_jam_limits():
+  detector = lvl.JamDetector()
+  assert (detector.enter_kph, detector.leave_kph) == (25., 30.)
 
 
 def test_hidden_profiles_keep_their_tables():
