@@ -6,12 +6,14 @@ comma 3 with files of its own, another branch, or an update that has to be compi
 import os
 import subprocess
 import tempfile
+import time
 
-from config import DEVICE, REPO, SSH_KEY
+import device
+from config import REPO
 
 BRANCH = "equinox-custom"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-SSH = ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", DEVICE]
+SEARCH = 180.       # [s] between two searches of the whole network: a fix that waits for the comma 3 asks every 45 s
 
 # $1 the commit the car must have, $2 1 when it may be restarted, or "look": change nothing, only see whether it runs that commit. One word on the last line says how it ended. New code only runs after a restart: the restart is
 # skipped when the comma 3 was already started with it.
@@ -64,10 +66,33 @@ class ShipError(Exception):
   """Shown to the owner as it is."""
 
 
+_searched, _problem = float("-inf"), None
+
+
+def comma3():
+  """The ssh command to the comma 3, at whatever address it has now, or None."""
+  global _searched, _problem
+  found = device.find(search=False)
+  if not found and time.monotonic() - _searched > SEARCH:
+    try:
+      found, _problem = device.find(), None
+    except device.DeviceError as e:
+      _problem = e
+    _searched = time.monotonic()
+  if not found and _problem:
+    raise _problem                  # still the reason until the next search
+  return found and device.ssh(found["host"])
+
+
 def pull(commit, restart="1"):
   """Brings the comma 3 to a version that has the commit: (word of ENDS, detail)."""
   try:
-    r = subprocess.run([*SSH, f"bash -s -- {commit} {restart}"], input=PULL.encode(), capture_output=True, timeout=240, check=False, creationflags=NO_WINDOW)
+    ssh = comma3()
+    if not ssh:
+      return "offline", ""
+    r = subprocess.run([*ssh, f"bash -s -- {commit} {restart}"], input=PULL.encode(), capture_output=True, timeout=240, check=False, creationflags=NO_WINDOW)
+  except device.DeviceError as e:
+    return "offline", str(e)
   except (OSError, subprocess.TimeoutExpired):
     return "offline", ""
   lines = r.stdout.decode("utf8", "replace").split("\n")

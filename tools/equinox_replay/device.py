@@ -125,8 +125,16 @@ def neighbours():
   return list(dict.fromkeys(out))
 
 
+_finding = threading.Lock()
+
+
 def find(search=True):
   """{host, driving} or None. search=False only tries the addresses it had before."""
+  with _finding:                  # the button and a fix on its way to the car may look at the same time
+    return _find(search)
+
+
+def _find(search):
   try:
     with open(SAVED, encoding="utf8") as f:
       last = json.load(f)["host"]
