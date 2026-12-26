@@ -10,12 +10,6 @@ if not defined PY (
   pause
   exit /b 1
 )
-"%PY%" -c "import aiohttp, av, capnp, numpy, zstandard" 2>nul
-if errorlevel 1 (
-  echo Missing packages. Run this once:
-  echo   "%PY%" -m pip install aiohttp av numpy pycapnp zstandard
-  pause
-  exit /b 1
-)
-"%PY%" app.py %*
+set PYTHONUTF8=1
+"%PY%" start.py %*
 if errorlevel 1 pause

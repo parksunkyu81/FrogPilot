@@ -13,6 +13,7 @@
     <h1>이퀴녹스 재생기</h1>
     <div class="row">
       <button id="trend-open">점수 추이</button>
+      <button id="check-open">ATC 검사표</button>
       <button id="refresh" title="새 로그를 읽고 점수를 다시 계산합니다">새로고침</button>
     </div>
     <p id="work" role="status"></p>
@@ -45,7 +46,7 @@
   </div>
   <canvas id="scrub" height="46" aria-label="주행 전체. 누르면 그 시점으로 이동합니다"></canvas>
   <div id="graphs">
-    <section><h2>속도 <small>km/h</small><span class="legend" id="lg-speed"></span></h2><canvas id="g-speed" height="112"></canvas></section>
+    <section><h2>속도 <small>km/h, 점선: 지금 코드의 상한</small><span class="legend" id="lg-speed"></span></h2><canvas id="g-speed" height="112"></canvas></section>
     <section><h2>동작 상태</h2><canvas id="g-state" height="112"></canvas></section>
     <section><h2>조향: 옆으로 받는 힘 <small>m/s², +가 오른쪽</small><span class="legend" id="lg-steer"></span></h2><canvas id="g-steer" height="96"></canvas></section>
     <section><h2>가감속 <small>m/s²</small><span class="legend" id="lg-accel"></span></h2><canvas id="g-accel" height="96"></canvas></section>
@@ -72,7 +73,14 @@
     <h2>ATC 지금</h2>
     <dl id="atc-now"></dl>
   </section>
-  <section><h2>지나온 길 <small>위쪽이 북쪽</small></h2><canvas id="map" height="190"></canvas></section>
+  <section id="map-box">
+    <h2>지나온 길 <small>위쪽이 북쪽</small></h2>
+    <div class="row"><button id="map-in" title="확대">＋</button><button id="map-out" title="축소">－</button><button id="map-all">전체</button><button id="map-follow">차 따라가기</button><button id="map-big">크게</button></div>
+    <canvas id="map" aria-label="지나온 길 지도. 길을 누르면 그 시점으로 이동합니다"></canvas>
+    <p id="place-now"></p>
+    <h3>지나온 위치</h3>
+    <div id="places"></div>
+  </section>
 </aside>
 
 <div id="tip" hidden></div>
@@ -82,6 +90,15 @@
   <canvas id="trend-chart" height="260"></canvas>
   <div id="trend-table"></div>
 </dialog>
+<dialog id="check">
+  <header><h2>ATC 검사표</h2><button id="check-close">닫기</button></header>
+  <p id="check-note"></p>
+  <div class="row" id="check-filter" role="group" aria-label="보기"></div>
+  <div id="check-table"></div>
+</dialog>
 <script src="/web/app.js"></script>
+<script src="/web/map.js"></script>
+<script src="/web/check.js"></script>
+<script>begin();</script>
 </body>
 </html>

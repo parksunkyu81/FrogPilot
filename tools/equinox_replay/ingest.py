@@ -39,8 +39,9 @@ MIN_CAMERA = {"ar0231": (2648., 1928, 1208), "ox03c10": (2648., 1928, 1208), "os
 _log = None
 
 
-def schema():
-  """cereal/car.capnp is a git symlink, which Windows checks out as a text file holding the path: loading log.capnp in place
+def schemas():
+  """The log, car and custom message definitions.
+  cereal/car.capnp is a git symlink, which Windows checks out as a text file holding the path: loading log.capnp in place
   aborts Python. So the schema is put together in the cache with the real file."""
   global _log
   if _log is None:
@@ -52,9 +53,13 @@ def schema():
     for name in ("log.capnp", "custom.capnp", "legacy.capnp", "include/c++.capnp"):
       shutil.copyfile(os.path.join(src, name), os.path.join(out, name))
     shutil.copyfile(os.path.join(REPO, "opendbc_repo/opendbc/car/car.capnp"), os.path.join(out, "car.capnp"))
-    _log = capnp.load(os.path.join(out, "log.capnp"))
+    _log = {name: capnp.load(os.path.join(out, name + ".capnp")) for name in ("log", "car", "custom")}
     shutil.rmtree(out, ignore_errors=True)
   return _log
+
+
+def schema():
+  return schemas()["log"]
 
 
 def seg_path(seg):

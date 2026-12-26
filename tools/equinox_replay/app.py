@@ -21,7 +21,11 @@ from multiprocessing import Pool, freeze_support
 import numpy as np
 from aiohttp import web
 
+import atc_inputs
+import carcode
 import ingest
+import judge
+import mapdata
 import score
 from config import CACHE, HERE, ROUTE_RE, SEGMENT_RE, local_videos
 from drive import COL, Drive, available
@@ -92,7 +96,7 @@ class Work:
   """Reads new logs and keeps the scores up to date; the window shows how far it is."""
   def __init__(self):
     self.state = {"step": "시작", "done": 0, "total": 0, "busy": True, "error": None}
-    self.results = []
+    self.results, self.atc = [], {}
     self.version = 0
     self.lock = threading.Lock()
 
@@ -118,6 +122,7 @@ class Work:
         self.update()
         if failed:
           self.state["error"] = f"읽지 못한 구간 {len(failed)}개. 첫 번째: {failed[0]}"
+      self.check_atc()
     except Exception as e:
       self.state["error"] = repr(e)[:300]
     finally:
@@ -126,6 +131,26 @@ class Work:
 
   def update(self):
     self.results = score.score_all()
+    self.version += 1
+
+  def check_atc(self):
+    """Runs the car's ATC code on the drives that have no verdicts yet, or whose verdicts come from an older working folder."""
+    for step, module, reader in (("ATC 입력 읽기", atc_inputs, atc_inputs.job), ("ATC 검사", judge, judge._job)):
+      jobs = module.todo()
+      if not jobs:
+        continue
+      self.state.update(step=step, done=0, total=len(jobs))
+      with Pool(judge.PROCESSES, initializer=ingest.low_priority) as pool:
+        for i, (name, err) in enumerate(pool.imap_unordered(reader, jobs), 1):
+          self.state["done"] = i
+          if err:
+            self.state["error"] = f"{step} 실패 {name}: {err}"
+    self.atc = {}
+    for route, segments in available().items():
+      if judge.ready(route, segments):
+        found = judge.summary(route, segments)
+        if found:
+          self.atc[route] = found
     self.version += 1
 
 
@@ -150,10 +175,75 @@ async def drives(_):
   have = set()
   for seg in local_videos():
     have.add(seg.rsplit("--", 1)[0])
-  small = [{k: v for k, v in r.items() if k not in ("windows",)} | {"video": r["route"] in have} for r in work.results]
+  small = [{k: v for k, v in r.items() if k not in ("windows",)} | {"video": r["route"] in have, "atc": brief(work.atc.get(r["route"]))}
+           for r in work.results]
   return packed({"version": work.version, "state": work.state, "drives": small,
                  "parts": {k: {"name": n, "weight": w} for k, (n, w, _) in score.PARTS.items()},
                  "metrics": {k: {"unit": u, "name": n} for k, (u, n) in score.METRICS.items()}})
+
+
+def brief(a):
+  return a and {k: a[k] for k in ("count", "changed", "low")}
+
+
+async def atc_all(_):
+  """Every turn of every drive, for the table."""
+  labels = {r["route"]: r for r in work.results}
+  out = []
+  for route, a in work.atc.items():
+    r = labels.get(route)
+    if r and a["turns"]:
+      out.append({"route": route, "label": r["label"], "start": r["start"], **{k: a[k] for k in ("git", "t0", "match", "low", "turns")}})
+  return packed({"code": carcode.code_id(carcode.NOW), "drives": sorted(out, key=lambda x: -(x["start"] or 0)), "items": judge.ITEMS, "verdicts": judge.VERDICTS})
+
+
+trying = threading.Lock()
+
+
+def try_settings(route, segments, settings):
+  with trying:
+    if not os.path.exists(judge.result_path(route, carcode.code_id(carcode.NOW), settings)):
+      with Pool(1, initializer=ingest.low_priority) as pool:              # the car's code is loaded in a process of its own
+        _, err = pool.apply(judge._job, ((route, segments, [carcode.NOW], settings),))
+      if err:
+        raise RuntimeError(err)
+    return judge.summary(route, segments, settings, lanes=True)
+
+
+async def atc(request):
+  """?turn_speed=20&turn_end=3&decel=25 runs the working folder with other settings."""
+  route = checked(ROUTE_RE, request.match_info["route"])
+  segments = available().get(route)
+  if not segments or not judge.ready(route, segments):
+    raise web.HTTPNotFound()
+  limits, settings = {"turn_speed": (10, 60), "turn_end": (0, 30), "decel": (10, 35)}, {}
+  for k, v in request.query.items():
+    if k not in limits or not v.isdigit() or not limits[k][0] <= int(v) <= limits[k][1]:
+      raise web.HTTPBadRequest()
+    settings[k] = int(v)
+  if settings:
+    return packed(await asyncio.to_thread(try_settings, route, segments, settings))
+  return packed(await asyncio.to_thread(judge.summary, route, segments, None, True))
+
+
+# *** map ***
+
+async def map_tile(request):
+  level, x, y = (int(request.match_info[k]) for k in ("level", "x", "y"))
+  data = await asyncio.to_thread(mapdata.tile, level, x, y)
+  if data is None:
+    raise web.HTTPNotFound()
+  response = packed(data)
+  response.headers["Cache-Control"] = "max-age=86400"
+  return response
+
+
+async def places(request):
+  route = checked(ROUTE_RE, request.match_info["route"])
+  segments = available().get(route)
+  if not segments:
+    raise web.HTTPNotFound()
+  return packed(await asyncio.to_thread(mapdata.places, route, segments))
 
 
 async def state(_):
@@ -294,6 +384,8 @@ def application():
     web.get("/api/drives", drives), web.get("/api/state", state), web.post("/api/refresh", refresh),
     web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
+    web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
+    web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/own", get_own), web.post("/api/own/{route}", set_own),
   ])
   return app

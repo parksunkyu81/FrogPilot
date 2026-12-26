@@ -14,11 +14,12 @@ const get = async (url) => {
   return r;
 };
 const mmss = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const wall = (start, t, seconds = true) => { const d = new Date((start + t) * 1000), two = (x) => String(x).padStart(2, "0"); return `${two(d.getHours())}:${two(d.getMinutes())}` + (seconds ? ":" + two(d.getSeconds()) : ""); };
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const lower = (a, x) => { let l = 0, h = a.length; while (l < h) { const m = (l + h) >> 1; a[m] <= x ? l = m + 1 : h = m; } return Math.max(0, l - 1); };
 
 let app = { drives: [], parts: {}, metrics: {} }, own = {}, version = -1;
-let D = null, R = null;                 // the open drive: signals, and its score
+let D = null, R = null, A = null;       // the open drive: signals, its score, and the ATC check
 let cur = 0, playing = false, rate = 1, tab = "scenes", opening = 0;
 let seg = -1, F = null;                 // segment being played, and its overlay
 const cache = new Map();                // overlay per segment
@@ -38,9 +39,9 @@ async function loadDrives() {
     box.append(el("button", { class: "drive", role: "option", "data-route": r.route, "aria-selected": D && D.route === r.route, onclick: () => openDrive(r.route) },
       el("span", {}, r.start ? r.label.slice(11) : r.route.slice(0, 8)),
       el("b", {}, r.total === null ? "-" : r.total.toFixed(0)),
-      el("small", {}, `${r.km.toFixed(1)}km` + (r.turns ? ` · ATC 회전 ${r.turns.filter((q) => q.scored).length}` : " · 2km 미만") + (r.video ? "" : " · 영상 없음"))));
+      el("small", {}, `${r.km.toFixed(1)}km` + (r.atc ? driveCheck(r.atc) : "") + (r.total === null ? " · 2km 미만" : "") + (r.video ? "" : " · 영상 없음"))));
   }
-  if (D) { R = app.drives.find((r) => r.route === D.route) || R; showScore(); }
+  if (D) { R = app.drives.find((r) => r.route === D.route) || R; showScore(); loadCheck(D.route); }
   else {
     const first = app.drives.find((r) => r.video && r.total !== null) || app.drives[0];
     if (first) openDrive(first.route);
@@ -82,6 +83,9 @@ async function openDrive(route) {
   D.capKph = D.signals.cap.map((x) => x > 0 && x < 200 ? x : null);
   D.cmd = D.signals.accel_cmd.map((x, i) => D.signals.long[i] > 0 ? x : null);
   D.planOn = D.plan.map((x, i) => D.signals.lat[i] > 0 ? x : null);
+  A = null; D.capPc = D.t.map(() => null); D.latchPc = null;
+  loadCheck(route);
+  mapOpen();
   cache.clear();
   seg = -1; F = null; cur = 0; drawn = null;
   for (const v of [front, rear]) { v.classList.remove("on"); v.removeAttribute("src"); v.load(); v.seg = null; }
@@ -116,6 +120,7 @@ function showList() {
   const box = $("list");
   box.replaceChildren();
   const none = (s) => box.append(el("p", {}, el("small", {}, s)));
+  if (tab === "turns") return showTurns(box, none);
   if (!R || !R.scenes) return none("점수를 낸 주행이 아닙니다.");
   if (tab === "scenes") {
     for (const s of R.scenes) {
@@ -124,14 +129,6 @@ function showList() {
         el("span", {}, s.why[0], ...(s.why.length > 1 ? [el("small", {}, s.why.slice(1).join(", "))] : [])), el("span", {}, `-${s.points.toFixed(1)}`)));
     }
     if (!R.scenes.length) none("감점된 장면이 없습니다.");
-  } else if (tab === "turns") {
-    for (const q of R.turns) {
-      const t = q.t - D.t0, why = [];
-      why.push(q.lead === null ? "신호 없음" : `신호 ${q.lead.toFixed(1)}초 전`, `진입 ${q.speed.toFixed(0)}km/h (목표 ${q.target.toFixed(0)})`, `손 놓고 ${Math.round(q.auto * 100)}%`);
-      box.append(el("button", { class: "item", onclick: () => seek(t - 15, true) }, el("span", {}, mmss(t)),
-        el("span", {}, `${q.side === "left" ? "좌회전" : "우회전"} ${q.angle}°`, el("small", {}, why.join(" · "))), el("span", {}, q.scored ? `${q.score}점` : "직접 운전")));
-    }
-    if (!R.turns.length) none("내비 안내를 받고 돈 회전이 없습니다.");
   } else {
     for (const [k, m] of Object.entries(app.metrics)) {
       const names = { track: "계획한 길과의 차이", latjerk: "좌우 흔들림", center: "차로 안 흔들림 폭", jerk: "가감속 변화", harsh: "급한 가감속 비율", brake: "브레이크", gas: "가스", steer: "핸들 잡기" };
@@ -240,9 +237,9 @@ function tick(now) {
 
 // *** drawing ***
 function fit(c) {
-  const w = c.clientWidth, h = c.id === "overlay" ? c.clientHeight : +c.getAttribute("data-h") || (c.dataset.h = c.getAttribute("height"), +c.dataset.h);
+  const w = c.clientWidth, h = c.id === "overlay" || c.id === "map" ? c.clientHeight : +c.getAttribute("data-h") || (c.dataset.h = c.getAttribute("height"), +c.dataset.h);
   const k = devicePixelRatio || 1;
-  if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); c.style.height = c.id === "overlay" ? "" : h + "px"; }
+  if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); c.style.height = c.id === "overlay" || c.id === "map" ? "" : h + "px"; }
   const g = c.getContext("2d");
   g.setTransform(k, 0, 0, k, 0, 0);
   g.clearRect(0, 0, w, h);
@@ -294,6 +291,7 @@ const ATC = (s) => {
   const kind = /^turn/.test(s) ? `${side}회전` : /fork/.test(s) ? `${side}측 갈림길` : /^atc/.test(s) ? `${side}측 차선으로` : /uturn|u-turn/.test(s) ? "유턴" : s;
   return kind + (/prepare/.test(s) ? " 준비" : "");
 };
+const SIGNAL = (x) => x > 0 ? (x === 1 ? "좌회전 켜짐" : "우회전 켜짐") : "꺼짐";
 const TURN = { 1: "좌회전", 2: "우회전", 3: "왼쪽 갈림길", 4: "오른쪽 갈림길", 7: "유턴" };
 
 function drawHud() {
@@ -306,14 +304,14 @@ function drawHud() {
   const info = at("info"), latch = at("latch"), target = at("atc_target"), acap = at("cap");
   const rows = [["안내", info > 0 ? `${TURN[info] || "안내 " + info} ${at("dist").toFixed(0)}m` : "없음"], ["단계", ATC(textAt("atc"))],
     ["속도", acap > 0 && acap < 200 ? `상한 ${acap.toFixed(0)}` + (target > 0 ? ` → 목표 ${target.toFixed(0)}km/h` : "km/h") : "제한 없음"],
-    ["회전 신호", latch > 0 ? (latch === 1 ? "좌회전 켜짐" : "우회전 켜짐") : "꺼짐"], ["도로", textAt("road") || "-"], ["다음", textAt("tbt") || "-"]];
+    ["회전 신호", SIGNAL(latch)], ...(D.latchPc ? [["지금 코드", SIGNAL(D.latchPc[lower(D.t, cur)])]] : []), ["도로", textAt("road") || "-"], ["다음", textAt("tbt") || "-"]];
   $("atc-now").replaceChildren(...rows.flatMap(([a, b]) => [el("dt", {}, a), el("dd", {}, b)]));
-  $("clock").textContent = `${mmss(cur)} / ${mmss(D.end)}` + (D.start ? ` · ${new Date((D.start + cur) * 1000).toLocaleTimeString("ko-KR", { hour12: false })}` : "");
+  $("clock").textContent = `${mmss(cur)} / ${mmss(D.end)}` + (D.start ? ` · ${wall(D.start, cur)}` : "");
 }
 
 const SPAN = 60;                        // [s] shown by the graphs, the cursor in the middle
 const graphs = {
-  "g-speed": { legend: "lg-speed", unit: "km/h", digits: 0, min: 0, floor: 40, step: 20, lines: () => [["속도", D.kph, C.s1], ["속도 상한", D.capKph, C.s2], ["앞차", D.leadKph, C.s3]] },
+  "g-speed": { legend: "lg-speed", unit: "km/h", digits: 0, min: 0, floor: 40, step: 20, lines: () => [["속도", D.kph, C.s1], ["속도 상한", D.capKph, C.s2], ["앞차", D.leadKph, C.s3], ["상한 (지금 코드)", D.capPc, C.s2, [3, 4]]] },
   "g-steer": { legend: "lg-steer", unit: "m/s²", digits: 2, sym: 1, step: 1, lines: () => [["실제", D.real, C.s1], ["계획", D.planOn, C.s2]] },
   "g-accel": { legend: "lg-accel", unit: "m/s²", digits: 2, sym: 2, step: 1, lines: () => [["실제", D.signals.a, C.s1], ["명령", D.cmd, C.s2]] },
 };
@@ -335,8 +333,8 @@ function drawGraph(id) {
     g.fillStyle = C["ink-2"]; g.fillText(String(Math.round(y * 100) / 100), LEFT - 6, Y(y));
   }
   g.lineWidth = 2; g.lineJoin = g.lineCap = "round";
-  for (const [, y, color] of [...lines].reverse()) {
-    g.strokeStyle = color; g.beginPath();
+  for (const [, y, color, dash] of [...lines].reverse()) {
+    g.setLineDash(dash || []); g.strokeStyle = color; g.beginPath();
     let pen = false;
     for (let i = i0; i <= i1; i++) {
       if (y[i] === null || (i > i0 && D.t[i] - D.t[i - 1] > .5)) pen = false;
@@ -347,12 +345,13 @@ function drawGraph(id) {
     }
     g.stroke();
   }
+  g.setLineDash([]);
   cursor(g, w, h);
 }
 function cursor(g, w, h) {
   g.strokeStyle = C.ink; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(xOf(cur, w)) + .5, 0); g.lineTo(Math.round(xOf(cur, w)) + .5, h); g.stroke();
 }
-const lanes = [["조향", (i, s) => s.lat[i] > 0, "s1"], ["가감속", (i, s) => s.long[i] > 0, "s1"], ["회전 신호", (i, s) => s.latch[i] > 0, "s1"], ["깜빡이", (i, s) => s.lb[i] > 0 || s.rb[i] > 0, "s2"],
+const lanes = [["조향", (i, s) => s.lat[i] > 0, "s1"], ["가감속", (i, s) => s.long[i] > 0, "s1"], ["회전 신호", (i, s) => s.latch[i] > 0, "s1"], ["지금 코드", (i) => D.latchPc && D.latchPc[i] > 0, "s3"], ["깜빡이", (i, s) => s.lb[i] > 0 || s.rb[i] > 0, "s2"],
   ["브레이크", (i, s) => s.brake[i] > 0, "s2"], ["가스", (i, s) => s.gas[i] > 0, "s2"], ["핸들 잡음", (i, s) => s.pressed[i] > 0, "s2"]];
 function drawState() {
   const [g, w, h] = fit($("g-state")), [a, b] = view(), i0 = lower(D.t, a), i1 = lower(D.t, b), row = h / lanes.length;
@@ -382,20 +381,6 @@ function drawScrub() {
   if (R && R.scenes) for (const s of R.scenes) { const x = X(s.t - D.t0); g.fillStyle = C.critical; g.beginPath(); g.moveTo(x - 5, 2); g.lineTo(x + 5, 2); g.lineTo(x, 11); g.fill(); }
   if (R && R.turns) { g.textAlign = "center"; g.textBaseline = "top"; g.fillStyle = C.ink; for (const q of R.turns) g.fillText(q.side === "left" ? "↰" : "↱", X(q.t - D.t0), 12); }
   g.fillStyle = C.ink; g.fillRect(X(cur) - 1, 0, 2, h);
-}
-function drawMap() {
-  const [g, w, h] = fit($("map")), p = D.gps;
-  if (p.length < 2) { g.fillStyle = C["ink-2"]; g.fillText("GPS 기록이 없습니다.", 4, 16); return; }
-  if (!D.box) { let a = 90, b = -90, c = 180, d = -180; for (const [, y, x] of p) { a = Math.min(a, y); b = Math.max(b, y); c = Math.min(c, x); d = Math.max(d, x); } D.box = [a, b, c, d]; }
-  const [a, b, c, d] = D.box, kx = Math.cos((a + b) / 2 * Math.PI / 180), s = Math.min((w - 20) / Math.max((d - c) * kx, 1e-5), (h - 20) / Math.max(b - a, 1e-5));
-  const P = ([, y, x]) => [w / 2 + (x - (c + d) / 2) * kx * s, h / 2 - (y - (a + b) / 2) * s];
-  g.strokeStyle = C["ink-2"]; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath();
-  p.forEach((q, i) => { const [x, y] = P(q); i && q[0] - p[i - 1][0] < 20 ? g.lineTo(x, y) : g.moveTo(x, y); });
-  g.stroke();
-  const time = p.map((q) => q[0]);
-  if (R && R.turns) for (const q of R.turns) { const [x, y] = P(p[lower(time, q.t - D.t0)]); g.fillStyle = C.s2; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
-  const [x, y] = P(p[lower(time, cur)]);
-  g.fillStyle = C.s1; g.strokeStyle = C.surface; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.stroke();
 }
 function draw() {
   if (!D) return;
@@ -498,14 +483,14 @@ $("own-score").onchange = async (e) => {
   if (r.ok) { own = await r.json(); e.target.value = x ?? ""; }
 };
 addEventListener("keydown", (e) => {
-  if (/INPUT|SELECT/.test(e.target.tagName) || $("trend").open) return;
+  if (/INPUT|SELECT/.test(e.target.tagName) || $("trend").open || $("check").open) return;
   const keys = { " ": toggle, ArrowLeft: () => seek(cur - (e.shiftKey ? .05 : 5)), ArrowRight: () => seek(cur + (e.shiftKey ? .06 : 5)), "[": () => jump(-1), "]": () => jump(1) };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });
 addEventListener("resize", () => D && draw());
 
-(async () => {
+async function begin() {
   own = await (await get("/api/own")).json().catch(() => ({}));
   requestAnimationFrame(tick);
   watchWork();
-})();
+}
