@@ -15,7 +15,16 @@ Everything after that, and every start under MIN_SPEED_MS (launches), is unchang
 EquinoxCeilingRelease does the same after engine braking (equinox_engine_brake.py) lets go of the pedal, which then
 rises at the same limited rate. 2026-12-24 evening: with the integrator held only under the ceiling, each release added
 to the request, 0.9 -> 2.0 m/s^2 over ten of them, and the car jumped to 2 m/s^2 on a 0.7 plan.
+
+EquinoxResponseWait covers what is left once the pedal is there: the car itself answers late. The feedforward (equinox_catch_up.py)
+hands over the pedal the plan needs at once, but the integrator added the same acceleration again until the car moved.
+00000050 919 s: command 0.28 -> 0.41 in 0.8 s while the car had not answered yet, then 1.8 m/s^2 at 921 s. 0000004e 296 and
+306 s: the command also peaked at 0.41, the car at 1.6 and 1.2 m/s^2. The integrator now compares the car with the plan as
+the car can follow it, RESPONSE_TAU_S behind. What the car still misses after that is filled in as before. A plan under
+zero counts at once, so easing off is not later, and launches under MIN_SPEED_MS are unchanged.
 """
+import numpy as np
+
 MIN_SPEED_MS = 10. / 3.6
 PEDAL_ON = 0.001      # pedal units
 CAUGHT_UP = 0.01      # pedal units under the request
@@ -24,6 +33,7 @@ SETTLED_S = 0.12      # no rise for three 25 Hz steps: caught up
 ZERO_S = 0.6          # past the 0.3 s hold and still no pedal: none is being asked for
 MAX_S = 3.0
 RELEASE_SETTLED_S = 0.2   # as SETTLED_S, plus the time the release takes to reach the pedal
+RESPONSE_TAU_S = 0.5      # the car's 0.3 s delay + 0.2 s lag (tuning-log.md 2026-12-16); 0.6-0.7 s in the drives above
 
 
 class EquinoxPedalResume:
@@ -79,3 +89,25 @@ class EquinoxCeilingRelease:
         self.active = False
     self.pedal_last = pedal_sent
     return self.active
+
+
+class EquinoxResponseWait:
+  def __init__(self):
+    self.expected = None   # m/s^2, the plan as the car can have followed it by now
+
+  def reset(self):
+    self.expected = None
+
+  def update(self, a_target: float, a_ego: float, v_ego: float, held: bool, dt: float) -> float:
+    """The acceleration error for the integrator, never larger than the plan's own and never of the other sign.
+    held: the pedal is still on its way (the two classes above), so the car's answer has not started."""
+    error = a_target - a_ego
+    if v_ego < MIN_SPEED_MS:
+      self.expected = a_target
+    elif self.expected is None or held:
+      self.expected = min(a_target, a_ego)
+    else:
+      self.expected += (a_target - self.expected) * dt / (RESPONSE_TAU_S + dt)
+    if error < 0. and a_target < 0.:
+      return error
+    return float(np.clip(self.expected - a_ego, min(error, 0.), max(error, 0.)))

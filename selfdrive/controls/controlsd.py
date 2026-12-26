@@ -26,7 +26,7 @@ from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
 from openpilot.frogpilot.controls.lib.equinox_catch_up import PedalFeedforward
 from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
-from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxCeilingRelease, EquinoxPedalResume
+from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxCeilingRelease, EquinoxPedalResume, EquinoxResponseWait
 from openpilot.frogpilot.controls.lib.equinox_steer_cutoff import EquinoxSteerCutoff
 from openpilot.frogpilot.controls.lib.equinox_turn_help import (EquinoxTurnHelp, EquinoxTurnOppositeLimit, plan_floor, signal_turn_dir,
                                                                   turn_dir_from_desire, turn_is_done, turn_is_far)
@@ -71,6 +71,7 @@ class Controls:
       self.equinox_pedal_resume = EquinoxPedalResume()
       self.equinox_ceiling_release = EquinoxCeilingRelease()
       self.LoC.equinox_feedforward = PedalFeedforward()
+      self.LoC.equinox_response = EquinoxResponseWait()
     self.VM = VehicleModel(self.CP)
     self.LaC: LatControl
     if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
