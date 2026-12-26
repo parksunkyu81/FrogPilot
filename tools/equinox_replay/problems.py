@@ -8,7 +8,6 @@ import events
 import judge
 
 LIB = "frogpilot/controls/lib/"
-SAME_S = 5.          # [s]
 #        id          title                                 area         replay  where the cause usually is
 KINDS = {
   "signal": ("회전 신호가 없거나 늦음", "ATC", True, (LIB + "equinox_desire.py", LIB + "equinox_auto_turn_control.py")),
@@ -34,9 +33,9 @@ RULES = {**judge.RULES, **events.RULES}          # {kind: what makes a moment a 
 SIDE = {"left": "좌회전", "right": "우회전"}
 
 
-def collect(results, atc):
+def collect(results, atc, every=False):
   """results: score.score_all(). atc: {route: judge.summary()}. [{id, title, area, replay, rule, drives, moments, fixed}], the worst first.
-  A moment has a level: 2 is clearly past the limit of its rule, 1 is past it."""
+  A moment has a level: 2 is clearly past the limit of its rule, 1 is past it. every: also the kinds without a moment (for cases.sort())."""
   found = {k: {"id": k, "title": t, "area": a, "replay": r, "rule": RULES[k], "worst": 0, "drives": 0, "moments": [], "fixed": 0}
            for k, (t, a, r, _) in KINDS.items()}
 
@@ -66,44 +65,13 @@ def collect(results, atc):
       found["ghost"]["fixed"] += max(0, len(check["ghosts"]["car"] or []) - len(ghosts or []))
     for e in r.get("events") or []:
       late = e["kind"] == "help" and any(abs(t - e["t"]) < 1. for t in solved)
-      add(e["kind"], r, e["t"], e["text"] + (" (그때는 신호가 늦었고, 신호는 지금 코드에서 해결됨)" if late else ""), e["level"])
+      add(e["kind"], r, e["t"], e["text"] + (" (그때는 신호가 늦었고, 신호는 지금 코드에서 해결됨)" if late else ""), e["level"], **{k: e.get(k) for k in ("kph", "turn", "way")})
   out = []
   for p in found.values():
-    if not p["moments"] and not p["fixed"]:
+    if not p["moments"] and not p["fixed"] and not every:
       continue
     p["moments"].sort(key=lambda m: (-m["level"], -(m["start"] or 0), m["t"]))
     p["worst"] = sum(m["level"] > 1 for m in p["moments"])
     p["drives"] = len({m["route"] for m in p["moments"]})
     out.append(p)
   return sorted(out, key=lambda p: (not p["moments"], -p["worst"], -len(p["moments"])))
-
-
-def mark(found, marks):
-  """Adds what the AI has fixed. A moment the replay confirms is gone from the list: it comes back as done, for the owner to see. One that
-  only the road can confirm stays, with the mark."""
-  by = {p["id"]: p for p in found}
-  here = set()
-  for key, q in list(marks.items()):             # an event found by other limits since then can start a little earlier or later
-    kind, route, t = q["moment"]["kind"], q["moment"]["route"], q["moment"]["t"]
-    if kind in events.RULES:
-      del marks[key]
-      near = [m for m in by.get(kind, {"moments": []})["moments"] if m["route"] == route and abs(m["t"] - t) < SAME_S]
-      if near:
-        marks[min(near, key=lambda m: abs(m["t"] - t))["key"]] = q
-  for p in found:
-    p["done"] = []
-    for m in p["moments"]:
-      if m["key"] in marks:
-        here.add(m["key"])
-        q = marks[m["key"]]
-        m["ai"] = {"job": q["job"], "in_car": q["in_car"], "sure": False, "fixed": q["fixed"]}
-  for key, q in marks.items():
-    kind = q["moment"]["kind"]
-    if key in here or kind not in KINDS or not q["fixed"]:
-      continue
-    if kind not in by:
-      title, area, replay, _ = KINDS[kind]
-      by[kind] = {"id": kind, "title": title, "area": area, "replay": replay, "rule": RULES[kind], "worst": 0, "drives": 0, "moments": [], "fixed": 0, "done": []}
-      found.append(by[kind])
-    by[kind]["done"].append({**q["moment"], "ai": {"job": q["job"], "in_car": q["in_car"], "sure": True, "fixed": True}})
-  return found

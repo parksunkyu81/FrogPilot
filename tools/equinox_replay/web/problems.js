@@ -1,6 +1,6 @@
 "use strict";
 // Problems of every drive in one list, and the AI fix: choose, run, read the result, apply or throw away.
-let P = null, picked = new Set(), openKinds = new Set(), area = "전체", recent = 10, job = null, jobTimer = 0;
+let P = null, picked = new Set(), openKinds = new Set(), openCases = new Set(), area = "전체", recent = 10, job = null, jobTimer = 0;
 const RUN = ["copy", "base", "ai", "verify", "push"], RUN_NAMES = ["코드 복사", "고치기 전 검사", "AI가 원인 분석과 수정", "고친 뒤 검사", "커밋과 푸시"], LIVE = [...RUN, "waiting", "removing"];
 const post = async (url, data) => {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data || {}) });
@@ -35,15 +35,15 @@ function shown() {
   const routes = [...app.drives].filter((r) => r.start).sort((a, b) => b.start - a.start).map((r) => r.route), keep = recent ? new Set(routes.slice(0, recent)) : null;
   return P.problems.filter((p) => area === "전체" || p.area === area).map((p) => {
     const moments = keep ? p.moments.filter((m) => keep.has(m.route)) : p.moments;
-    const done = (p.done || []).filter((m) => !keep || keep.has(m.route));
-    return { ...p, moments, done, worst: moments.filter((m) => m.level > 1).length, drives: new Set(moments.map((m) => m.route)).size };
-  }).filter((p) => p.moments.length || p.done.length).sort((a, b) => b.worst - a.worst || b.moments.length - a.moments.length);
+    const aside = p.aside.filter((m) => !keep || keep.has(m.route)), again = moments.filter((m) => m.case === "again").length;
+    return { ...p, moments, aside, again, worst: moments.filter((m) => m.level > 1).length, drives: new Set(moments.map((m) => m.route)).size };
+  }).filter((p) => p.moments.length || p.aside.length).sort((a, b) => (b.again > 0) - (a.again > 0) || b.worst - a.worst || b.moments.length - a.moments.length);
 }
 
 function drawProblems() {
   if (!P) return;
   const list = shown(), fixed = P.problems.reduce((s, p) => s + p.fixed, 0), areas = ["전체", ...new Set(P.problems.map((p) => p.area))];
-  $("problems-note").replaceChildren(el("small", {}, `정해진 기준값을 넘은 장면만 종류별로 모았습니다. 기준은 제목 아래에 있고, 많이 넘은 장면은 '심함'입니다. 종합 점수의 감점 장면과는 다릅니다. ATC 회전은 지금 코드로 다시 판정한 결과입니다.` + (fixed ? ` 차에서는 불합격이었지만 지금 코드에서 해결된 항목 ${fixed}개는 뺐습니다.` : "")));
+  $("problems-note").replaceChildren(el("small", {}, `정해진 기준값을 넘은 장면만 종류별로 모았습니다. 기준은 제목 아래에 있고, 많이 넘은 장면은 '심함'입니다. 종합 점수의 감점 장면과는 다릅니다. ATC 회전은 지금 코드로 다시 판정한 결과입니다. 이미 고친 장면과 코드로 고칠 수 없는 장면은 발생 횟수에서 빼고, 펼치면 아래에 따로 보입니다.` + (fixed ? ` 차에서는 불합격이었지만 지금 코드에서 해결된 항목 ${fixed}개는 뺐습니다.` : "")));
   const button = (name, on, go) => el("button", { "aria-pressed": on, onclick: () => { go(); drawProblems(); } }, name);
   $("problems-filter").replaceChildren(...[[5, "최근 주행 5개"], [10, "최근 주행 10개"], [0, "모든 주행"]].map(([n, name]) => button(name, recent === n, () => { recent = n; dropHidden(); })),
     el("span", {}, " "), ...areas.map((a) => button(a, area === a, () => { area = a; dropHidden(); })));
@@ -55,30 +55,44 @@ function drawProblems() {
 // what cannot be seen is not sent to the AI
 function dropHidden() { const seen = new Set(shown().flatMap((p) => p.moments.map((m) => m.key))); picked = new Set([...picked].filter((k) => seen.has(k))); }
 
+// moments that are no problem any more, or never were one of the code: set apart below the others
+const ASIDE = [["checking", "수정됨, 확인 중", "수정 전 코드로 달린 장면입니다. 앞으로의 주행에서 다시 나는지 봅니다."], ["solved", "해결됨", "고친 뒤 다시 나지 않았거나, 재생으로 해결을 확인했습니다."],
+  ["limit", "코드로 못 고침", "AI가 로그에서 본 원인이 조향 힘의 한계, 운전자, 내비, 노면인 장면입니다."]];
+const chip = (kind, text) => el("span", { class: "case-badge " + kind }, text);
+const fixText = (m) => m.fix ? `수정 ${m.fix.commit.slice(0, 9)} (${m.fix.date})` : "";
+
 function drawProblem(p) {
   const n = p.moments.filter((m) => picked.has(m.key)).length, open = openKinds.has(p.id);
-  const marked = p.moments.filter((m) => m.ai && m.ai.fixed).length + p.done.length;
   const all = el("input", { type: "checkbox", "aria-label": p.title + " 고르기", onchange: (e) => { for (const m of p.moments) e.target.checked ? picked.add(m.key) : picked.delete(m.key); drawProblems(); } });
   all.disabled = !p.moments.length; all.checked = n > 0 && n === p.moments.length; all.indeterminate = n > 0 && n < p.moments.length;
   const flip = () => { open ? openKinds.delete(p.id) : openKinds.add(p.id); drawProblems(); };
-  const box = el("div", { class: "problem" + (n ? " on" : "") }, el("div", { class: "head" }, all,
-    el("button", { class: "name", onclick: flip }, p.title, ...(marked ? [badge(`AI 수정됨 ${marked}`)] : []), el("small", {}, `${p.area} · ${p.replay ? "고친 뒤 재생으로 확인됨" : "효과는 실제 주행으로 확인"}`), el("small", { class: "rule" }, `기준: ${p.rule}`)),
+  const chips = [...(p.again ? [chip("again", `다시 발생 ${p.again}`)] : []), ...ASIDE.flatMap(([id, name]) => { const k = p.aside.filter((m) => m.case === id).length; return k ? [chip(id, `${name} ${k}`)] : []; })];
+  const box = el("div", { class: "problem" + (n ? " on" : "") + (p.moments.length ? "" : " quiet") }, el("div", { class: "head" }, all,
+    el("button", { class: "name", onclick: flip }, p.title, ...chips, el("small", {}, `${p.area} · ${p.replay ? "고친 뒤 재생으로 확인됨" : "효과는 실제 주행으로 확인"}`), el("small", { class: "rule" }, `기준: ${p.rule}`)),
     el("div", { class: "num" }, `${p.moments.length}번`, el("small", {}, "발생")), el("div", { class: "num" }, `${p.drives}개`, el("small", {}, "주행")),
     el("div", { class: "num" }, `${p.worst}번`, el("small", {}, "심함")),
     el("button", { class: "fold", "aria-expanded": open, "aria-label": p.title + " 장면 보기", onclick: flip }, open ? "▲" : "▼")));
-  const stamp = (m) => el("span", {}, m.start ? m.label.slice(5, 10) + (m.t0 === null ? "" : " " + wall(m.start, m.t - m.t0)) : m.route.slice(0, 8));
+  if (!open) return box;
+  const stamp = (m) => el("span", {}, m.start ? m.label.slice(5, 10) + (m.t0 == null ? "" : " " + wall(m.start, m.t - m.t0)) : m.route.slice(0, 8));
   const look = (m) => el("button", { onclick: () => { showView("play"); openAt(m.route, m.t); } }, "보기");
-  if (open) box.append(el("div", { class: "moments" }, ...p.moments.map((m) => {
+  const back = (m, on, name) => el("button", { onclick: async (e) => { say(""); e.target.disabled = true; try { await post("/api/problems/back", { key: m.key, on }); } catch (x) { say(x); } loadProblems(); } }, name);
+  const small = (...parts) => { const text = parts.filter(Boolean).join(" · "); return text ? [el("small", { class: "why" }, text)] : []; };
+  if (p.moments.length) box.append(el("div", { class: "moments" }, ...p.moments.map((m) => {
     const c = el("input", { type: "checkbox", "aria-label": "이 장면 고르기", onchange: (e) => { e.target.checked ? picked.add(m.key) : picked.delete(m.key); drawProblems(); } });
     c.checked = picked.has(m.key);
-    return el("div", { class: "moment" }, c, stamp(m), el("span", {}, m.text, ...(m.ai && !m.ai.fixed ? [el("small", {}, " AI가 봤지만 고치지 못함")] : m.ai ? [badge("AI 수정됨"), el("small", {}, p.replay ? " 지금 코드에서 아직 남아 있습니다" : " 실제 주행으로 확인이 필요합니다" + inCar(m))] : [])),
-      el("span", { class: "num" + (m.level > 1 ? " worst" : "") }, m.level > 1 ? "심함" : ""), look(m));
-  }), ...p.done.map((m) => el("div", { class: "moment done" }, el("span", { class: "tick" }, "✓"), stamp(m), el("span", {}, m.text, badge("AI 수정됨"), el("small", {}, " 재생에서 해결 확인" + inCar(m))), el("span", {}), look(m)))));
+    return el("div", { class: "moment" }, c, stamp(m), el("span", {}, m.text, ...(m.case === "again" ? [chip("again", "다시 발생")] : []),
+      ...small(m.note, fixText(m), m.looked && "AI가 봤지만 고치지 못함" + (m.why ? ": " + m.why : ""), m.back && "직접 다시 문제로 돌린 장면")),
+      el("span", { class: "num" + (m.level > 1 ? " worst" : "") }, m.level > 1 ? "심함" : ""), el("span", { class: "acts" }, ...(m.back ? [back(m, false, "되돌리기 취소")] : []), look(m)));
+  })));
+  for (const [id, name, about] of ASIDE) {
+    const those = p.aside.filter((m) => m.case === id), key = p.id + id, on = openCases.has(key);
+    if (!those.length) continue;
+    box.append(el("div", { class: "aside" }, el("button", { class: "aside-head", "aria-expanded": on, onclick: () => { on ? openCases.delete(key) : openCases.add(key); drawProblems(); } }, `${on ? "▲" : "▼"} ${name} ${those.length}번`, el("small", {}, " " + about)),
+      ...(on ? those.map((m) => el("div", { class: "moment aside-row" }, el("span", { class: "tick" }, id === "solved" ? "✓" : ""), stamp(m), el("span", {}, m.text, ...small(m.why, fixText(m), m.note)),
+        el("span", {}), el("span", { class: "acts" }, ...(m.sure ? [] : [back(m, true, "다시 문제로 보기")]), look(m)))) : [])));
+  }
   return box;
 }
-
-const badge = (text) => el("span", { class: "ai-badge" }, "✓ " + text);
-const inCar = (m) => m.ai.in_car ? " · 콤마3에 들어감" : " · 콤마3에는 아직";
 
 function drawBar(list = P ? shown() : []) {
   const kinds = list.filter((p) => p.moments.some((m) => picked.has(m.key))), busy = job && (RUN.includes(job.step) || job.step === "ready"), ai = P && P.ai;

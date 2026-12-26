@@ -19,14 +19,15 @@ import threading
 import time
 
 import carcode
+import cases
 import judge
 import ship
+from cases import CAR_CODE
 from config import CACHE, HERE, REPO
 from problems import KINDS, RULES
 
 DIR = os.path.join(CACHE, "fix")
 TOOL = os.path.join(HERE, "fixtool.py").replace("\\", "/")
-CAR_CODE = ("frogpilot/", "selfdrive/", "opendbc_repo/opendbc/car/gm/")      # an AI fix may change these and nothing else
 COPIED = (*CAR_CODE, "common/", "docs/equinox/", ".claude/skills/equinox-auto-analyze/")       # uncommitted work the copy also gets
 FORBIDDEN = ("opendbc_repo/opendbc/safety/", "panda/")
 MAX_MOMENTS = 12
@@ -39,6 +40,7 @@ RUNNING = ("copy", "base", "ai", "verify", "push")
 ON_THE_WAY = ("waiting", "removing")          # the comma 3 is asked again and again
 SHIPPED = ("waiting", "in_car", "blocked")
 FIXED = ("applied", "push", *SHIPPED)          # the working folder has the fix
+WORDS = ("fixed", "limit", "unknown")          # what the AI may say of a moment it did not fix itself (cases.py)
 JOB_RE = re.compile(r"\d{8}-\d{6}")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -101,10 +103,16 @@ def brief(moments, note, base=None):
     mine = [m for m in moments if m["kind"] == k]
     lines += [f"### {title} ({area}), {len(mine)}번", f"문제로 본 기준: {RULES[k]}.", "볼 만한 파일: " + ", ".join(files),
               "재생으로 확인: " + ("된다. 고친 코드로 다시 계산할 수 있다." if replay else "안 된다. 로그 분석과 시험까지만 할 수 있고, 효과는 실제 주행으로만 알 수 있다.")]
-    lines += [f"- 주행 {m['route'][:8]}, 시각 {m['t']:.1f}, 그 주행의 코드 {m['git']}: {m['text']}" + (" (심함)" if m.get("level", 1) > 1 else "") for m in mine[:MAX_MOMENTS]]
+    lines += [f"- 주행 {m['route'][:8]}, 시각 {m['t']:.1f}, 그 주행의 코드 {m['git']}: {m['text']}" + (" (심함)" if m.get("level", 1) > 1 else "") +
+              (f" (수정 {m['fix']['commit'][:9]}이 들어간 코드인데 비슷한 장면이 또 났다)" if m.get("case") == "again" and m.get("fix") else "") for m in mine[:MAX_MOMENTS]]
     if len(mine) > MAX_MOMENTS:
-      lines.append(f"- 이 밖에 {len(mine) - MAX_MOMENTS}번 더")
+      lines.append(f"- 이 밖에 {len(mine) - MAX_MOMENTS}번 더: " + ", ".join(f"{m['route'][:8]} {m['t']:.1f}" for m in mine[MAX_MOMENTS:MAX_MOMENTS + 40]))
     lines.append("")
+  commits, after = cases.since([m["git"] for m in moments])
+  if commits:
+    lines += ["## 이 주행들 뒤에 들어간 수정 (새것이 위)", *(f"- {c}" for c in commits)]
+    lines += [f"- 주행 {r}: 위에서 {after[g]}개가 이 주행 뒤에 들어갔다." for r, g in dict.fromkeys((m["route"][:8], m["git"]) for m in moments) if g in after]
+    lines += ["원인이 이 가운데 하나로 이미 고쳐졌으면 다시 고치지 말고 그 커밋을 적는다.", ""]
   if note:
     lines += ["## 사용자가 덧붙인 말", note, ""]
   lines += [
@@ -122,7 +130,11 @@ def brief(moments, note, base=None):
     "- 커밋, 푸시, git pull, 콤마3 접속은 하지 않는다." + ("" if base else " CLAUDE.md의 세션 시작 절차도 따르지 않는다."),
     "- 근거가 부족하거나 고치면 다른 곳이 나빠지면 코드를 바꾸지 말고 이유를 적는다. 억지로 고치지 않는다.",
     "- 코드와 주석은 이 저장소의 방식대로 쓴다(들여쓰기 2칸, 영어 주석, 상수 옆에 근거가 된 주행과 시각).", "",
-    "## 마지막 글", ("" if base else "맨 끝에 두 줄을 이 형식 그대로 쓴다. `FIXED: ` 뒤에는 이번 변경으로 실제로 나아지는 장면만 `주행 시각`으로 쉼표로 나눠 쓰고(예: `FIXED: 0000004c 1030.1, 00000048 498.8`, 없으면 `FIXED: none`), "
+    "## 마지막 글", ("" if base else "맨 끝에 아래 줄들을 이 형식 그대로 쓴다. 먼저 look으로 확인한 장면마다 한 줄씩 `CAUSE: 주행 시각 = 구분 | 한 줄 이유`를 쓴다. 구분은 넷 중 하나다. "
+                      "`now`: 이번 변경으로 나아진다. `fixed 커밋`: 위 목록의 그 커밋이 같은 원인을 이미 고쳤다. `limit`: 차 코드가 원인이 아니거나 코드로 더 할 수 없다(조향 힘이 이미 최대, 운전자의 조작, 틀린 내비 안내, 노면). 로그의 값으로 확인했을 때만 쓴다. "
+                      "`unknown`: 원인을 모르거나, 코드가 원인인데 이번에 고치지 못했다. 확실하지 않으면 unknown으로 쓴다. 이유는 쉬운 한국어로 60자 이내로 쓴다. "
+                      "예: `CAUSE: 00000044 286.5 = fixed 24c7ca53 | 10km/h 아래에서 조향을 늦게 끔`, `CAUSE: 0000004f 235.5 = limit | 조향 힘이 이미 최대`. 보지 못한 장면은 쓰지 않는다. "
+                      "그다음 두 줄을 쓴다. `FIXED: ` 뒤에는 이번 변경으로 실제로 나아지는 장면만 `주행 시각`으로 쉼표로 나눠 쓰고(예: `FIXED: 0000004c 1030.1, 00000048 498.8`, 없으면 `FIXED: none`), "
                       "`COMMIT: ` 뒤에는 영어 커밋 제목(70자 이내, 명령문)을 쓴다. ") + "그 앞은 한국어로 쉽고 짧게 쓴다. 제목 없이 다음 순서로: 원인, 바꾼 것, 확인한 결과(숫자), 확인하지 못한 것과 실제 주행에서 볼 점."]
   return "\n".join(lines)
 
@@ -276,8 +288,9 @@ class Job:
         with open(os.path.join(self.dir, "ai.err"), encoding="utf8", errors="replace") as f:
           why = f.read()[-300:].strip() or tail[-300:]
       raise FixError(f"AI가 끝까지 일하지 못했습니다: {why}")
-    answer, title, fixed = split_answer(str(result.get("result") or ""))
-    self.save(answer=answer[:8000], title=title, addressed=None if fixed is None else [m["key"] for m in self.data["moments"] if (m["route"][:8], round(m["t"], 1)) in fixed])
+    answer, title, fixed, causes = split_answer(str(result.get("result") or ""))
+    keys = {(m["route"][:8], round(m["t"], 1)): m["key"] for m in self.data["moments"]}
+    self.save(answer=answer[:8000], title=title, causes={keys[k]: c for k, c in causes.items() if k in keys}, addressed=None if fixed is None else [m["key"] for m in self.data["moments"] if (m["route"][:8], round(m["t"], 1)) in fixed])
 
   def changes(self):
     """[[A, M or D, path]] of what the AI changed in the copy."""
@@ -568,17 +581,22 @@ def same(a, b):
 
 
 def split_answer(text):
-  """(the text for the owner, commit title or None, {(drive, time)} the AI says it fixed or None when it did not say)"""
-  title, fixed, lines = None, None, []
+  """(the text for the owner, commit title or None, {(drive, time)} the AI says it fixed or None when it did not say,
+  {(drive, time): {word, commit, why}} of the moments it did not fix)"""
+  title, fixed, causes, lines = None, None, {}, []
   for line in text.strip().splitlines():
-    if m := re.fullmatch(r"\W*(COMMIT|FIXED):\W*?\s*(.*?)[`*\s]*", line):
+    if m := re.fullmatch(r"\W*CAUSE:\W*([0-9a-f]{8})\s+(\d+(?:\.\d+)?)\s*=\s*`?(\w+)`?\s*`?([0-9a-f]{7,40})?\b`?\s*(?:\|\s*)?(.*?)[`*\s]*", line):
+      route, t, word, commit, why = m.groups()
+      if word in WORDS and (commit or word != "fixed"):
+        causes[route, round(float(t), 1)] = {"word": word, "commit": commit if word == "fixed" else None, "why": why.strip()[:120]}
+    elif m := re.fullmatch(r"\W*(COMMIT|FIXED):\W*?\s*(.*?)[`*\s]*", line):
       if m.group(1) == "COMMIT":
         title = m.group(2)[:72] or None
       else:
         fixed = {(a, float(b)) for a, b in re.findall(r"([0-9a-f]{8})\s+(\d+(?:\.\d+)?)", m.group(2))}
     else:
       lines.append(line)
-  return "\n".join(lines).strip(), title, fixed
+  return "\n".join(lines).strip(), title, fixed, causes
 
 
 def blob(name):
@@ -655,19 +673,23 @@ class Jobs:
         self.wake.clear()
     threading.Thread(target=work, daemon=True).start()
 
-  def marks(self):
-    """{moment: its state} of every moment of a result that is applied, on its way or in the car. fixed False: the AI looked at it, but by
-    its own words or by the replay it is not better. A later job wins, but does not take a fix back by only having looked."""
-    out = {}
+  def opinions(self):
+    """What the AI's results say of the moments, the oldest first: [{moment, word, commit, why, job, time, own, sure}]. fixed: by the result itself
+    (own) when it is applied, on its way or in the car, or by an earlier commit. sure: the replay confirmed it. A result that was thrown
+    away or taken out of the car says nothing."""
+    out = []
     for job in sorted(self.jobs.values(), key=lambda j: j.id):
-      if job.data["step"] not in FIXED or job.data.get("out"):
+      d = job.data
+      if d["step"] not in ("none", *FIXED) or d.get("out"):
         continue
-      states, addressed = {x["key"]: x["state"] for x in job.data["targets"]}, job.data.get("addressed")
-      for m in job.data["moments"]:
-        state = states.get(m["key"])
-        fixed = state == "fixed" or state in ("drive", "unknown") and (addressed is None or m["key"] in addressed)
-        if fixed or not out.get(m["key"], {}).get("fixed"):
-          out[m["key"]] = {"job": job.id, "in_car": job.data["step"] == "in_car", "moment": m, "fixed": fixed}
+      states, addressed, causes = {x["key"]: x["state"] for x in d.get("targets") or []}, d.get("addressed"), d.get("causes") or {}
+      for m in d["moments"]:
+        state, said = states.get(m["key"]), causes.get(m["key"])
+        more = {"moment": m, "job": job.id, "time": d.get("ended") or d["began"], "own": False, "sure": False, "commit": None, "why": ""}
+        if d["step"] in FIXED and (state == "fixed" or state in ("drive", "unknown") and (addressed is None or m["key"] in addressed)):
+          out.append({**more, "word": "fixed", "commit": d.get("commit"), "own": True, "sure": state == "fixed"})
+        elif said or d.get("causes") is None or m["key"] in states:      # else the AI did not look at it
+          out.append({**more, **(said or {"word": "unknown"})})
     return out
 
   def running(self):

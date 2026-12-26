@@ -172,8 +172,6 @@ button:disabled { opacity: .5; cursor: default; }
 .job td, .job th { text-align: left; vertical-align: top; }
 .job .row { margin-top: 10px; }
 .job .bad { color: #ff8a8a; }
-.ai-badge { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 9px; background: #14432a; color: #8fe3ae; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.moment.done { color: var(--ink-2); }
 .moment .tick { color: var(--good); font-weight: 700; text-align: center; }
 #fix-auto-label { grid-column: 1 / -1; font-size: 13px; }
 #fix-auto-label input { vertical-align: -2px; accent-color: var(--s1); }
@@ -194,3 +192,13 @@ button.main:hover:enabled { background: #2a74cc; }
 #sync-result:empty { display: none; }
 .problem .rule { font-weight: 400; margin-top: 2px; }
 .moment .worst { color: var(--warning); }
+.moment .why { display: block; }
+.moment .acts { display: flex; gap: 6px; }
+.case-badge { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; white-space: nowrap; background: #333331; color: var(--ink-2); }
+.case-badge.again { background: #5a1c1d; color: #ffb3b3; }
+.case-badge.checking { background: #4a3a10; color: #ffd98a; }
+.case-badge.solved { background: #14432a; color: #8fe3ae; }
+.problem.quiet > .head .num, .problem.quiet > .head .name { color: var(--ink-2); }
+.aside { padding: 0 12px 8px 44px; }
+.aside-head { border: 0; background: none; padding: 4px 0; text-align: left; font-weight: 600; color: var(--ink-2); }
+.aside-row { color: var(--ink-2); }

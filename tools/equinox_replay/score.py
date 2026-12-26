@@ -21,7 +21,7 @@ from drive import Drive, available
 from events import detect, faults
 from ingest import DT, VERSION as INGEST_VERSION, low_priority, seg_path
 
-VERSION = 4
+VERSION = 5
 BASELINE = os.path.join(HERE, "baseline.npz")
 REFERENCE_DAYS = ("2026-12-21", "2026-12-25")    # first and last
 MIN_KM = 2.

@@ -110,8 +110,9 @@ def detect(d, turns):
   kph = lambda i: f"{v[i] * 3.6:.0f}km/h"
   out = []
 
-  def add(kind, i, worse, text):
-    out.append({"kind": kind, "t": round(float(t[i]), 2), "level": 2 if worse else 1, "text": text})
+  def add(kind, i, worse, text, way=0):
+    """kph, turn and way (jerk: up or down) tell which moments are alike (cases.py)."""
+    out.append({"kind": kind, "t": round(float(t[i]), 2), "level": 2 if worse else 1, "text": text, "kph": round(float(v[i] * 3.6), 1), "turn": bool(in_turn[i]), "way": way})
 
   in_turn = np.zeros(n, bool)
   for q in turns:
@@ -143,7 +144,7 @@ def detect(d, turns):
     dcmd[3 * h:-h] = np.max([(cmd[3 * h - k:n - h - k] - cmd[h - k:n - 3 * h - k]) * np.sign(da[3 * h:-h]) for k in (0, h // 2, h)], axis=0)
   for p, q in joined((np.abs(da) > JERK_DA) & (dcmd > JERK_CMD) & alone, 2.):
     i = p + int(np.argmax(np.abs(da[p:q]) * alone[p:q]))
-    add("jerk", i, abs(da[i]) > JERK_WORSE, f"1초에 가속도 {da[i]:+.1f}m/s² (명령 {np.sign(da[i]) * dcmd[i]:+.2f}), {kph(i)}")
+    add("jerk", i, abs(da[i]) > JERK_WORSE, f"1초에 가속도 {da[i]:+.1f}m/s² (명령 {np.sign(da[i]) * dcmd[i]:+.2f}), {kph(i)}", way=int(np.sign(da[i])))
   for p, q in joined(gas, .5):
     b = max(0, p - _n(1.))
     if p - b < _n(.5) or long[b:p].mean() < .8 or brake[b:p].any() or v[p] <= 2. or not clean[p:q].all() or gas[p:q].sum() * DT <= GAS_S:

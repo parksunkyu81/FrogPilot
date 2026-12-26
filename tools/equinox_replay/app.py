@@ -24,6 +24,7 @@ from aiohttp import web
 
 import atc_inputs
 import carcode
+import cases
 import fix
 import ingest
 import judge
@@ -369,8 +370,25 @@ async def video_times(request):
 
 # *** problems and the AI fix ***
 
+def listed():
+  """The problem list with the case of every moment."""
+  found = cases.sort(problems.collect(work.results, work.atc, every=True), jobs.opinions(), cases.put_back(), [{"route": r["route"], "git": r.get("git"), "km": r["km"]} for r in work.results])
+  return [p for p in found if p["moments"] or p["aside"] or p["fixed"]]
+
+
 async def problem_list(_):
-  return packed({"version": work.version, "problems": problems.mark(problems.collect(work.results, work.atc), jobs.marks()), "ai": await asyncio.to_thread(fix.ai_state)})
+  found, ai = await asyncio.gather(asyncio.to_thread(listed), asyncio.to_thread(fix.ai_state))
+  return packed({"version": work.version, "problems": found, "ai": ai})
+
+
+async def problem_back(request):
+  """The owner puts a moment back among the problems, or takes that back."""
+  body = await request.json()
+  key, on = body.get("key"), body.get("on")
+  if not isinstance(on, bool) or key not in {m["key"] for p in await asyncio.to_thread(listed) for m in p["moments"] + p["aside"]}:
+    raise web.HTTPBadRequest()
+  cases.set_back(key, on)
+  return web.json_response({"ok": True})
 
 
 async def chosen(request):
@@ -379,7 +397,7 @@ async def chosen(request):
   keys, note = body.get("moments"), body.get("note") or ""
   if not isinstance(keys, list) or not isinstance(note, str):
     raise web.HTTPBadRequest()
-  known = {m["key"]: {**m, "kind": p["id"], "title": p["title"]} for p in problems.collect(work.results, work.atc) for m in p["moments"]}
+  known = {m["key"]: {**m, "kind": p["id"], "title": p["title"]} for p in await asyncio.to_thread(listed) for m in p["moments"]}
   found = [known[k] for k in keys if isinstance(k, str) and k in known]
   if not found:
     raise web.HTTPBadRequest()
@@ -391,7 +409,8 @@ def refused(e):
 
 
 async def fix_brief(request):
-  return web.json_response({"text": fix.brief(*await chosen(request), base=carcode.code_id(carcode.NOW))})
+  moments, note = await chosen(request)
+  return web.json_response({"text": await asyncio.to_thread(fix.brief, moments, note, carcode.code_id(carcode.NOW))})
 
 
 async def fix_start(request):
@@ -498,7 +517,7 @@ def application():
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
     web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
-    web.get("/api/problems", problem_list), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
+    web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),
     web.get("/api/own", get_own), web.post("/api/own/{route}", set_own),
   ])
