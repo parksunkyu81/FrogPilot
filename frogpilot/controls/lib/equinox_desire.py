@@ -432,6 +432,11 @@ TURN_LATCH_STEER_RATIO = 16.8
 TURN_DONE_HEADING_DEG = 45.   # turned at least this much ...
 TURN_DONE_WHEEL_DEG = 45.     # ... and the wheel is unwinding below this
 TURN_DONE_MAX_HEADING_DEG = 100.  # or turned this much, whatever the wheel
+# A turn latched with the wheel already in it (TURN_DONE_WHEEL_DEG or more that way) counts the heading turned since the
+# wheel got there, up to TURN_DONE_HEADING_DEG: it is then over as the wheel unwinds. 00000046 at 308 s (2026-12-24): the
+# second of two left turns was held off by TURN_REARM_S until its last 20 deg. Counted from there it never reached 45, so
+# turnLeft stayed out for 15 s on the straight road after it, and the plan could not steer back right (held at 0) with
+# the car 48 cm left of the lane centre.
 TURN_ABORT_DIST_M = 120.      # still not turned this far after the start (approach <= 60 m + arc)
 TURN_ABORT_WRONG_DEG = 30.    # turned this much the other way
 TURN_ABORT_SPEED = 40 * CV.KPH_TO_MS
@@ -821,6 +826,7 @@ class DesireHelper:
     # turn latch (see TURN_DONE_*)
     self.turn_latched = TURN_NONE
     self.turn_heading_deg = 0.      # turned toward the latched side so far
+    self.wheel_heading_deg = 0.     # turned with the wheel at TURN_DONE_WHEEL_DEG or more, latched or not (+ left)
     self.turn_dist_m = 0.
     self.turn_end_reason = ""
     self.sides_valid = False
@@ -1405,6 +1411,15 @@ class DesireHelper:
     self.drv_free_left_t = 0. if pressed and carstate.steeringTorque > 0 else self.drv_free_left_t + DT_MDL
     self.drv_free_right_t = 0. if pressed and carstate.steeringTorque < 0 else self.drv_free_right_t + DT_MDL
 
+    v = max(0., carstate.vEgo)
+    k = math.tan(math.radians(carstate.steeringAngleDeg) / TURN_LATCH_STEER_RATIO) / TURN_LATCH_WHEELBASE
+    heading_step = math.degrees(k * v * DT_MDL)
+    if abs(carstate.steeringAngleDeg) < TURN_DONE_WHEEL_DEG or heading_step * self.wheel_heading_deg < 0.:
+      self.wheel_heading_deg = 0.
+    turned_before = self.wheel_heading_deg
+    if abs(carstate.steeringAngleDeg) >= TURN_DONE_WHEEL_DEG:
+      self.wheel_heading_deg += heading_step
+
     if self.turn_latched == TURN_NONE:
       if self.turn_direction == TURN_NONE:
         return
@@ -1412,7 +1427,8 @@ class DesireHelper:
       self.turn_point_left = max(0., self.atc_dist)
       self.turn_had_point = self.atc_dist > 0.
       self.turn_rearm_new_point = False
-      self.turn_heading_deg = 0.
+      turned_before *= 1. if self.turn_latched == TURN_LEFT else -1.
+      self.turn_heading_deg = min(max(0., turned_before), TURN_DONE_HEADING_DEG)
       self.turn_dist_m = 0.
       self.turn_end_reason = ""
       self.turn_opp_press_t = 0.
@@ -1424,9 +1440,7 @@ class DesireHelper:
       self.turn_hold_free_t = 0.
 
     left = self.turn_latched == TURN_LEFT
-    v = max(0., carstate.vEgo)
-    k = math.tan(math.radians(carstate.steeringAngleDeg) / TURN_LATCH_STEER_RATIO) / TURN_LATCH_WHEELBASE
-    self.turn_heading_deg += math.degrees(k * v * DT_MDL) * (1. if left else -1.)
+    self.turn_heading_deg += heading_step * (1. if left else -1.)
     self.turn_dist_m += v * DT_MDL
 
     opposite_blinker = driver_st == (BLINKER_RIGHT if left else BLINKER_LEFT)
@@ -1475,6 +1489,7 @@ class DesireHelper:
       self.turn_direction = TURN_NONE
       self.lane_change_direction = LaneChangeDirection.none
       if reason == "done":
+        self.wheel_heading_deg = 0.   # this turn's, not the next one's
         self.turn_disable_count = int(TURN_REARM_S / DT_MDL)
         self.turn_done_side = BLINKER_LEFT if left else BLINKER_RIGHT
       elif reason == "cancel" and self._early_push(opposite_blinker, v, left):

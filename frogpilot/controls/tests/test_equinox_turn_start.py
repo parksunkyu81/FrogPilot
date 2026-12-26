@@ -324,3 +324,45 @@ def test_late_point_distance_after_a_turn_is_not_a_new_point(side):
   car.dh.turn_point_left = -30.
   car.dist = 3.
   assert not car.drive(0.5, 15.)
+
+
+# ── the desire comes with the turn nearly made ──
+
+def late_in_the_turn(side, turned_s):
+  """Made by hand while the desire is held off after the last turn; the hold ends turned_s into it (00000046 304-308 s)."""
+  car = finished(side)
+  car.drive(1., 15.)
+  for _ in range(round(turned_s / DT_MDL)):
+    car.dh.turn_disable_count, car.dh.turn_rearm_new_point, car.dist = 100, False, 3.
+    assert not car.drive(DT_MDL, 12., wheel=250.)
+  car.dh.turn_disable_count, car.dist = 0, 3.
+  assert car.drive(DT_MDL, 12., wheel=160.)
+  return car
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_turn_latched_late_is_over_as_the_wheel_unwinds(side):
+  car = late_in_the_turn(side, 3.)
+  car.atc = "none"
+  car.drive(0.3, 12., wheel=100.)
+  assert car.dh.turn_latched == car.turn               # still turning
+  car.drive(DT_MDL, 16., wheel=30.)
+  assert car.dh.turn_latched == ed.TURN_NONE and car.dh.turn_end_reason == "done"
+  assert not car.drive(3., 20.)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_turn_latched_early_in_it_is_not_cut_short(side):
+  car = late_in_the_turn(side, 0.3)
+  car.drive(DT_MDL, 12., wheel=30.)
+  assert car.dh.turn_latched == car.turn
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("wheel", [40., -90.])
+def test_a_bend_before_the_turn_does_not_count(side, wheel):
+  car = Car(side, 0., atc="none")
+  car.drive(6., 20., wheel=wheel, blinker=False)
+  car.atc, car.dist = "turn", 12.
+  assert car.drive(DT_MDL * 3, 20., wheel=wheel)
+  assert car.dh.turn_latched == car.turn and car.dh.turn_heading_deg < 15.
