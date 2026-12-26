@@ -98,6 +98,21 @@ def test_wheel_in_the_turn_needs_no_distance_but_these(side):
   assert not started(straight=False)    # the wheel still in the last turn as this one comes up
 
 
+@pytest.mark.parametrize("side", SIDES)
+def test_push_into_the_turn_starts_it_sooner(side):
+  def started(wheel=30., torque=1.5, dist=37., blinker=True):
+    car = Car(side, dist + 1.)
+    car.drive(1., 12., blinker=False)      # until the lanes are seen: before that the side reads as open road
+    car.dist = dist
+    return car.drive(0.4, 12., wheel=wheel, torque=torque, blinker=blinker)
+  assert started()
+  assert not started(torque=0.)          # the wheel alone: ATC_TURN_WHEEL_DEG
+  assert not started(torque=-1.5)
+  assert not started(wheel=15.)
+  assert not started(dist=45.)
+  assert not started(blinker=False)
+
+
 # ── the road bends the other way ──
 
 @pytest.mark.parametrize("side", SIDES)
@@ -118,6 +133,23 @@ def test_turn_starts_as_the_car_moves_off(side):
   assert not car.drive(3., 0.)                    # waiting at the line: nothing yet
   assert car.drive(0.2, 4.)
   assert car.drive(1., 8.) and car.dh.desire == car.turn
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_turn_starts_standing_with_the_wheel_turned_into_it(side):
+  def waiting(dist=15.3):
+    car = Car(side, dist)
+    assert not car.drive(3., 0.)
+    return car
+  car = waiting()
+  assert car.drive(0.4, 0., wheel=60., torque=1.5)
+  car.drive(1., 5., wheel=200., torque=1.5)
+  assert car.dh.turn_latched == car.turn
+  assert not waiting().drive(1., 0., wheel=30., torque=1.5)
+  assert not waiting().drive(1., 0., wheel=60.)                                # no hand on it
+  assert not waiting().drive(1., 0., wheel=60., torque=1.5, blinker=False)
+  assert not waiting().drive(1., 0., wheel=60., torque=1.5, engaged=False)
+  assert not waiting(dist=50.).drive(1., 0., wheel=60., torque=1.5)
 
 
 @pytest.mark.parametrize("side", SIDES)
@@ -270,6 +302,20 @@ def test_fresh_blinker_after_a_turn_is_a_new_turn(side, off_s, again):
   car.drive(off_s, 15., blinker=False)
   car.dist = 10.
   assert car.drive(0.5, 15.) == again
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_blinker_the_other_way_after_a_turn_is_a_new_turn(side):
+  """00000051 1336 s: the navigation is past its point, so only the driver's blinker and wheel tell of the next turn."""
+  def after(new_side):
+    car = finished(side)
+    car.atc, car.dist, car.last_lane = "none", 0., True
+    car.drive(0.4, 18., blinker=False)
+    car.side = new_side
+    assert not car.drive(1., 18.)                      # the blinker alone starts no turn
+    return car.drive(0.4, 18., wheel=60., torque=1.5)
+  assert after(-side)
+  assert not after(side)                               # the same way: still the last turn's lever
 
 
 @pytest.mark.parametrize("side", SIDES)
