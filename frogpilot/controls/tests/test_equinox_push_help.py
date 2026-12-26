@@ -1,0 +1,107 @@
+import pytest
+
+from openpilot.common.realtime import DT_CTRL
+from openpilot.frogpilot.controls.lib import equinox_turn_help as th
+
+SIDES = pytest.mark.parametrize("side", [1., -1.])
+V = 15. / 3.6
+
+
+def run(h, seconds, side, push_nm, wheel=60., v=V, blinker=1, desire=0., rate=0., curvature=0.05, steer_max=1.):
+  """Everything toward the turn (side: + right). blinker: 1 on the turn's side, 0 off, -1 the other. GM: + is left."""
+  right, left = blinker * side > 0, blinker * side < 0
+  return [h.update(v, -push_nm * side, -(wheel + rate * k * DT_CTRL) * side, curvature * side, left, right, desire * side, steer_max)
+          for k in range(round(seconds / DT_CTRL))]
+
+
+@SIDES
+def test_blinker_and_push_give_the_full_command_without_navigation(side):
+  out = run(th.EquinoxPushHelp(), 2., side, 2.)
+  assert out[-1] == (side, pytest.approx(1.))
+  floors = [0.] + [f for _, f in out]
+  assert max(b - a for a, b in zip(floors, floors[1:], strict=False)) <= th.PUSH_HELP_RISE * DT_CTRL + 1e-9
+
+
+@SIDES
+def test_help_grows_with_the_push(side):
+  h = [run(th.EquinoxPushHelp(), 2., side, nm)[-1][1] for nm in (1.01, 1.25, 1.5, 3.)]
+  assert h[0] == pytest.approx(0.51, abs=0.01) and h[1] == pytest.approx(0.75, abs=0.01)
+  assert h[2] == pytest.approx(1., abs=0.01) and h[3] == pytest.approx(1.)
+
+
+@SIDES
+def test_no_help_without_blinker_or_push_or_on_the_other_side(side):
+  assert run(th.EquinoxPushHelp(), 1., side, 2., blinker=0)[-1] == (0., 0.)
+  assert run(th.EquinoxPushHelp(), 1., side, 2., blinker=-1)[-1] == (0., 0.)
+  assert run(th.EquinoxPushHelp(), 1., side, 0.9)[-1] == (0., 0.)
+  assert run(th.EquinoxPushHelp(), 1., side, -2.)[-1] == (0., 0.)
+  assert th.EquinoxPushHelp().update(V, -2. * side, -60. * side, 0., True, True, 0.) == (0., 0.)     # hazard lights
+
+
+@SIDES
+def test_a_lane_change_push_is_not_pulled_back_but_gets_no_force(side):
+  h = th.EquinoxPushHelp()
+  assert run(h, 2., side, 2., wheel=30.)[-1] == (side, 0.)
+  assert run(h, 2., side, 2., wheel=50.)[-1][1] == pytest.approx(1.)                                  # it becomes a turn
+  assert run(th.EquinoxPushHelp(), 2., side, 2., wheel=5., desire=1.)[-1][1] == pytest.approx(1.)     # a turn desire: a turn
+  assert run(th.EquinoxPushHelp(), 2., side, 2., wheel=5., desire=-1.)[-1] == (side, 0.)
+
+
+@SIDES
+def test_the_wheel_may_already_be_far_round(side):
+  assert run(th.EquinoxPushHelp(), 2., side, 2., wheel=380., curvature=0.12, v=11. / 3.6)[-1][1] == pytest.approx(1.)
+
+
+@SIDES
+def test_letting_go_ends_it(side):
+  h = th.EquinoxPushHelp()
+  run(h, 2., side, 2.)
+  assert run(h, 0.05, side, 0.2)[-1][0] == side
+  assert run(h, 0.1, side, 0.2)[-1] == (0., 0.)
+
+
+@SIDES
+def test_less_push_is_less_help_at_once(side):
+  h = th.EquinoxPushHelp()
+  run(h, 2., side, 2.)
+  assert run(h, 0.5, side, 0.5)[-1][1] == pytest.approx(0., abs=1e-6)
+
+
+@SIDES
+def test_the_lever_clicking_back(side):
+  h = th.EquinoxPushHelp()
+  run(h, 2., side, 2.)
+  assert run(h, 0.3, side, 2., blinker=0)[-1][0] == side
+  assert run(h, 0.3, side, 2., blinker=0)[-1] == (0., 0.)
+  run(h, 2., side, 2.)
+  assert run(h, 0.01, side, 2., blinker=-1)[-1] == (0., 0.)
+
+
+@SIDES
+def test_none_while_the_wheel_comes_back_or_spins_in(side):
+  h = th.EquinoxPushHelp()
+  run(h, 1., side, 2., wheel=200.)
+  assert run(h, 1., side, 2., wheel=200., rate=-60.)[-1][1] == pytest.approx(0., abs=1e-6)
+  assert run(th.EquinoxPushHelp(), 1., side, 2., rate=400.)[-1][1] < 0.05
+  assert run(th.EquinoxPushHelp(), 1.5, side, 2., rate=120.)[-1][1] == pytest.approx(1.)
+
+
+@SIDES
+def test_speed_and_lateral_accel_limits(side):
+  assert run(th.EquinoxPushHelp(), 2., side, 2., v=35. / 3.6, curvature=0.01)[-1][1] == pytest.approx(0.5, abs=0.01)
+  assert run(th.EquinoxPushHelp(), 2., side, 2., v=41. / 3.6, curvature=0.01)[-1] == (0., 0.)
+  assert run(th.EquinoxPushHelp(), 2., side, 2., v=30. / 3.6, curvature=3. / (30. / 3.6) ** 2)[-1][1] == pytest.approx(0.5, abs=0.01)
+  assert run(th.EquinoxPushHelp(), 2., side, 2., v=30. / 3.6, curvature=3.6 / (30. / 3.6) ** 2)[-1][1] == pytest.approx(0.)
+
+
+@SIDES
+def test_never_over_the_steering_limit(side):
+  assert run(th.EquinoxPushHelp(), 2., side, 3., steer_max=0.8)[-1][1] == pytest.approx(0.8)
+
+
+@SIDES
+def test_the_command_is_raised_toward_the_turn_and_never_lowered(side):
+  # controlsd's steer: + is left
+  assert th.EquinoxTurnHelp.apply(0.4 * side, side, 0.7) == pytest.approx(-0.7 * side)     # it pulled against the turn
+  assert th.EquinoxTurnHelp.apply(-0.9 * side, side, 0.7) == pytest.approx(-0.9 * side)
+  assert th.EquinoxTurnHelp.apply(0.4 * side, 0., 0.) == pytest.approx(0.4 * side)

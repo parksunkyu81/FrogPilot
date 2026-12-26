@@ -28,8 +28,8 @@ from openpilot.frogpilot.controls.lib.equinox_catch_up import PedalFeedforward
 from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
 from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxCeilingRelease, EquinoxPedalResume, EquinoxResponseWait, pedal_is_empty
 from openpilot.frogpilot.controls.lib.equinox_steer_cutoff import EquinoxSteerCutoff
-from openpilot.frogpilot.controls.lib.equinox_turn_help import (EquinoxPathHelp, EquinoxTurnHelp, EquinoxTurnOppositeLimit, held_curvature, path_curvature,
-                                                                  plan_floor, signal_turn_dir, turn_dir_from_desire, turn_is_done, turn_is_far)
+from openpilot.frogpilot.controls.lib.equinox_turn_help import (EquinoxPathHelp, EquinoxPushHelp, EquinoxTurnHelp, EquinoxTurnOppositeLimit, held_curvature,
+                                                                  path_curvature, plan_floor, signal_turn_dir, turn_dir_from_desire, turn_is_done, turn_is_far)
 from openpilot.frogpilot.controls.lib.neural_network_feedforward import LatControlNNFF
 
 State = log.SelfdriveState.OpenpilotState
@@ -102,6 +102,7 @@ class Controls:
       self.equinox_turn_help = EquinoxTurnHelp()
       self.equinox_turn_limit = EquinoxTurnOppositeLimit()
       self.equinox_path_help = EquinoxPathHelp()
+      self.equinox_push_help = EquinoxPushHelp()
       self.sm = self.sm.extend(['equinoxNavi', 'frogpilotModelV2'])
 
     if hasattr(self.LaC, "pid"):
@@ -272,9 +273,13 @@ class Controls:
         else:
           self.equinox_path_help.reset()
         steer = EquinoxTurnHelp.apply(steer, help_dir, floor)
+        # the blinker and a push toward it, with or without navigation: up to the full command (EquinoxPushHelp)
+        steer = EquinoxTurnHelp.apply(steer, *self.equinox_push_help.update(CS.vEgo, CS.steeringTorque, CS.steeringAngleDeg, self.curvature,
+                                                                            CS.leftBlinker, CS.rightBlinker, turn_dir, self.LaC.steer_max))
       else:
         self.equinox_turn_help.reset()
         self.equinox_path_help.reset()
+        self.equinox_push_help.reset()
     actuators.torque = float(steer)
     actuators.steeringAngleDeg = float(steeringAngleDeg)
     # Ensure no NaNs/Infs

@@ -265,3 +265,79 @@ class EquinoxPathHelp:
     target = share * min(max(path_floor - floor, 0.0), PATH_HELP_MAX)
     self.extra += min(max(target - self.extra, -PATH_HELP_FALL * DT_CTRL), PATH_HELP_RISE * DT_CTRL)
     return min(floor + self.extra, steer_max)
+
+
+# The blinker and a push toward it: as much steering as the car has, navigation or not (2026-12-27, on request).
+# 880 blinkers of the logged drives, the turns over 10 km/h: while the driver pushed into the turn with 1 Nm or more the
+# command was 0.21 of the full one without navigation (103 s, median) and 0.19 with it (259 s), and none at all in a
+# quarter of that time. The floors above follow the plan and the path, never past the curvature the car already has.
+# This one follows the hand: nothing at 0.5 Nm, everything from PUSH_HELP_NM on. The help takes load off the hand and
+# less hand means less help, so the two settle; letting go counts at once, as above.
+#  - a blinker and a push are also how a lane change starts. It is a turn once the turn desire is out, or from
+#    PUSH_HELP_WHEEL_DEG of wheel that way (equinox_desire.DRIVER_TURN_WHEEL_DEG). Until then nothing is added, but the
+#    command no longer pulls against the hand: over all of the push in those turns its median was 0.09 the other way;
+#  - there is no upper wheel limit: 12 of 30 turns that got no turn desire began at a standstill, and the wheel was past
+#    equinox_desire.DRIVER_TURN_MAX_WHEEL_DEG when steering came on at 10 km/h;
+#  - gone while the wheel comes back or spins in faster than a driver turns it, above PUSH_HELP_SPEED, and as the
+#    sideways acceleration gets to PUSH_HELP_LAT_ACCEL.
+PUSH_HELP_NM = [DRIVER_HELP_OFF_NM, 1.5]
+PUSH_HELP_WHEEL_DEG = 45.0
+PUSH_HELP_SPEED = [30.0 / 3.6, 40.0 / 3.6]    # full help up to the first, none from the second
+PUSH_HELP_LAT_ACCEL = [2.5, 3.5]              # m/s^2
+PUSH_HELP_WHEEL_RATE = [-350.0, -200.0, 10.0, 40.0]   # deg/s, - is into the turn: none, all, all, none
+PUSH_HELP_RATE_S = 0.1                        # filter on the wheel's speed
+PUSH_HELP_BLINKER_S = 0.5                     # the lever may click back this long before the help ends
+PUSH_HELP_RISE = 1.5                          # of the full command per second
+PUSH_HELP_FALL = 3.0
+
+
+class EquinoxPushHelp:
+  """update() returns (direction, floor): the side the driver signals and pushes to (+1 right / -1 left, 0 none) and the
+  least command toward it (0..steer_max). GM driver torque and wheel angle: + is left."""
+
+  def __init__(self):
+    self.reset()
+
+  def reset(self):
+    self.wheel_deg = None
+    self.wheel_rate = 0.0
+    self.end()
+
+  def end(self):
+    self.direction = 0.0
+    self.turning = False
+    self.off_t = 0.0
+    self.blinker_off_t = 0.0
+    self.push = 0.0
+    self.floor = 0.0
+
+  def update(self, v_ego, driver_torque, wheel_deg, curvature, left_blinker, right_blinker, turn_dir, steer_max=1.0):
+    """turn_dir (turn_dir_from_desire): the turn desire's side."""
+    rate = 0.0 if self.wheel_deg is None else (wheel_deg - self.wheel_deg) / DT_CTRL
+    self.wheel_deg = wheel_deg
+    self.wheel_rate += (rate - self.wheel_rate) * DT_CTRL / PUSH_HELP_RATE_S
+    signal = float(right_blinker) - float(left_blinker)
+
+    if self.direction == 0.0:
+      if signal == 0.0 or -driver_torque * signal < DRIVER_HELP_ON_NM or v_ego >= PUSH_HELP_SPEED[1]:
+        return 0.0, 0.0
+      self.direction = signal
+
+    push = -driver_torque * self.direction
+    self.off_t = self.off_t + DT_CTRL if push < DRIVER_HELP_OFF_NM else 0.0
+    self.blinker_off_t = self.blinker_off_t + DT_CTRL if signal != self.direction else 0.0
+    if (self.off_t >= DRIVER_HELP_OFF_S - 1e-6 or self.blinker_off_t >= PUSH_HELP_BLINKER_S - 1e-6 or
+        signal == -self.direction or v_ego >= PUSH_HELP_SPEED[1]):
+      self.end()
+      return 0.0, 0.0
+
+    self.turning |= turn_dir == self.direction or -wheel_deg * self.direction >= PUSH_HELP_WHEEL_DEG
+    if not self.turning:
+      return self.direction, 0.0
+    self.push = push if push <= PUSH_HELP_NM[0] else self.push + (push - self.push) * DT_CTRL / PATH_HELP_HAND_S
+    share = np.interp(self.push, PUSH_HELP_NM, [0.0, 1.0])
+    share *= np.interp(v_ego, PUSH_HELP_SPEED, [1.0, 0.0])
+    share *= np.interp(curvature * self.direction * v_ego ** 2, PUSH_HELP_LAT_ACCEL, [1.0, 0.0])
+    share *= np.interp(self.wheel_rate * self.direction, PUSH_HELP_WHEEL_RATE, [0.0, 1.0, 1.0, 0.0])
+    self.floor += min(max(float(share) * steer_max - self.floor, -PUSH_HELP_FALL * DT_CTRL), PUSH_HELP_RISE * DT_CTRL)
+    return self.direction, self.floor
