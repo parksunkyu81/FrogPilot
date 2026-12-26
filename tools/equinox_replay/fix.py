@@ -479,12 +479,16 @@ class Job:
 
   def message(self):
     d, c = self.data, self.data["compare"]
-    kinds = list(dict.fromkeys(m["kind"] for m in d["moments"]))
-    states = [x["state"] for x in d["targets"]]
+    addressed = d.get("addressed")                                    # by the AI's own words: the others it only looked at
+    moments = d["moments"] if addressed is None else [m for m in d["moments"] if m["key"] in addressed]
+    kinds = list(dict.fromkeys(m["kind"] for m in moments or d["moments"]))
+    states = [x["state"] for x in d["targets"] if x["key"] in {m["key"] for m in moments}]
     lines = [d.get("title") or f"Fix the Equinox replay's problem: {', '.join(kinds)}", "", "Made by the AI fix of the Equinox PC replay for:"]
-    lines += [f"- {m['kind']}, drive {m['route'][:8]} at {m['t']:.1f} s" for m in d["moments"][:MAX_MOMENTS]]
-    if len(d["moments"]) > MAX_MOMENTS:
-      lines.append(f"- and {len(d['moments']) - MAX_MOMENTS} more")
+    lines += [f"- {m['kind']}, drive {m['route'][:8]} at {m['t']:.1f} s" for m in moments[:MAX_MOMENTS]]
+    if len(moments) > MAX_MOMENTS:
+      lines.append(f"- and {len(moments) - MAX_MOMENTS} more")
+    if len(moments) < len(d["moments"]):
+      lines.append(f"- {len(d['moments']) - len(moments)} other chosen scenes were looked at and left as they are")
     lines += ["", f"Replay: {states.count('fixed')} fixed, {states.count('still')} not, {states.count('drive')} only to be seen on the road.",
               f"All {c['drives']} drives: failed turns {c['count'][0]['fail']} -> {c['count'][1]['fail']}, worse {sum(q['kind'] == 'worse' for q in c['turns'])}. "
               f"Tests: {d['tests']['passed']} pass.",
