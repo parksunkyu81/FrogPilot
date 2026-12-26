@@ -1,0 +1,511 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const C = Object.fromEntries(["surface", "raised", "line", "ink", "ink-2", "s1", "s2", "s3", "critical", "warning"].map((k) => [k, css("--" + k)]));
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k.startsWith("on") ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v);
+  e.append(...kids);
+  return e;
+};
+const get = async (url) => {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return r;
+};
+const mmss = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const lower = (a, x) => { let l = 0, h = a.length; while (l < h) { const m = (l + h) >> 1; a[m] <= x ? l = m + 1 : h = m; } return Math.max(0, l - 1); };
+
+let app = { drives: [], parts: {}, metrics: {} }, own = {}, version = -1;
+let D = null, R = null;                 // the open drive: signals, and its score
+let cur = 0, playing = false, rate = 1, tab = "scenes", opening = 0;
+let seg = -1, F = null;                 // segment being played, and its overlay
+const cache = new Map();                // overlay per segment
+let front = $("va"), rear = $("vb");
+let lastTick = 0, wantSeek = null, drawn = null;
+
+// *** list of drives ***
+async function loadDrives() {
+  app = await (await get("/api/drives")).json();
+  version = app.version;
+  const box = $("drives");
+  box.replaceChildren();
+  let day = "";
+  for (const r of app.drives) {
+    const d = r.start ? r.label.slice(0, 10) : "날짜 모름";
+    if (d !== day) box.append(el("div", { class: "day" }, day = d));
+    box.append(el("button", { class: "drive", role: "option", "data-route": r.route, "aria-selected": D && D.route === r.route, onclick: () => openDrive(r.route) },
+      el("span", {}, r.start ? r.label.slice(11) : r.route.slice(0, 8)),
+      el("b", {}, r.total === null ? "-" : r.total.toFixed(0)),
+      el("small", {}, `${r.km.toFixed(1)}km` + (r.turns ? ` · ATC 회전 ${r.turns.filter((q) => q.scored).length}` : " · 2km 미만") + (r.video ? "" : " · 영상 없음"))));
+  }
+  if (D) { R = app.drives.find((r) => r.route === D.route) || R; showScore(); }
+  else {
+    const first = app.drives.find((r) => r.video && r.total !== null) || app.drives[0];
+    if (first) openDrive(first.route);
+  }
+}
+
+async function watchWork() {
+  try {
+    const s = await (await get("/api/state")).json();
+    const w = s.state;
+    if (s.version !== version) await loadDrives();
+    $("work").textContent = w.busy ? `${w.step}${w.total ? ` ${w.done}/${w.total}` : ""} …` : (w.error || `주행 ${app.drives.length}개`);
+    $("refresh").disabled = w.busy;
+    setTimeout(watchWork, w.busy ? 700 : 4000);
+  } catch {
+    $("work").textContent = "프로그램이 꺼졌습니다. run.bat으로 다시 여세요.";
+    setTimeout(watchWork, 3000);
+  }
+}
+
+async function openDrive(route) {
+  const mine = ++opening;
+  pause();
+  $("stage-note").textContent = "여는 중 …";
+  let d;
+  try { d = await (await get(`/api/drive/${route}`)).json(); }
+  catch (e) { $("stage-note").textContent = "이 주행을 열지 못했습니다: " + e.message; return; }
+  if (mine !== opening) return;
+  D = d;
+  R = app.drives.find((r) => r.route === route);
+  const by = {};
+  for (const [t, k, v] of D.texts) (by[k] ??= { t: [], v: [] }, by[k].t.push(t), by[k].v.push(v));
+  D.by = by;
+  D.end = D.t[D.t.length - 1];
+  D.plan = D.signals.dc.map((x, i) => D.signals.v[i] > 1 ? x * D.signals.v[i] ** 2 : 0);
+  D.real = D.signals.c.map((x, i) => D.signals.v[i] > 1 ? x * D.signals.v[i] ** 2 : 0);
+  D.kph = D.signals.v.map((x) => Math.max(0, x * 3.6));
+  D.leadKph = D.signals.lead_v.map((x, i) => D.signals.lead[i] > 0 ? Math.max(0, x * 3.6) : null);
+  D.capKph = D.signals.cap.map((x) => x > 0 && x < 200 ? x : null);
+  D.cmd = D.signals.accel_cmd.map((x, i) => D.signals.long[i] > 0 ? x : null);
+  D.planOn = D.plan.map((x, i) => D.signals.lat[i] > 0 ? x : null);
+  cache.clear();
+  seg = -1; F = null; cur = 0; drawn = null;
+  for (const v of [front, rear]) { v.classList.remove("on"); v.removeAttribute("src"); v.load(); v.seg = null; }
+  document.querySelectorAll(".drive").forEach((b) => b.setAttribute("aria-selected", b.dataset.route === route));
+  showScore();
+  seek(D.segments[0].t0 + .1);
+}
+
+// *** score ***
+function showScore() {
+  const total = R && R.total !== null && R.total !== undefined;
+  $("total").firstElementChild.textContent = total ? R.total.toFixed(0) : "-";
+  $("total").lastElementChild.textContent = total ? (R.margin === null ? "점" : `점 (±${R.margin.toFixed(0)})`) : "";
+  $("total-note").textContent = !total ? "2km보다 짧은 주행은 점수를 내지 않습니다."
+    : (R.margin === null ? "짧은 주행이라 참고만 하세요. " : "") + `평소 주행이 70점 · ${R.km.toFixed(1)}km, ${R.minutes.toFixed(0)}분, 평균 ${R.speed.toFixed(0)}km/h`;
+  const box = $("parts");
+  box.replaceChildren();
+  for (const [k, p] of Object.entries(app.parts)) {
+    const x = total && R.parts[k];
+    const bar = el("i");
+    bar.style.width = (x ? x.points : 0) + "%";
+    const row = el("div", { class: "part", tabindex: 0 }, el("span", {}, p.name), el("div", { class: "bar" }, bar), el("b", {}, x ? x.points.toFixed(0) : "-"));
+    tipOn(row, () => x ? [[null, `${x.points.toFixed(1)}점`, p.name], [null, `${x.weight.toFixed(0)}%`, "종합에서 차지하는 비중"]] : [[null, "없음", k === "atc" ? "ATC로 돈 회전이 없습니다" : "잴 수 있는 구간이 없습니다"]]);
+    box.append(row);
+  }
+  $("own-score").value = D && own[D.route] !== undefined ? own[D.route] : "";
+  showList();
+}
+
+function showList() {
+  for (const k of ["scenes", "turns", "metrics"]) $("tab-" + k).setAttribute("aria-selected", tab === k);
+  const box = $("list");
+  box.replaceChildren();
+  const none = (s) => box.append(el("p", {}, el("small", {}, s)));
+  if (!R || !R.scenes) return none("점수를 낸 주행이 아닙니다.");
+  if (tab === "scenes") {
+    for (const s of R.scenes) {
+      const t = s.t - D.t0;
+      box.append(el("button", { class: "item", onclick: () => seek(t - 5, true) }, el("span", {}, mmss(t)),
+        el("span", {}, s.why[0], ...(s.why.length > 1 ? [el("small", {}, s.why.slice(1).join(", "))] : [])), el("span", {}, `-${s.points.toFixed(1)}`)));
+    }
+    if (!R.scenes.length) none("감점된 장면이 없습니다.");
+  } else if (tab === "turns") {
+    for (const q of R.turns) {
+      const t = q.t - D.t0, why = [];
+      why.push(q.lead === null ? "신호 없음" : `신호 ${q.lead.toFixed(1)}초 전`, `진입 ${q.speed.toFixed(0)}km/h (목표 ${q.target.toFixed(0)})`, `손 놓고 ${Math.round(q.auto * 100)}%`);
+      box.append(el("button", { class: "item", onclick: () => seek(t - 15, true) }, el("span", {}, mmss(t)),
+        el("span", {}, `${q.side === "left" ? "좌회전" : "우회전"} ${q.angle}°`, el("small", {}, why.join(" · "))), el("span", {}, q.scored ? `${q.score}점` : "직접 운전")));
+    }
+    if (!R.turns.length) none("내비 안내를 받고 돈 회전이 없습니다.");
+  } else {
+    for (const [k, m] of Object.entries(app.metrics)) {
+      const names = { track: "계획한 길과의 차이", latjerk: "좌우 흔들림", center: "차로 안 흔들림 폭", jerk: "가감속 변화", harsh: "급한 가감속 비율", brake: "브레이크", gas: "가스", steer: "핸들 잡기" };
+      const x = R.metrics[k];
+      box.append(el("div", { class: "metric" }, el("span", {}, names[k] || m.name), el("span", {}, x === undefined ? "-" : `${x.toFixed(2)} ${m.unit}`)));
+    }
+  }
+}
+
+// *** playing ***
+const segmentAt = (t) => { let k = 0; D.segments.forEach((s, i) => { if (s.t0 <= t) k = i; }); return k; };
+
+function overlayOf(i) {
+  const name = `${D.route}--${D.segments[i].n}`;
+  if (!cache.has(name)) {
+    cache.set(name, (async () => {
+      const [b, times] = await Promise.all([
+        get(`/api/frames/${name}`).then((r) => r.arrayBuffer()),
+        D.segments[i].video ? get(`/api/times/${name}`).then((r) => r.json()).catch(() => null) : null]);
+      const [frames, lines, points] = new Int32Array(b, 0, 4);
+      const t = Array.from(new Float64Array(b, 16, frames), (x) => x - D.t0);
+      const at = 16 + 8 * frames;
+      return { frames, lines, points, t, times, lead: new Int16Array(b, at, frames * 3), prob: new Uint8Array(b, at + frames * 6, frames * 6), px: new Int16Array(b.slice(at + frames * 12)) };
+    })());
+    if (cache.size > 6) cache.delete(cache.keys().next().value);
+  }
+  return cache.get(name);
+}
+
+function attach(v, i) {
+  if (v.seg === i) return;
+  v.seg = i;
+  if (D.segments[i].video) { v.src = `/api/video/${D.route}--${D.segments[i].n}.mp4`; v.load(); }
+  else v.removeAttribute("src");
+}
+
+async function seek(t, play = false) {
+  if (!D) return;
+  t = clamp(t, D.segments[0].t0, D.end);
+  const i = segmentAt(t), route = D.route, ticket = wantSeek = {};
+  if (play) playing = true;
+  cur = t;
+  draw();
+  let f;
+  try { f = await overlayOf(i); } catch { f = null; }
+  if (!D || D.route !== route || wantSeek !== ticket) return;
+  if (i !== seg) {
+    if (rear.seg === i) [front, rear] = [rear, front];
+    attach(front, i);
+    front.classList.add("on");
+    rear.classList.remove("on");
+    rear.pause();
+    seg = i;
+  }
+  F = f;
+  const hasVideo = D.segments[i].video && F && F.times;
+  front.classList.toggle("on", !!hasVideo);
+  $("stage-note").textContent = hasVideo ? "" : "이 구간은 영상이 없어 경로만 보여 줍니다.";
+  if (hasVideo) {
+    const k = lower(F.t, t);
+    front.currentTime = (F.times[Math.min(k, F.times.length - 1)] || 0) + .01;
+    front.playbackRate = rate;
+    if (playing) front.play().catch(() => {});
+  }
+  wantSeek = null;
+  if (i + 1 < D.segments.length) { overlayOf(i + 1).catch(() => {}); attach(rear, i + 1); }
+  showPlay();
+  draw();
+}
+
+function showPlay() { $("play").textContent = playing ? "❚❚ 멈춤" : "▶ 재생"; }
+function pause() { playing = false; front.pause(); showPlay(); }
+function toggle() {
+  if (!D) return;
+  playing = !playing;
+  if (playing && cur >= D.end - .2) return seek(D.segments[0].t0, true);
+  if (videoOn()) playing ? front.play().catch(() => {}) : front.pause();
+  showPlay();
+}
+const videoOn = () => D && seg >= 0 && front.classList.contains("on") && F && F.times;
+
+function tick(now) {
+  const dt = Math.min(.25, (now - lastTick) / 1000);
+  lastTick = now;
+  if (D && !wantSeek && seg >= 0) {
+    const s = D.segments[seg];
+    let over = false;
+    if (videoOn()) {
+      if (!front.seeking && front.readyState >= 2) {
+        const k = lower(F.times, front.currentTime + .002);
+        cur = F.t[Math.min(k, F.frames - 1)];
+      }
+      over = front.ended;
+    } else if (playing) {
+      cur += dt * rate;
+      over = cur >= s.t1;
+    }
+    if (over && playing) {
+      if (seg + 1 < D.segments.length) seek(D.segments[seg + 1].t0 + .001, true);
+      else pause();
+    }
+    if (drawn !== cur) draw();
+  }
+  requestAnimationFrame(tick);
+}
+
+// *** drawing ***
+function fit(c) {
+  const w = c.clientWidth, h = c.id === "overlay" ? c.clientHeight : +c.getAttribute("data-h") || (c.dataset.h = c.getAttribute("height"), +c.dataset.h);
+  const k = devicePixelRatio || 1;
+  if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); c.style.height = c.id === "overlay" ? "" : h + "px"; }
+  const g = c.getContext("2d");
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.font = '11px "Segoe UI", "Malgun Gothic", sans-serif';
+  return [g, w, h];
+}
+const at = (name) => D.signals[name][lower(D.t, cur)];
+const textAt = (k, t = cur) => { const b = D.by[k]; return b && b.t[0] <= t ? b.v[lower(b.t, t)] : ""; };
+
+function drawOverlay() {
+  const [g, w, h] = fit($("overlay"));
+  if (!F || !$("show-overlay").checked) return;
+  // qcamera is 526 wide and 330 high: the overlay is computed in its pixels, in tenths
+  const sx = w / 5260, sy = h / 3300, k = lower(F.t, cur), n = F.points;
+  const base = k * F.lines * n * 2;
+  const line = (j) => { const out = []; for (let i = 0; i < n; i++) { const p = base + (j * n + i) * 2; if (F.px[p] !== -32768) out.push([F.px[p] * sx, F.px[p + 1] * sy]); } return out; };
+  const l = line(0), r = line(1), lat = at("lat") > 0;
+  if (l.length > 1 && r.length > 1) {
+    g.beginPath();
+    [...l, ...r.reverse()].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+    g.closePath();
+    g.fillStyle = lat ? "rgba(10,172,35,.38)" : "rgba(190,190,190,.25)";
+    g.fill();
+  }
+  for (let j = 0; j < 6; j++) {
+    const p = F.prob[k * 6 + j] / 255;
+    if (p < .2) continue;
+    const q = line(j + 2);
+    if (q.length < 2) continue;
+    g.beginPath();
+    q.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+    g.strokeStyle = j < 4 ? `rgba(255,255,255,${p})` : `rgba(231,102,36,${p})`;
+    g.lineWidth = 2;
+    g.stroke();
+  }
+  if (F.lead[k * 3] !== -32768) {
+    const x = F.lead[k * 3] * sx, y = F.lead[k * 3 + 1] * sy, s = clamp(F.lead[k * 3 + 2] * sx * .8, 7, 40);
+    g.beginPath(); g.moveTo(x, y - s * .2); g.lineTo(x - s, y + s * .8); g.lineTo(x + s, y + s * .8); g.closePath();
+    g.fillStyle = "rgba(251,179,21,.9)"; g.fill();
+    g.font = "600 13px 'Segoe UI', sans-serif"; g.textAlign = "center"; g.lineWidth = 3; g.strokeStyle = "#000"; g.fillStyle = "#fff";
+    const text = `${at("lead_d").toFixed(0)}m`;
+    g.strokeText(text, x, y + s * .8 + 14); g.fillText(text, x, y + s * .8 + 14);
+  }
+}
+
+const ATC = (s) => {
+  if (!s || s === "none") return "없음";
+  const side = /left/.test(s) ? "좌" : /right/.test(s) ? "우" : "";
+  const kind = /^turn/.test(s) ? `${side}회전` : /fork/.test(s) ? `${side}측 갈림길` : /^atc/.test(s) ? `${side}측 차선으로` : /uturn|u-turn/.test(s) ? "유턴" : s;
+  return kind + (/prepare/.test(s) ? " 준비" : "");
+};
+const TURN = { 1: "좌회전", 2: "우회전", 3: "왼쪽 갈림길", 4: "오른쪽 갈림길", 7: "유턴" };
+
+function drawHud() {
+  const v = at("v") * 3.6, set = at("v_set"), cap = at("cap");
+  $("hud-speed").firstElementChild.textContent = v.toFixed(0);
+  $("hud-set").textContent = (set > 0 && set < 250 ? `설정 ${set.toFixed(0)}` : "") + (cap > 0 && cap < 200 ? `\n상한 ${cap.toFixed(0)}` : "");
+  const lb = at("lb") > 0, rb = at("rb") > 0;
+  $("hud-state").textContent = `조향 ${at("lat") > 0 ? "켜짐" : "꺼짐"}\n가감속 ${at("long") > 0 ? "켜짐" : "꺼짐"}\n핸들 ${Math.abs(at("wheel")) < 1 ? "가운데" : (at("wheel") > 0 ? "왼쪽 " : "오른쪽 ") + Math.abs(at("wheel")).toFixed(0) + "°"}` + (lb || rb ? `\n깜빡이 ${lb ? "◀" : ""}${rb ? "▶" : ""}` : "");
+  $("hud-alert").textContent = textAt("alert");
+  const info = at("info"), latch = at("latch"), target = at("atc_target"), acap = at("cap");
+  const rows = [["안내", info > 0 ? `${TURN[info] || "안내 " + info} ${at("dist").toFixed(0)}m` : "없음"], ["단계", ATC(textAt("atc"))],
+    ["속도", acap > 0 && acap < 200 ? `상한 ${acap.toFixed(0)}` + (target > 0 ? ` → 목표 ${target.toFixed(0)}km/h` : "km/h") : "제한 없음"],
+    ["회전 신호", latch > 0 ? (latch === 1 ? "좌회전 켜짐" : "우회전 켜짐") : "꺼짐"], ["도로", textAt("road") || "-"], ["다음", textAt("tbt") || "-"]];
+  $("atc-now").replaceChildren(...rows.flatMap(([a, b]) => [el("dt", {}, a), el("dd", {}, b)]));
+  $("clock").textContent = `${mmss(cur)} / ${mmss(D.end)}` + (D.start ? ` · ${new Date((D.start + cur) * 1000).toLocaleTimeString("ko-KR", { hour12: false })}` : "");
+}
+
+const SPAN = 60;                        // [s] shown by the graphs, the cursor in the middle
+const graphs = {
+  "g-speed": { legend: "lg-speed", unit: "km/h", digits: 0, min: 0, floor: 40, step: 20, lines: () => [["속도", D.kph, C.s1], ["속도 상한", D.capKph, C.s2], ["앞차", D.leadKph, C.s3]] },
+  "g-steer": { legend: "lg-steer", unit: "m/s²", digits: 2, sym: 1, step: 1, lines: () => [["실제", D.real, C.s1], ["계획", D.planOn, C.s2]] },
+  "g-accel": { legend: "lg-accel", unit: "m/s²", digits: 2, sym: 2, step: 1, lines: () => [["실제", D.signals.a, C.s1], ["명령", D.cmd, C.s2]] },
+};
+const LEFT = 42;
+const view = () => { const a = clamp(cur - SPAN / 2, 0, Math.max(0, D.end - SPAN)); return [a, a + SPAN]; };
+const xOf = (t, w) => { const [a, b] = view(); return LEFT + (t - a) / (b - a) * (w - LEFT - 6); };
+
+function drawGraph(id) {
+  const o = graphs[id], [g, w, h] = fit($(id)), [a, b] = view(), i0 = lower(D.t, a), i1 = Math.min(D.t.length - 1, lower(D.t, b) + 1), lines = o.lines();
+  let lo = o.sym ? -o.sym : o.min, hi = o.sym || o.floor;
+  for (const [, y] of lines) for (let i = i0; i <= i1; i++) if (y[i] !== null) { hi = Math.max(hi, y[i]); if (o.sym) lo = Math.min(lo, y[i]); }
+  let step = o.step;
+  while ((hi - lo) / step > 5) step *= 2;
+  hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step;
+  const Y = (y) => 6 + (hi - y) / (hi - lo) * (h - 12);
+  g.lineWidth = 1; g.textAlign = "right"; g.textBaseline = "middle";
+  for (let y = lo; y <= hi + 1e-6; y += step) {
+    g.strokeStyle = C.line; g.beginPath(); g.moveTo(LEFT, Math.round(Y(y)) + .5); g.lineTo(w - 6, Math.round(Y(y)) + .5); g.stroke();
+    g.fillStyle = C["ink-2"]; g.fillText(String(Math.round(y * 100) / 100), LEFT - 6, Y(y));
+  }
+  g.lineWidth = 2; g.lineJoin = g.lineCap = "round";
+  for (const [, y, color] of [...lines].reverse()) {
+    g.strokeStyle = color; g.beginPath();
+    let pen = false;
+    for (let i = i0; i <= i1; i++) {
+      if (y[i] === null || (i > i0 && D.t[i] - D.t[i - 1] > .5)) pen = false;
+      if (y[i] === null) continue;
+      const x = xOf(D.t[i], w);
+      pen ? g.lineTo(x, Y(y[i])) : g.moveTo(x, Y(y[i]));
+      pen = true;
+    }
+    g.stroke();
+  }
+  cursor(g, w, h);
+}
+function cursor(g, w, h) {
+  g.strokeStyle = C.ink; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(xOf(cur, w)) + .5, 0); g.lineTo(Math.round(xOf(cur, w)) + .5, h); g.stroke();
+}
+const lanes = [["조향", (i, s) => s.lat[i] > 0, "s1"], ["가감속", (i, s) => s.long[i] > 0, "s1"], ["회전 신호", (i, s) => s.latch[i] > 0, "s1"], ["깜빡이", (i, s) => s.lb[i] > 0 || s.rb[i] > 0, "s2"],
+  ["브레이크", (i, s) => s.brake[i] > 0, "s2"], ["가스", (i, s) => s.gas[i] > 0, "s2"], ["핸들 잡음", (i, s) => s.pressed[i] > 0, "s2"]];
+function drawState() {
+  const [g, w, h] = fit($("g-state")), [a, b] = view(), i0 = lower(D.t, a), i1 = lower(D.t, b), row = h / lanes.length;
+  g.textBaseline = "middle"; g.textAlign = "left";
+  lanes.forEach(([name, on, color], k) => {
+    const y = k * row;
+    g.fillStyle = C.raised; g.fillRect(LEFT + 12, y + row / 2 - 4, w - LEFT - 18, 8);
+    g.fillStyle = C[color];
+    for (let i = i0; i <= i1;) {
+      if (!on(i, D.signals)) { i++; continue; }
+      let j = i;
+      while (j < i1 && on(j + 1, D.signals)) j++;
+      const x = Math.max(LEFT + 12, xOf(D.t[i], w)), z = xOf(D.t[j] + .1, w);
+      g.fillRect(x, y + row / 2 - 4, Math.max(2, Math.min(z, w - 6) - x), 8);
+      i = j + 1;
+    }
+    g.fillStyle = C.surface; g.fillRect(0, y, LEFT + 12, row);
+    g.fillStyle = C["ink-2"]; g.fillText(name, 0, y + row / 2);
+  });
+  cursor(g, w, h);
+}
+function drawScrub() {
+  const [g, w, h] = fit($("scrub")), X = (t) => 6 + t / D.end * (w - 12), n = Math.floor(w), step = Math.max(1, Math.floor(D.t.length / n)), top = Math.max(60, ...D.kph.filter((_, i) => i % 10 === 0));
+  g.beginPath(); g.moveTo(X(0), h);
+  for (let i = 0; i < D.t.length; i += step) g.lineTo(X(D.t[i]), h - D.kph[i] / top * (h - 16));
+  g.lineTo(X(D.end), h); g.closePath(); g.fillStyle = "#2b3f55"; g.fill();
+  if (R && R.scenes) for (const s of R.scenes) { const x = X(s.t - D.t0); g.fillStyle = C.critical; g.beginPath(); g.moveTo(x - 5, 2); g.lineTo(x + 5, 2); g.lineTo(x, 11); g.fill(); }
+  if (R && R.turns) { g.textAlign = "center"; g.textBaseline = "top"; g.fillStyle = C.ink; for (const q of R.turns) g.fillText(q.side === "left" ? "↰" : "↱", X(q.t - D.t0), 12); }
+  g.fillStyle = C.ink; g.fillRect(X(cur) - 1, 0, 2, h);
+}
+function drawMap() {
+  const [g, w, h] = fit($("map")), p = D.gps;
+  if (p.length < 2) { g.fillStyle = C["ink-2"]; g.fillText("GPS 기록이 없습니다.", 4, 16); return; }
+  if (!D.box) { let a = 90, b = -90, c = 180, d = -180; for (const [, y, x] of p) { a = Math.min(a, y); b = Math.max(b, y); c = Math.min(c, x); d = Math.max(d, x); } D.box = [a, b, c, d]; }
+  const [a, b, c, d] = D.box, kx = Math.cos((a + b) / 2 * Math.PI / 180), s = Math.min((w - 20) / Math.max((d - c) * kx, 1e-5), (h - 20) / Math.max(b - a, 1e-5));
+  const P = ([, y, x]) => [w / 2 + (x - (c + d) / 2) * kx * s, h / 2 - (y - (a + b) / 2) * s];
+  g.strokeStyle = C["ink-2"]; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath();
+  p.forEach((q, i) => { const [x, y] = P(q); i && q[0] - p[i - 1][0] < 20 ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke();
+  const time = p.map((q) => q[0]);
+  if (R && R.turns) for (const q of R.turns) { const [x, y] = P(p[lower(time, q.t - D.t0)]); g.fillStyle = C.s2; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
+  const [x, y] = P(p[lower(time, cur)]);
+  g.fillStyle = C.s1; g.strokeStyle = C.surface; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.stroke();
+}
+function draw() {
+  if (!D) return;
+  drawn = cur;
+  drawOverlay(); drawHud(); drawScrub(); drawState(); drawMap();
+  Object.keys(graphs).forEach(drawGraph);
+}
+
+// *** tooltips ***
+function showTip(rows, x, y) {
+  const tip = $("tip");
+  tip.replaceChildren(...rows.map(([color, value, name]) => {
+    const key = el("i");
+    if (color) key.style.background = color;
+    return el("div", {}, ...(color ? [key] : []), el("b", {}, value), el("span", {}, name));
+  }));
+  tip.hidden = false;
+  tip.style.left = clamp(x + 14, 0, innerWidth - tip.offsetWidth - 6) + "px";
+  tip.style.top = clamp(y + 14, 0, innerHeight - tip.offsetHeight - 6) + "px";
+}
+const hideTip = () => { $("tip").hidden = true; };
+function tipOn(e, rows) {
+  e.addEventListener("pointermove", (p) => showTip(rows(), p.clientX, p.clientY));
+  e.addEventListener("focus", () => { const b = e.getBoundingClientRect(); showTip(rows(), b.left, b.bottom); });
+  e.addEventListener("pointerleave", hideTip);
+  e.addEventListener("blur", hideTip);
+}
+const timeAt = (c, p) => { const b = c.getBoundingClientRect(), [a, z] = view(); return clamp(a + (p.clientX - b.left - LEFT) / (b.width - LEFT - 6) * (z - a), a, z); };
+for (const id of [...Object.keys(graphs), "g-state"]) {
+  const c = $(id), o = graphs[id];
+  c.addEventListener("pointermove", (p) => {
+    if (!D) return;
+    draw();
+    const t = timeAt(c, p), i = lower(D.t, t), g = c.getContext("2d"), x = xOf(D.t[i], c.clientWidth);
+    g.strokeStyle = C["ink-2"]; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, c.clientHeight); g.stroke();
+    const rows = o ? o.lines().map(([n, y, color]) => [color, y[i] === null ? "-" : `${y[i].toFixed(o.digits)} ${o.unit}`, n]) : lanes.filter(([, on]) => on(i, D.signals)).map(([n, , color]) => [C[color], n, "켜짐"]);
+    showTip([[null, mmss(D.t[i]), ""], ...rows], p.clientX, p.clientY);
+  });
+  c.addEventListener("pointerleave", () => { hideTip(); draw(); });
+  c.addEventListener("click", (p) => D && seek(timeAt(c, p)));
+  if (o) $(o.legend).append(...[["s1"], ["s2"], ["s3"]].slice(0, id === "g-speed" ? 3 : 2).flatMap(([k], j) => { const key = el("i"); key.style.background = C[k]; return [key, { "g-speed": ["속도", "속도 상한", "앞차"], "g-steer": ["실제", "계획"], "g-accel": ["실제", "명령"] }[id][j]]; }));
+}
+const scrubTo = (p) => { const b = $("scrub").getBoundingClientRect(); seek((p.clientX - b.left - 6) / (b.width - 12) * D.end); };
+$("scrub").addEventListener("pointerdown", (p) => { if (D) { $("scrub").setPointerCapture(p.pointerId); scrubTo(p); } });
+$("scrub").addEventListener("pointermove", (p) => { if (D && p.buttons & 1) scrubTo(p); });
+
+// *** trend ***
+function showTrend() {
+  const rows = app.drives.filter((r) => r.total !== null && r.start).sort((a, b) => a.start - b.start);
+  const mine = rows.filter((r) => own[r.route] !== undefined);
+  $("trend-note").textContent = "점 하나가 주행 하나입니다. 10점 넘게 차이 날 때만 달라졌다고 볼 수 있습니다." +
+    (mine.length ? ` 내가 느낀 점수와의 차이는 평균 ${(mine.reduce((s, r) => s + Math.abs(own[r.route] - r.total), 0) / mine.length).toFixed(0)}점입니다 (${mine.length}개).` : "");
+  $("trend").showModal();
+  const c = $("trend-chart"), [g, w, h] = fit(c), X = (i) => 40 + (i + .5) / rows.length * (w - 52), lo = Math.min(40, ...rows.map((r) => Math.floor(r.total / 10) * 10)), Y = (y) => 10 + (100 - y) / (100 - lo) * (h - 36);
+  g.textBaseline = "middle"; g.textAlign = "right"; g.lineWidth = 1;
+  for (let y = lo; y <= 100; y += 10) {
+    g.strokeStyle = C.line; g.beginPath(); g.moveTo(40, Math.round(Y(y)) + .5); g.lineTo(w - 12, Math.round(Y(y)) + .5); g.stroke();
+    g.fillStyle = C["ink-2"]; g.fillText(y, 34, Y(y));
+  }
+  g.strokeStyle = C["ink-2"]; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(40, Y(70)); g.lineTo(w - 12, Y(70)); g.stroke(); g.setLineDash([]);
+  g.textAlign = "right"; g.fillStyle = C["ink-2"]; g.fillText("평소 70", w - 14, Y(70) - 9);
+  let day = "", lastX = -99;
+  rows.forEach((r, i) => {
+    const d = r.label.slice(5, 10);
+    if (d !== day && X(i) - lastX > 40) { g.textAlign = "center"; g.fillStyle = C["ink-2"]; g.fillText(d, X(i), h - 9); lastX = X(i); }
+    day = d;
+    if (r.margin !== null) { g.strokeStyle = "#1757ac"; g.lineWidth = 2; g.beginPath(); g.moveTo(X(i), Y(Math.min(100, r.total + r.margin))); g.lineTo(X(i), Y(Math.max(lo, r.total - r.margin))); g.stroke(); }
+    g.fillStyle = C.s1; g.strokeStyle = C.surface; g.lineWidth = 2; g.beginPath(); g.arc(X(i), Y(r.total), 5, 0, 7); g.fill(); g.stroke();
+  });
+  const nearest = (p) => clamp(Math.floor((p.clientX - c.getBoundingClientRect().left - 40) / (w - 52) * rows.length), 0, rows.length - 1);
+  c.onpointermove = (p) => { const r = rows[nearest(p)]; if (r) showTip([[null, `${r.total.toFixed(0)}점`, r.margin === null ? "" : `±${r.margin.toFixed(0)}`], [null, r.label, `${r.km}km`]], p.clientX, p.clientY); };
+  c.onpointerleave = hideTip;
+  c.onclick = (p) => { hideTip(); $("trend").close(); openDrive(rows[nearest(p)].route); };
+  const head = ["주행", "거리", "종합", ...Object.values(app.parts).map((p) => p.name), "내 점수"];
+  $("trend-table").replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...head.map((x) => el("th", {}, x)))),
+    el("tbody", {}, ...[...rows].reverse().map((r) => el("tr", {}, ...[r.label, `${r.km.toFixed(1)}km`, r.total.toFixed(0), ...Object.keys(app.parts).map((k) => r.parts[k] ? r.parts[k].points.toFixed(0) : "-"), String(own[r.route] ?? "-")].map((x) => el("td", {}, x)))))));
+}
+
+// *** controls ***
+const jump = (dir) => {
+  if (!D || !R || !R.turns || !R.turns.length) return;
+  const starts = R.turns.map((q) => q.t - D.t0 - 15), t = dir > 0 ? starts.find((s) => s > cur + 1) : [...starts].reverse().find((s) => s < cur - 3);
+  if (t !== undefined) seek(t, playing);
+};
+$("play").onclick = toggle;
+$("back").onclick = () => seek(cur - 5);
+$("fwd").onclick = () => seek(cur + 5);
+$("prev-turn").onclick = () => jump(-1);
+$("next-turn").onclick = () => jump(1);
+$("rate").onchange = (e) => { rate = +e.target.value; front.playbackRate = rate; e.target.blur(); };
+$("show-overlay").onchange = () => D && draw();
+$("refresh").onclick = () => { fetch("/api/refresh", { method: "POST" }); $("refresh").disabled = true; };
+$("trend-open").onclick = showTrend;
+$("trend-close").onclick = () => $("trend").close();
+for (const k of ["scenes", "turns", "metrics"]) $("tab-" + k).onclick = () => { tab = k; showList(); };
+$("own-score").onchange = async (e) => {
+  if (!D) return;
+  const x = e.target.value === "" ? null : clamp(Math.round(+e.target.value), 0, 100);
+  const r = await fetch(`/api/own/${D.route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ score: x }) });
+  if (r.ok) { own = await r.json(); e.target.value = x ?? ""; }
+};
+addEventListener("keydown", (e) => {
+  if (/INPUT|SELECT/.test(e.target.tagName) || $("trend").open) return;
+  const keys = { " ": toggle, ArrowLeft: () => seek(cur - (e.shiftKey ? .05 : 5)), ArrowRight: () => seek(cur + (e.shiftKey ? .06 : 5)), "[": () => jump(-1), "]": () => jump(1) };
+  if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
+});
+addEventListener("resize", () => D && draw());
+
+(async () => {
+  own = await (await get("/api/own")).json().catch(() => ({}));
+  requestAnimationFrame(tick);
+  watchWork();
+})();

@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""Equinox replay: watch the car drive itself again on this PC, with the total drive quality score.
+
+  run.bat                 open the program window
+  python app.py --no-window [--port 8765]
+
+Serves only to this PC (127.0.0.1). Reads the logs, writes only to the replay cache.
+"""
+import argparse
+import asyncio
+import gzip
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from multiprocessing import Pool, freeze_support
+
+import numpy as np
+from aiohttp import web
+
+import ingest
+import score
+from config import CACHE, HERE, ROUTE_RE, SEGMENT_RE, local_videos
+from drive import COL, Drive, available
+
+STEP = 5                    # the graphs get every 5th sample (10 Hz)
+NONE = -32768
+VIDEO_W = 526               # qcamera width
+CAR_HALF_WIDTH = 0.9        # [m] the drawn path
+RADAR_TO_CAMERA = 1.52      # [m] the lead distance is measured from the bumper
+NEAR = 4.                   # [m] nothing is drawn closer than this
+GRAPH = ["v", "v_set", "cap", "atc_target", "wheel", "dc", "c", "a", "accel_cmd", "lat", "long", "brake", "gas", "pressed", "lb", "rb",
+         "latch", "desire", "info", "dist", "lead", "lead_d", "lead_v", "lead_y", "prompt", "tq"]
+
+
+# *** overlay ***
+
+def rotation(roll, pitch, yaw):
+  cr, sr, cp, sp, cy, sy = np.cos(roll), np.sin(roll), np.cos(pitch), np.sin(pitch), np.cos(yaw), np.sin(yaw)
+  return (np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]]) @ np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]]) @
+          np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]]))
+
+
+def camera(meta):
+  focal, w, h = meta["intrinsics"]
+  k = VIDEO_W / w
+  intrinsics = np.array([[focal * k, 0, w * k / 2], [0, focal * k, h * k / 2], [0, 0, 1]])
+  view = np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0.]])       # road frame (forward, right, down) -> camera frame
+  return intrinsics @ view @ rotation(*meta.get("rpy", [0., 0., 0.]))
+
+
+def project(matrix, x, y, z):
+  """Pixels in tenths, (..., 2) int16. NONE where a point is behind or too close."""
+  q = np.stack([x, y, z], -1) @ matrix.T
+  ok = (x > NEAR) & (q[..., 2] > 1.)
+  p = q[..., :2] / np.where(ok, q[..., 2], 1.)[..., None] * 10.
+  return np.where(ok[..., None], np.clip(p, -32000, 32000), NONE).astype(np.int16)
+
+
+def overlay(f):
+  """Lines of every video frame: path left, path right, 4 lane lines, 2 road edges; 33 points each."""
+  meta, index = f["meta"], f["video_model"]
+  g = f["geom"][np.clip(index, 0, None)].astype(np.float32) / 100.
+  g = g.reshape(len(index), 15, 33)
+  matrix, height = camera(meta), meta.get("height", 1.22)
+  lane_x = np.broadcast_to(f["lane_x"], (len(index), 33))
+  lines = [project(matrix, g[:, 0], g[:, 1] + s * CAR_HALF_WIDTH, g[:, 2] + height) for s in (-1, 1)]
+  lines += [project(matrix, lane_x, g[:, 3 + 2 * i], g[:, 4 + 2 * i]) for i in range(6)]
+  out = np.stack(lines, 1)                                   # frame, line, point, xy
+  out[index < 0] = NONE
+
+  # the car ahead: x, y and the size of one metre there, all in tenths of a pixel
+  lead = np.full((len(index), 3), NONE, np.int16)
+  i = np.clip(np.searchsorted(f["t"], f["frame_t"][np.clip(index, 0, None)], side="right") - 1, 0, None)
+  on, d, y = (f["m"][i, COL[k]] for k in ("lead", "lead_d", "lead_y"))
+  x = d + RADAR_TO_CAMERA
+  z = np.array([np.interp(a, p, q) for a, p, q in zip(x, g[:, 0], g[:, 2], strict=True)]) + height
+  a, b = project(matrix, x, -y, z), project(matrix, x, -y + 1., z)      # yRel > 0 = left
+  ok = (on > 0) & (index >= 0) & (a[:, 0] != NONE) & (b[:, 0] != NONE)
+  lead[ok] = np.c_[a, b[:, 0] - a[:, 0]][ok]
+  prob = f["probs"][np.clip(index, 0, None)].copy()
+  prob[index < 0] = 0
+  return out, prob, lead
+
+
+# *** background work ***
+
+class Work:
+  """Reads new logs and keeps the scores up to date; the window shows how far it is."""
+  def __init__(self):
+    self.state = {"step": "시작", "done": 0, "total": 0, "busy": True, "error": None}
+    self.results = []
+    self.version = 0
+    self.lock = threading.Lock()
+
+  def start(self):
+    threading.Thread(target=self.run, daemon=True).start()
+
+  def run(self):
+    if not self.lock.acquire(blocking=False):
+      return
+    try:
+      self.state.update(busy=True, error=None, step="점수 계산", done=0, total=0)
+      self.update()
+      jobs = ingest.todo()
+      self.state.update(step="새 로그 읽기", total=len(jobs))
+      if jobs:
+        failed = []
+        with Pool(5, initializer=ingest.low_priority) as pool:
+          for i, (seg, err) in enumerate(pool.imap_unordered(ingest.ingest, jobs), 1):
+            self.state["done"] = i
+            if err:
+              failed.append(f"{seg}: {err}")
+        self.state.update(step="점수 계산", done=0, total=0)
+        self.update()
+        if failed:
+          self.state["error"] = f"읽지 못한 구간 {len(failed)}개. 첫 번째: {failed[0]}"
+    except Exception as e:
+      self.state["error"] = repr(e)[:300]
+    finally:
+      self.state.update(busy=False, step="완료")
+      self.lock.release()
+
+  def update(self):
+    self.results = score.score_all()
+    self.version += 1
+
+
+work = Work()
+
+
+# *** requests ***
+
+def packed(data, content_type="application/json"):
+  if not isinstance(data, bytes):
+    data = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+  return web.Response(body=gzip.compress(data, 1), content_type=content_type, headers={"Content-Encoding": "gzip"})
+
+
+def checked(pattern, value):
+  if not pattern.fullmatch(value):
+    raise web.HTTPNotFound()
+  return value
+
+
+async def drives(_):
+  have = set()
+  for seg in local_videos():
+    have.add(seg.rsplit("--", 1)[0])
+  small = [{k: v for k, v in r.items() if k not in ("windows",)} | {"video": r["route"] in have} for r in work.results]
+  return packed({"version": work.version, "state": work.state, "drives": small,
+                 "parts": {k: {"name": n, "weight": w} for k, (n, w, _) in score.PARTS.items()},
+                 "metrics": {k: {"unit": u, "name": n} for k, (u, n) in score.METRICS.items()}})
+
+
+async def state(_):
+  return web.json_response({"version": work.version, "state": work.state})
+
+
+def drive_data(route):
+  segments = available().get(route)
+  if not segments:
+    raise web.HTTPNotFound()
+  d = Drive(route, segments)
+  if not d.ok:
+    raise web.HTTPNotFound()
+  videos = local_videos()
+  t0 = float(d.t[0])
+  keep = np.arange(0, len(d.t), STEP)
+  signals = {}
+  for k in GRAPH:
+    x = d[k][keep]
+    if k in ("brake", "gas", "pressed", "lb", "rb"):          # a short press must not fall between two samples
+      n = len(d.t) // STEP * STEP
+      peak = d[k][:n].reshape(-1, STEP).max(1)
+      x = np.r_[peak, x[len(peak):]]
+    signals[k] = np.round(x.astype(float), 5 if k in ("dc", "c") else 2).tolist()
+  gps = d.gps[::5]
+  return {
+    "route": route, "label": d.label(), "t0": t0, "start": d.start, "git": d.git[:9], "params": d.params, "cut": d.errors,
+    "t": np.round(d.t[keep] - t0, 2).tolist(), "signals": signals,
+    "texts": [[round(x[0] - t0, 2), x[1], x[2]] for x in d.texts],
+    "gps": [[round(a - t0, 1), round(b, 6), round(c, 6)] for a, b, c in gps.tolist()],
+    "segments": [{"n": n, "t0": round(a - t0, 2), "t1": round(b - t0, 2), "video": f"{route}--{n}" in videos} for n, a, b in d.segments],
+  }
+
+
+async def drive(request):
+  route = checked(ROUTE_RE, request.match_info["route"])
+  return packed(await asyncio.to_thread(drive_data, route))
+
+
+def frames_data(seg):
+  """int32 header [frames, lines, points] | float64 time of each frame | int16 lead x, y, size | uint8 probabilities | int16 pixels"""
+  path = ingest.seg_path(seg)
+  if not os.path.exists(path):
+    raise web.HTTPNotFound()
+  with np.load(path) as z:
+    if "empty" in z:
+      raise web.HTTPNotFound()
+    f = {k: z[k] for k in ("t", "m", "frame_t", "geom", "probs", "lane_x", "video_model", "video_t")} | {"meta": json.loads(str(z["meta"]))}
+  lines, prob, lead = overlay(f)
+  t = f["video_t"]
+  bad = np.isnan(t)
+  if bad.any() and not bad.all():
+    t = np.interp(np.arange(len(t)), np.flatnonzero(~bad), t[~bad])
+  head = np.array([lines.shape[0], lines.shape[1], lines.shape[2], 0], np.int32).tobytes()
+  return head + t.astype(np.float64).tobytes() + lead.tobytes() + prob.astype(np.uint8).tobytes() + lines.tobytes()
+
+
+async def frames(request):
+  seg = checked(SEGMENT_RE, request.match_info["seg"])
+  return packed(await asyncio.to_thread(frames_data, seg), "application/octet-stream")
+
+
+async def video(request):
+  seg = checked(SEGMENT_RE, request.match_info["seg"])
+  got = await asyncio.to_thread(ingest.mp4, seg)
+  if got is None:
+    raise web.HTTPNotFound()
+  return web.FileResponse(got[0], headers={"Content-Type": "video/mp4", "Cache-Control": "no-cache"})
+
+
+async def video_times(request):
+  seg = checked(SEGMENT_RE, request.match_info["seg"])
+  got = await asyncio.to_thread(ingest.mp4, seg)
+  if got is None:
+    raise web.HTTPNotFound()
+  return packed(got[1])
+
+
+async def refresh(_):
+  work.start()
+  return web.json_response({"ok": True})
+
+
+# the owner's own score per drive: used to check the weights
+OWN = os.path.join(CACHE, "my_scores.json")
+
+
+def own_scores():
+  try:
+    with open(OWN, encoding="utf8") as f:
+      return json.load(f)
+  except (OSError, ValueError):
+    return {}
+
+
+async def get_own(_):
+  return web.json_response(own_scores())
+
+
+async def set_own(request):
+  route = checked(ROUTE_RE, request.match_info["route"])
+  value = (await request.json()).get("score")
+  if value is not None and not (isinstance(value, int) and 0 <= value <= 100):
+    raise web.HTTPBadRequest()
+  data = own_scores()
+  if value is None:
+    data.pop(route, None)
+  else:
+    data[route] = value
+  with open(OWN + ".tmp", "w", encoding="utf8") as f:
+    json.dump(data, f)
+  os.replace(OWN + ".tmp", OWN)
+  return web.json_response(data)
+
+
+async def index(_):
+  return web.FileResponse(os.path.join(HERE, "web", "index.html"), headers={"Cache-Control": "no-cache"})
+
+
+@web.middleware
+async def local_only(request, handler):
+  """Another web page open in a browser on this PC must not reach the logs (DNS rebinding, cross-site posts)."""
+  if not re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d+)?", request.host):
+    raise web.HTTPForbidden()
+  origin = request.headers.get("Origin")
+  if request.method != "GET" and origin is not None and origin.split("//")[-1] != request.host:
+    raise web.HTTPForbidden()
+  response = await handler(request)
+  if request.path.startswith("/web/"):
+    response.headers["Cache-Control"] = "no-cache"
+  return response
+
+
+def application():
+  app = web.Application(middlewares=[local_only])
+  app.add_routes([
+    web.get("/", index), web.static("/web", os.path.join(HERE, "web")),
+    web.get("/api/drives", drives), web.get("/api/state", state), web.post("/api/refresh", refresh),
+    web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
+    web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
+    web.get("/api/own", get_own), web.post("/api/own/{route}", set_own),
+  ])
+  return app
+
+
+def open_window(url):
+  for base in (os.getenv("ProgramFiles(x86)"), os.getenv("ProgramFiles")):
+    edge = os.path.join(base or "", "Microsoft/Edge/Application/msedge.exe")
+    if os.path.exists(edge):
+      # a profile of its own makes it a separate program: it ends when the window is closed
+      return subprocess.Popen([edge, f"--app={url}", "--window-size=1500,950", "--no-first-run",
+                               f"--user-data-dir={os.path.join(CACHE, 'window')}"])
+  import webbrowser
+  webbrowser.open(url)
+  return None
+
+
+async def serve(args):
+  runner = web.AppRunner(application())
+  await runner.setup()
+  site = web.TCPSite(runner, "127.0.0.1", args.port)
+  await site.start()
+  url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+  print(f"Equinox 재생기: {url}  (끝내기: 창을 닫거나 Ctrl+C)", flush=True)
+  work.start()
+  window = None if args.no_window else open_window(url)
+  began = time.monotonic()
+  while True:
+    await asyncio.sleep(1)
+    if window is not None and window.poll() is not None:
+      if time.monotonic() - began > 5:
+        return
+      window = None                       # the window was handed to a running Edge: keep serving
+
+
+def main():
+  p = argparse.ArgumentParser()
+  p.add_argument("--port", type=int, default=0)
+  p.add_argument("--no-window", action="store_true")
+  args = p.parse_args()
+  os.makedirs(CACHE, exist_ok=True)
+  if not os.path.exists(score.BASELINE):
+    sys.exit("baseline.npz is missing: run  python score.py --baseline")
+  try:
+    asyncio.run(serve(args))
+  except KeyboardInterrupt:
+    pass
+
+
+if __name__ == "__main__":
+  freeze_support()
+  main()

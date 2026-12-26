@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이퀴녹스 재생기</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<aside id="side">
+  <header>
+    <h1>이퀴녹스 재생기</h1>
+    <div class="row">
+      <button id="trend-open">점수 추이</button>
+      <button id="refresh" title="새 로그를 읽고 점수를 다시 계산합니다">새로고침</button>
+    </div>
+    <p id="work" role="status"></p>
+  </header>
+  <div id="drives" role="listbox" aria-label="주행 목록"></div>
+</aside>
+
+<main>
+  <div id="stage">
+    <video id="va" muted playsinline preload="auto"></video>
+    <video id="vb" muted playsinline preload="auto"></video>
+    <canvas id="overlay"></canvas>
+    <div id="hud">
+      <div id="hud-speed"><b>0</b><span>km/h</span></div>
+      <div id="hud-set"></div>
+      <div id="hud-state"></div>
+      <div id="hud-alert"></div>
+    </div>
+    <p id="stage-note"></p>
+  </div>
+  <div id="controls">
+    <button id="prev-turn" title="이전 회전 ( [ )">|◀ 회전</button>
+    <button id="back" title="5초 뒤로 (←)">-5초</button>
+    <button id="play" title="재생/멈춤 (스페이스)">▶ 재생</button>
+    <button id="fwd" title="5초 앞으로 (→)">+5초</button>
+    <button id="next-turn" title="다음 회전 ( ] )">회전 ▶|</button>
+    <label>속도 <select id="rate"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select>배</label>
+    <label><input type="checkbox" id="show-overlay" checked> 경로 표시</label>
+    <span id="clock"></span>
+  </div>
+  <canvas id="scrub" height="46" aria-label="주행 전체. 누르면 그 시점으로 이동합니다"></canvas>
+  <div id="graphs">
+    <section><h2>속도 <small>km/h</small><span class="legend" id="lg-speed"></span></h2><canvas id="g-speed" height="112"></canvas></section>
+    <section><h2>동작 상태</h2><canvas id="g-state" height="112"></canvas></section>
+    <section><h2>조향: 옆으로 받는 힘 <small>m/s², +가 오른쪽</small><span class="legend" id="lg-steer"></span></h2><canvas id="g-steer" height="96"></canvas></section>
+    <section><h2>가감속 <small>m/s²</small><span class="legend" id="lg-accel"></span></h2><canvas id="g-accel" height="96"></canvas></section>
+  </div>
+</main>
+
+<aside id="info">
+  <section id="score">
+    <h2>종합 주행 품질</h2>
+    <div id="total"><b>-</b><span></span></div>
+    <p id="total-note"></p>
+    <div id="parts"></div>
+    <label id="own">내가 느낀 점수 <input id="own-score" type="number" min="0" max="100" step="1" placeholder="0~100"></label>
+  </section>
+  <section>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-scenes" aria-selected="true">감점 장면</button>
+      <button role="tab" id="tab-turns" aria-selected="false">ATC 회전</button>
+      <button role="tab" id="tab-metrics" aria-selected="false">세부 값</button>
+    </div>
+    <div id="list"></div>
+  </section>
+  <section id="atc">
+    <h2>ATC 지금</h2>
+    <dl id="atc-now"></dl>
+  </section>
+  <section><h2>지나온 길 <small>위쪽이 북쪽</small></h2><canvas id="map" height="190"></canvas></section>
+</aside>
+
+<div id="tip" hidden></div>
+<dialog id="trend">
+  <header><h2>점수 추이</h2><button id="trend-close">닫기</button></header>
+  <p id="trend-note"></p>
+  <canvas id="trend-chart" height="260"></canvas>
+  <div id="trend-table"></div>
+</dialog>
+<script src="/web/app.js"></script>
+</body>
+</html>
