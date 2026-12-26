@@ -16,6 +16,7 @@
       <button id="check-open">ATC 검사표</button>
       <button id="refresh" title="새 로그를 읽고 점수를 다시 계산합니다">새로고침</button>
     </div>
+    <button id="sync-open" title="콤마3에서 이 PC에 없는 주행을 받습니다">콤마3에서 받기</button>
     <div class="tabs" id="views" role="tablist">
       <button role="tab" id="view-play" aria-selected="true">주행 재생</button>
       <button role="tab" id="view-problems" aria-selected="false">문제점</button>
@@ -113,6 +114,23 @@
   <canvas id="trend-chart" height="260"></canvas>
   <div id="trend-table"></div>
 </dialog>
+<dialog id="sync">
+  <header><h2>콤마3에서 받기</h2><button id="sync-close">닫기</button></header>
+  <p id="sync-where" role="status"></p>
+  <p id="sync-new"></p>
+  <div class="row">
+    <label>받을 주행 <select id="sync-count"></select></label>
+    <button id="sync-go" class="main" disabled>받기</button>
+    <button id="sync-stop" hidden>멈추기</button>
+    <button id="sync-check">다시 확인</button>
+  </div>
+  <div id="sync-progress" hidden>
+    <progress id="sync-bar" max="1" value="0" aria-label="받은 양"></progress>
+    <p id="sync-how"></p>
+  </div>
+  <p id="sync-result" role="alert"></p>
+  <p><small>콤마3가 정차 중일 때 로그와 영상을 읽기만 합니다. 이 PC에 이미 있는 것은 다시 받지 않습니다. 최근 주행부터 받고, 하나가 끝날 때마다 목록에 나옵니다. 이 창을 닫아도 계속 받습니다.</small></p>
+</dialog>
 <dialog id="check">
   <header><h2>ATC 검사표</h2><button id="check-close">닫기</button></header>
   <p id="check-note"></p>
@@ -123,6 +141,7 @@
 <script src="/web/map.js"></script>
 <script src="/web/check.js"></script>
 <script src="/web/problems.js"></script>
+<script src="/web/sync.js"></script>
 <script>begin();</script>
 </body>
 </html>

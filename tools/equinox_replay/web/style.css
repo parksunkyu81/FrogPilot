@@ -183,3 +183,12 @@ button.main:hover:enabled { background: #2a74cc; }
 .delivery.in_car, .delivery.removed { border-color: var(--good); }
 .delivery.blocked { border-color: var(--critical); }
 .job > .more { float: right; }
+
+#side header .row button { flex: auto; padding: 5px 4px; }
+#sync-open { width: 100%; margin-top: 6px; }
+#sync { width: min(560px, 92vw); }
+#sync .row { align-items: center; flex-wrap: wrap; margin: 10px 0; }
+#sync-bar { width: 100%; height: 10px; accent-color: var(--s1); }
+#sync-how { font-variant-numeric: tabular-nums; }
+#sync-result.bad { color: #ff8a8a; }
+#sync-result:empty { display: none; }

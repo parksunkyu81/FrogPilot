@@ -30,6 +30,7 @@ import judge
 import mapdata
 import problems
 import score
+import sync
 from config import CACHE, HERE, ROUTE_RE, SEGMENT_RE, local_videos
 from drive import COL, Drive, available
 
@@ -102,14 +103,32 @@ class Work:
     self.results, self.atc = [], {}
     self.version = 0
     self.lock = threading.Lock()
+    self.again = False          # asked for (again) since the last look at the logs
+    self.stale = set()          # segments whose log was replaced by a longer one
 
   def start(self):
+    self.again = True
     threading.Thread(target=self.run, daemon=True).start()
 
+  def arrived(self, replaced):
+    """A drive came in from the comma 3."""
+    self.stale |= replaced
+    self.start()
+
   def run(self):
-    if not self.lock.acquire(blocking=False):
-      return
+    while self.again:
+      if not self.lock.acquire(blocking=False):
+        return                  # the thread that is at it sees again when it is done
+      try:
+        self.again = False
+        self.once()
+      finally:
+        self.lock.release()
+
+  def once(self):
     try:
+      stale, self.stale = self.stale, set()
+      sync.forget(stale)
       self.state.update(busy=True, error=None, step="점수 계산", done=0, total=0)
       self.update()
       jobs = ingest.todo()
@@ -130,7 +149,6 @@ class Work:
       self.state["error"] = repr(e)[:300]
     finally:
       self.state.update(busy=False, step="완료")
-      self.lock.release()
 
   def update(self):
     self.results = score.score_all()
@@ -159,6 +177,15 @@ class Work:
 
 work = Work()
 jobs = fix.Jobs()
+comma = sync.Sync(work.arrived)
+LOOK = 180.                 # [s] between two quiet looks for new drives
+
+
+def look_out():
+  """Tells the window when the comma 3 is near and has drives this PC does not."""
+  while True:
+    comma.check(search=False)
+    time.sleep(LOOK)
 
 
 # *** requests ***
@@ -251,7 +278,21 @@ async def places(request):
 
 
 async def state(_):
-  return web.json_response({"version": work.version, "state": work.state})
+  return web.json_response({"version": work.version, "state": work.state, "sync": comma.state})
+
+
+async def sync_do(request):
+  """check: look for the comma 3 and what is new there. start {"count": 5 or null}: bring the newest drives. stop."""
+  what = request.match_info["what"]
+  if what == "stop":
+    comma.stop()
+  elif comma.state["step"] == "idle":
+    count = (await request.json()).get("count") if what == "start" else None
+    if count is not None and not (type(count) is int and count > 0):
+      raise web.HTTPBadRequest()
+    comma.state.update(step="checking", error=None, note=None)       # at once: a second click must not start another
+    threading.Thread(target=comma.check if what == "check" else comma.run, args=() if what == "check" else (count,), daemon=True).start()
+  return web.json_response(comma.state)
 
 
 def drive_data(route):
@@ -452,6 +493,7 @@ def application():
   app.add_routes([
     web.get("/", index), web.static("/web", os.path.join(HERE, "web")),
     web.get("/api/drives", drives), web.get("/api/state", state), web.post("/api/refresh", refresh),
+    web.post("/api/sync/{what:check|start|stop}", sync_do),
     web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
     web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
@@ -483,6 +525,7 @@ async def serve(args):
   url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
   print(f"Equinox 재생기: {url}  (끝내기: 창을 닫거나 Ctrl+C)", flush=True)
   work.start()
+  threading.Thread(target=look_out, daemon=True).start()
   window = None if args.no_window else open_window(url)
   began = time.monotonic()
   while True:
@@ -509,6 +552,7 @@ def main():
   except KeyboardInterrupt:
     pass
   finally:
+    comma.stop()
     jobs.close()
 
 

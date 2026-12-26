@@ -52,10 +52,11 @@ async function watchWork() {
   try {
     const s = await (await get("/api/state")).json();
     const w = s.state;
+    showSync(s.sync);
     if (s.version !== version) { await loadDrives(); if (!$("problems").hidden) loadProblems(); }
-    $("work").textContent = w.busy ? `${w.step}${w.total ? ` ${w.done}/${w.total}` : ""} …` : (w.error || `주행 ${app.drives.length}개`);
+    $("work").textContent = w.busy ? `${w.step}${w.total ? ` ${w.done}/${w.total}` : ""} …` : (w.error || (app.drives.length ? `주행 ${app.drives.length}개` : "이 PC에 주행이 없습니다. '콤마3에서 받기'를 누르세요."));
     $("refresh").disabled = w.busy;
-    setTimeout(watchWork, w.busy ? 700 : 4000);
+    setTimeout(watchWork, w.busy || s.sync.step !== "idle" ? 700 : 4000);
   } catch {
     $("work").textContent = "프로그램이 꺼졌습니다. run.bat으로 다시 여세요.";
     setTimeout(watchWork, 3000);
@@ -483,7 +484,7 @@ $("own-score").onchange = async (e) => {
   if (r.ok) { own = await r.json(); e.target.value = x ?? ""; }
 };
 addEventListener("keydown", (e) => {
-  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$("problems").hidden || $("trend").open || $("check").open) return;
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$("problems").hidden || $("trend").open || $("check").open || $("sync").open) return;
   const keys = { " ": toggle, ArrowLeft: () => seek(cur - (e.shiftKey ? .05 : 5)), ArrowRight: () => seek(cur + (e.shiftKey ? .06 : 5)), "[": () => jump(-1), "]": () => jump(1) };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });

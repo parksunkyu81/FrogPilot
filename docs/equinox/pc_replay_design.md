@@ -143,7 +143,7 @@ RLOG에는 폰이 보낸 원본 패킷이 없고, 처리된 결과(`equinoxNavi`
 | `mapdata.py` ✔ | PC의 OpenStreetMap 파일로 지도 만들기, 지나온 동·도로 이름 |
 | `score.py`, `baseline.npz` ✔ | 8절 점수와 그 기준 |
 | `vdrive.py` | 가상 주행 |
-| `sync.py` ✔ | 콤마3에서 새 주행과 영상 가져오기 |
+| `sync.py`, `device.py` ✔ | 콤마3에서 새 주행과 영상 가져오기(창의 **콤마3에서 받기** 버튼), 바뀐 주소의 콤마3 찾기 |
 | `web/` ✔ | 화면 |
 
 ✔ = 만들어짐.
