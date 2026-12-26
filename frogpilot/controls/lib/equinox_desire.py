@@ -717,6 +717,37 @@ TURN_RESUME_FRAMES = 5
 # blinker still on the cancelled side and no ATC maneuver on that side, the driver turning the wheel that way as for a
 # blinker-only turn (DRIVER_TURN_WHEEL_DEG and pressing, under DRIVER_TURN_WHEEL_SPEED_MAX, for DRIVER_TURN_OPEN_FRAMES)
 # starts it as one. From ATC_TURN_LAUNCH_V while steering is engaged: at 10 km/h the wheel was already past 90 deg.
+#
+# The navigation can also pass its point before a turn that was never started, cancelled or not. 00000051 (2026-12-26): the
+# point of a left turn was passed ~55 m before the corner (1316 s) and that of a right turn ~30 m before it (1330 s), so
+# with the blinker on only the blinker-only turn was left, which waits for 45 deg under 25 km/h: 0.4 and 0.8 s before the
+# car had turned 10 deg. So a turn whose point went by unmade is remembered for TURN_PAST_POINT_M of travel (passed_side),
+# and the wheel and push that start an ATC turn (TURN_RESUME_WHEEL_DEG, under ATC_TURN_WHEEL_SPEED_MAX) start it as a
+# blinker-only turn. The blinker alone does not: where the corner is, only the driver and the camera know.
+
+# The camera sees the turn before the distance or the wheel says so. With the driver's blinker on the side of a
+# navigation turn inside ATC_TURN_SEEN_M, or of one just passed (passed_side), either of these for ATC_TURN_SEEN_FRAMES
+# starts it:
+#  - the model's path bends to that side (TURN_NEAR_BENT_M at TURN_NEAR_PATH_X). 0000004e at 284-287 s: the instruction
+#    came 58 m out with a lane change under way, the path bent left all the while, and the turn waited for 45 deg.
+#  - the lane lines on that side end: the car's own line seen since the blinker came on (over ATC_TURN_LINE_SEEN), then
+#    under ATC_TURN_LINE_GONE with the next line gone, too, for at most ATC_TURN_LINE_GONE_M. That is where a crossing
+#    begins. 00000052 at 351-353 s and 00000051 at 1323-1325 s: 2 s before the car had turned 10 deg.
+# Only with the car turning in already (ATC_TURN_SEEN_WHEEL_DEG) and no push the other way for ATC_TURN_SEEN_QUIET_S.
+# Without these two the camera alone was too early: over 49 drives (2026-12-26) 19 more turns were pushed back by the
+# driver, with them none. Not under ATC_TURN_SEEN_SPEED_MIN: coasting to a stop line looks the same (0000004c at 415 s,
+# 96 s before the turn). The highest speed stays below TURN_ABORT_SPEED, which would end the turn at once.
+# Replay of the 181 blinker turns of those drives: signal 1 s or more ahead 163 -> 171, no start without a turn more.
+ATC_TURN_SEEN_M = 60.
+ATC_TURN_SEEN_FRAMES = 5
+ATC_TURN_SEEN_WHEEL_DEG = 3.
+ATC_TURN_SEEN_QUIET_S = 1.
+ATC_TURN_SEEN_SPEED_MIN = 15 * CV.KPH_TO_MS
+ATC_TURN_SEEN_SPEED_MAX = 38 * CV.KPH_TO_MS
+ATC_TURN_LINE_SEEN = 0.5
+ATC_TURN_LINE_GONE = 0.3
+ATC_TURN_NEXT_LINE_GONE = 0.1
+ATC_TURN_LINE_GONE_M = 40.
 
 
 class DesireHelper:
@@ -805,6 +836,11 @@ class DesireHelper:
     self.atc_wheel_dist = 0.           # its distance last frame,
     self.atc_wheel_fresh = False       # and the wheel has been near straight since it came up
     self.atc_wheel_frames = 0          # the wheel is in the ATC turn already this long (ATC_TURN_WHEEL_*)
+    self.passed_side = BLINKER_NONE    # side of a turn whose point the navigation passed before it was made,
+    self.passed_m = 0.                 # and the travel since
+    self.seen_side = BLINKER_NONE      # the blinker side the camera is watched on (ATC_TURN_SEEN_*),
+    self.seen_line_m = None            # travel since its lane line was last seen (None: not since the blinker came on),
+    self.seen_frames = 0               # and the turn has been seen there this long
     # Time since the driver last pressed the wheel each way (TURN_HOLD_RELEASE_S).
     self.drv_free_left_t = 1e3
     self.drv_free_right_t = 1e3
@@ -881,6 +917,8 @@ class DesireHelper:
         self.turn_cancel_lock = False   # blinker off, then on again: a fresh go-ahead
       elif driver_st != self.turn_cancel_side and driver_st == self._atc_turn_side(atc_type):
         self.turn_cancel_lock = False   # the next turn, the other way
+    self._update_passed_turn(carstate, atc_type)   # before _update_turn_intent: it needs last frame's instruction
+    self._update_seen_turn(carstate, driver_st, atc_type)
     self._update_turn_intent(carstate, driver_st, atc_type)
 
     if modeldata is not None:
@@ -947,6 +985,50 @@ class DesireHelper:
     if atc_type not in ATC_TURN_TYPES:
       return BLINKER_NONE
     return BLINKER_LEFT if atc_type.endswith("left") else BLINKER_RIGHT
+
+  def _update_passed_turn(self, carstate, atc_type):
+    """Remember a navigation turn whose point went by before the car made it (passed_side, TURN_PAST_POINT_M)."""
+    side, last_side = self._atc_turn_side(atc_type), self.atc_wheel_side
+    latched_side = {TURN_LEFT: BLINKER_LEFT, TURN_RIGHT: BLINKER_RIGHT}.get(self.turn_latched, BLINKER_NONE)
+    if (last_side != BLINKER_NONE and self.atc_wheel_dist <= TURN_NEAR_MIN_M and
+        (side != last_side or self.atc_dist > self.atc_wheel_dist + TURN_REARM_NEW_POINT_M)):
+      wheel = carstate.steeringAngleDeg * (1. if last_side == BLINKER_LEFT else -1.)
+      just_made = self.turn_disable_count > 0 and self.turn_done_side == last_side
+      self.passed_side = BLINKER_NONE if just_made or wheel >= TURN_RESUME_WHEEL_DEG else last_side
+      self.passed_m = 0.
+    if self.passed_side == BLINKER_NONE:
+      return
+    self.passed_m += max(0., carstate.vEgo) * DT_MDL
+    turned = self.wheel_heading_deg * (1. if self.passed_side == BLINKER_LEFT else -1.)
+    if latched_side == self.passed_side or turned >= TURN_DONE_HEADING_DEG or self.passed_m > TURN_PAST_POINT_M:
+      self.passed_side = BLINKER_NONE
+
+  def _update_seen_turn(self, carstate, driver_st, atc_type):
+    """The camera sees the navigation turn the driver's blinker is on for (ATC_TURN_SEEN_*)."""
+    if driver_st != self.seen_side:
+      self.seen_side, self.seen_line_m, self.seen_frames = driver_st, None, 0
+    if driver_st not in (BLINKER_LEFT, BLINKER_RIGHT) or self.modeldata is None:
+      self.seen_frames = 0
+      return
+    left = driver_st == BLINKER_LEFT
+    probs = self.modeldata.laneLineProbs
+    line, next_line = (probs[1], probs[0]) if left else (probs[2], probs[3])
+    if line > ATC_TURN_LINE_SEEN:
+      self.seen_line_m = 0.
+    elif self.seen_line_m is not None:
+      self.seen_line_m += max(0., carstate.vEgo) * DT_MDL
+    lines_end = (self.seen_line_m is not None and self.seen_line_m < ATC_TURN_LINE_GONE_M and
+                 line < ATC_TURN_LINE_GONE and next_line < ATC_TURN_NEXT_LINE_GONE)
+    toward = self._path_toward(left)
+    path_bent = toward is not None and toward >= TURN_NEAR_BENT_M
+
+    near = driver_st == self._atc_turn_side(atc_type) and 0. < self.atc_dist <= ATC_TURN_SEEN_M
+    wheel = carstate.steeringAngleDeg * (1. if left else -1.)
+    against_free_t = self.drv_free_right_t if left else self.drv_free_left_t
+    turning_in = (wheel >= ATC_TURN_SEEN_WHEEL_DEG and against_free_t >= ATC_TURN_SEEN_QUIET_S and not self.turn_early_pause and
+                  ATC_TURN_SEEN_SPEED_MIN <= carstate.vEgo < ATC_TURN_SEEN_SPEED_MAX)
+    seen = (near or driver_st == self.passed_side) and turning_in and (lines_end or path_bent)
+    self.seen_frames = self.seen_frames + 1 if seen else 0
 
   def _update_turn_intent(self, carstate, driver_st, atc_type):
     """The driver's wheel on the way into the navigation turn: ATC_TURN_WHEEL_* and TURN_RESUME_*."""
@@ -1038,11 +1120,18 @@ class DesireHelper:
                 side.dist_to_edge_far > DRIVER_TURN_EDGE_FAR_M)
     wheel_toward = carstate.steeringAngleDeg * (1. if left else -1.)
     pressing_toward = carstate.steeringPressed and (carstate.steeringTorque > 0 if left else carstate.steeringTorque < 0)
-    wheel_now = (side is not None and active and self.lane_change_enabled and self.sides_valid and
-                 self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange) and
-                 self.turn_disable_count == 0 and
-                 DRIVER_TURN_SPEED_MIN <= carstate.vEgo < DRIVER_TURN_WHEEL_SPEED_MAX and
-                 pressing_toward and DRIVER_TURN_WHEEL_DEG <= wheel_toward < DRIVER_TURN_MAX_WHEEL_DEG)
+    # A navigation turn whose point went by before it was made: the ATC turn's wheel and speed (passed_side)
+    passed = side is not None and driver_st == self.passed_side
+    wheel_min = TURN_RESUME_WHEEL_DEG if passed else DRIVER_TURN_WHEEL_DEG
+    wheel_speed_max = ATC_TURN_WHEEL_SPEED_MAX if passed else DRIVER_TURN_WHEEL_SPEED_MAX
+    waiting = (side is not None and active and self.lane_change_enabled and self.sides_valid and
+               self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange) and
+               self.turn_disable_count == 0)
+    wheel_now = (waiting and DRIVER_TURN_SPEED_MIN <= carstate.vEgo < wheel_speed_max and
+                 pressing_toward and wheel_min <= wheel_toward < DRIVER_TURN_MAX_WHEEL_DEG)
+    # ... or the camera sees it (ATC_TURN_SEEN_*)
+    seen_now = (waiting and passed and self.seen_frames >= ATC_TURN_SEEN_FRAMES and
+                carstate.vEgo < DRIVER_TURN_SPEED_MAX and wheel_toward < DRIVER_TURN_MAX_WHEEL_DEG)
     lc_toward = self.lane_change_direction == (LaneChangeDirection.left if left else LaneChangeDirection.right)
     lc_turn_now = (side is not None and active and self.lane_change_enabled and lc_toward and
                    self.lane_change_state == LaneChangeState.laneChangeStarting and
@@ -1054,7 +1143,7 @@ class DesireHelper:
     if lc_turn:
       self.lane_change_ll_prob = 1.0   # the lane lines come back as the change is dropped
     self.driver_turn_open = self.driver_turn_open + 1 if (open_now or wheel_now) else 0
-    if lc_turn or (self.driver_turn_open >= DRIVER_TURN_OPEN_FRAMES and wheel_toward < DRIVER_TURN_MAX_WHEEL_DEG):
+    if lc_turn or seen_now or (self.driver_turn_open >= DRIVER_TURN_OPEN_FRAMES and wheel_toward < DRIVER_TURN_MAX_WHEEL_DEG):
       self._start_driver_turn(left)
 
   def _turn_repulse(self, carstate):
@@ -1100,8 +1189,8 @@ class DesireHelper:
     return (self.turn_latched != TURN_NONE and self.turn_had_point and
             -TURN_PAST_POINT_M < self.turn_point_left <= 0.)
 
-  def _path_unbent(self):
-    """The model's path at TURN_NEAR_PATH_X is less than TURN_NEAR_BENT_M toward the turn side."""
+  def _path_toward(self, left):
+    """How far to that side the model's path is at TURN_NEAR_PATH_X [m], or None where it does not reach."""
     try:
       pos = self.modeldata.position
       xs, ys = pos.x, pos.y
@@ -1112,11 +1201,15 @@ class DesireHelper:
           y = ys[i - 1] + (ys[i] - ys[i - 1]) * w
           break
       else:
-        return False   # path shorter than that: the car is already turning hard or stopping
+        return None   # path shorter than that: the car is already turning hard or stopping
     except (AttributeError, IndexError, TypeError):
-      return False
-    toward = -y if self.desire == Desire.turnLeft else y   # modelV2 y is + to the right
-    return toward < TURN_NEAR_BENT_M
+      return None
+    return -y if left else y   # modelV2 y is + to the right
+
+  def _path_unbent(self):
+    """The model's path at TURN_NEAR_PATH_X is less than TURN_NEAR_BENT_M toward the turn side."""
+    toward = self._path_toward(self.desire == Desire.turnLeft)
+    return toward is not None and toward < TURN_NEAR_BENT_M
 
   def _reset_maneuver(self):
     self.lane_change_state = LaneChangeState.off
@@ -1716,7 +1809,8 @@ class DesireHelper:
       near_m = turn_start_m(v_ego, right="right" in self.atc_type)
       if carstate.steeringAngleDeg * (1. if instr_side == BLINKER_LEFT else -1.) <= -ATC_TURN_BEND_AWAY_DEG:
         start_m = min(start_m, near_m)
-      wheel_in_turn = self.atc_wheel_frames >= ATC_TURN_WHEEL_FRAMES
+      wheel_in_turn = (self.atc_wheel_frames >= ATC_TURN_WHEEL_FRAMES or
+                       (self.atc_wheel_fresh and self.seen_frames >= ATC_TURN_SEEN_FRAMES))   # or the camera sees it
       if wheel_in_turn:
         start_m = max(start_m, ATC_TURN_WHEEL_M)
       # A turn the driver pushed back before it began waits for turn_start_m(v)

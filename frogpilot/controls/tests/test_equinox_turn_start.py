@@ -16,11 +16,12 @@ def line(y):
   return SimpleNamespace(x=[float(i * 5) for i in range(33)], y=[y] * 33)
 
 
-def model(last_lane=False):
-  outer = .05 if last_lane else .9
+def model(last_lane=False, crossing=False, path_y=0.):
+  """crossing: the lane lines end. path_y: where the model's path goes, + to the right."""
+  outer, inner = .05 if last_lane or crossing else .9, .1 if crossing else .9
   edge = 2.6 if last_lane else 9.
-  return SimpleNamespace(laneLines=[line(-5.2), line(-1.7), line(1.7), line(5.2)], laneLineProbs=[outer, .9, .9, outer],
-                         roadEdges=[line(-edge), line(edge)], position=line(0.), meta=SimpleNamespace(desireState=[1.] + [0.] * 7))
+  return SimpleNamespace(laneLines=[line(-5.2), line(-1.7), line(1.7), line(5.2)], laneLineProbs=[outer, inner, inner, outer],
+                         roadEdges=[line(-edge), line(edge)], position=line(path_y), meta=SimpleNamespace(desireState=[1.] + [0.] * 7))
 
 
 class Car:
@@ -28,6 +29,7 @@ class Car:
   def __init__(self, side, dist, atc="turn", last_lane=False):
     self.dh = ed.EquinoxDesireHelper()
     self.side, self.dist, self.atc, self.last_lane = side, dist, atc, last_lane
+    self.crossing, self.bend = False, 0.      # what the camera sees; bend: the path's metres toward the turn
 
   @property
   def turn(self):
@@ -42,7 +44,8 @@ class Car:
                            steeringPressed=abs(torque) >= 1., steeringTorque=torque * self.side, steeringAngleDeg=wheel * self.side,
                            leftBlindspot=False, rightBlindspot=False)
       kind = f"{self.atc} {'left' if left else 'right'}" if self.atc != "none" else "none"
-      self.dh.update_frogpilot(CS, v_kph >= 10. if lat is None else lat, 1., model(self.last_lane), TOGGLES, kind, self.dist,
+      self.dh.update_frogpilot(CS, v_kph >= 10. if lat is None else lat, 1.,
+                               model(self.last_lane, self.crossing, -self.bend * self.side), TOGGLES, kind, self.dist,
                                lat_engaged=engaged)
       self.dist -= v_kph / 3.6 * DT_MDL
       seen |= self.dh.turn_latched == self.turn
@@ -111,6 +114,125 @@ def test_push_into_the_turn_starts_it_sooner(side):
   assert not started(wheel=15.)
   assert not started(dist=45.)
   assert not started(blinker=False)
+
+
+# ── the navigation passes its point before the corner ──
+
+def point_passed(side, travel_m=30., made=False):
+  """The point goes by with the car still going straight (00000051 1316 and 1330 s), then travel_m to the corner."""
+  car = Car(side, 6., last_lane=True)
+  car.drive(1., 20., blinker=False)
+  if made:
+    car.drive(DT_MDL, 20., wheel=60., blinker=False)
+  car.atc, car.dist = "none", 0.
+  car.drive(DT_MDL, 20., wheel=60. if made else 0., blinker=False)
+  car.drive(travel_m / (20. / 3.6), 20., blinker=False)
+  assert car.dh.turn_latched == ed.TURN_NONE
+  return car
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_turn_past_its_point_starts_with_the_drivers_push(side):
+  car = point_passed(side)
+  assert not car.drive(1., 20.)                                  # the blinker alone: the corner is not known
+  assert car.drive(0.4, 27., wheel=30., torque=1.5)
+  assert car.dh.turn_by_driver and car.dh.passed_side == ed.BLINKER_NONE      # used up
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_turn_past_its_point_needs_the_driver_and_the_point(side):
+  for kw in ({"wheel": 30.}, {"wheel": 15., "torque": 1.5}, {"wheel": 30., "torque": -1.5},
+             {"wheel": 30., "torque": 1.5, "blinker": False}):
+    assert not point_passed(side).drive(0.4, 20., **kw), kw
+  assert not point_passed(side).drive(0.4, 32., wheel=30., torque=1.5)                  # too fast
+  assert not point_passed(side, travel_m=70.).drive(0.4, 20., wheel=30., torque=1.5)    # too far past
+  assert not point_passed(side, made=True).drive(0.4, 20., wheel=30., torque=1.5)       # it was being made at the point
+  car = point_passed(side)
+  car.side = -side                                                                      # the other way: not that turn
+  assert not car.drive(0.4, 20., wheel=30., torque=1.5)
+
+
+# ── the camera sees the turn ──
+
+VIEWS = [{"crossing": True}, {"bend": 3.}]
+
+
+def look(car, **view):
+  car.crossing, car.bend = view.get("crossing", False), view.get("bend", 0.)
+  return car
+
+
+def coming_up(side, dist=48., v_kph=34.):
+  """dist before a turn, further out than turn_start_m(v), the blinker on for 1 s in a marked lane (00000052 351 s)."""
+  car = Car(side, dist + 2. * v_kph / 3.6, atc="atc")
+  car.drive(1., v_kph, blinker=False)      # until the lanes are seen: before that the side reads as open road
+  assert not car.drive(1., v_kph)
+  return car
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("view", VIEWS)
+def test_turn_starts_when_the_camera_sees_it(side, view):
+  car = look(coming_up(side), **view)
+  assert not car.drive(0.2, 34., wheel=5.)           # a moment is not enough
+  assert car.drive(0.1, 34., wheel=5.)
+  assert not car.dh.turn_by_driver
+  car.drive(1., 34., wheel=20.)
+  assert car.dh.turn_latched == car.turn             # and stays
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("view", VIEWS)
+def test_camera_alone_starts_nothing(side, view):
+  for kw in ({}, {"wheel": -10.}, {"wheel": 5., "torque": -1.5}, {"wheel": 5., "blinker": False}):
+    assert not look(coming_up(side), **view).drive(0.5, 34., **kw), kw
+  assert not look(coming_up(side, dist=80.), **view).drive(0.5, 34., wheel=5.)               # too far out
+  assert not look(coming_up(side, v_kph=12.), **view).drive(0.5, 12., wheel=5.)              # coasting to the stop line
+  assert not look(coming_up(side, v_kph=39.), **view).drive(0.5, 39., wheel=5.)              # too fast
+  assert not coming_up(side).drive(0.5, 34., wheel=5.)                                       # nothing to see
+  car = Car(side, 0., atc="none")                                                            # no navigation turn
+  car.drive(1., 25., blinker=False)
+  car.drive(1., 25.)
+  assert not look(car, **view).drive(0.5, 25., wheel=5.)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_path_the_other_way_and_road_without_lines_are_no_turn(side):
+  assert not look(coming_up(side), bend=-3.).drive(0.5, 34., wheel=5.)
+  car = Car(side, 62., atc="atc")
+  car.drive(1., 34., blinker=False)
+  assert not look(car, crossing=True).drive(0.8, 34., wheel=5.)      # no line seen since the blinker came on
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_push_back_holds_the_camera_off_for_a_while(side):
+  def pushed_back(atc):
+    car = look(coming_up(side, dist=58., v_kph=20.), bend=3.)
+    car.atc = atc
+    assert not car.drive(0.3, 20., wheel=5., torque=-1.5)
+    assert not car.drive(0.9, 20., wheel=5.)
+    return car.drive(0.5, 20., wheel=5.)
+  assert pushed_back("turn")
+  assert not pushed_back("atc")      # in the lane stage a push back is final until the blinker goes off (blinker_ignore)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_lane_change_becomes_the_turn_when_the_camera_sees_it(side):
+  """0000004e 284 s: the instruction comes with the lane change under way."""
+  car = look(changing_lane(side, 57.), bend=3.)
+  assert car.drive(0.4, 26., wheel=13.)
+  assert car.dh.lane_change_state == LaneChangeState.off and car.dh.lane_change_ll_prob == 1.0
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("view", VIEWS)
+def test_turn_past_its_point_starts_when_the_camera_sees_it(side, view):
+  car = point_passed(side)
+  assert not car.drive(1., 20.)
+  assert look(car, **view).drive(0.4, 25., wheel=5.) and car.dh.turn_by_driver
+  car = point_passed(side, travel_m=70.)
+  car.drive(1., 20.)
+  assert not look(car, **view).drive(0.4, 25., wheel=5.)   # too far past
 
 
 # ── the road bends the other way ──
