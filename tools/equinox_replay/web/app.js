@@ -21,6 +21,7 @@ const lower = (a, x) => { let l = 0, h = a.length; while (l < h) { const m = (l 
 let app = { drives: [], parts: {}, metrics: {} }, own = {}, version = -1;
 let D = null, R = null, A = null;       // the open drive: signals, its score, and the ATC check
 let cur = 0, playing = false, rate = 1, tab = "scenes", opening = 0;
+let clip = null;                        // only this part is played: {a, b} of the video, {from, to} of the fault itself
 let seg = -1, F = null;                 // segment being played, and its overlay
 const cache = new Map();                // overlay per segment
 let front = $("va"), rear = $("vb");
@@ -66,6 +67,7 @@ async function watchWork() {
 async function openDrive(route) {
   const mine = ++opening;
   pause();
+  leaveClip();
   $("stage-note").textContent = "여는 중 …";
   let d;
   try { d = await (await get(`/api/drive/${route}`)).json(); }
@@ -166,9 +168,22 @@ function attach(v, i) {
   else v.removeAttribute("src");
 }
 
+const CLIP_BEFORE = 2, CLIP_AFTER = 1.5;           // [s] around the fault, to see it begin and end
+function playClip(from, to, title, text) {
+  from = clamp(from - D.t0, D.segments[0].t0, D.end); to = clamp(to - D.t0, from, D.end);
+  clip = { a: Math.max(D.segments[0].t0, from - CLIP_BEFORE), b: Math.min(D.end - .1, to + CLIP_AFTER), from, to };
+  $("clip-title").textContent = title;
+  $("clip-text").textContent = [text, `문제 구간 ${mmss(from)}~${mmss(to)} (${Math.max(1, Math.round(to - from))}초)`].filter(Boolean).join(" · ");
+  $("clip").hidden = false;
+  seek(clip.a, true);
+}
+function leaveClip() { clip = null; $("clip").hidden = true; }
+const hop = (s) => seek(clip ? clamp(cur + s, clip.a, clip.b) : cur + s);
+
 async function seek(t, play = false) {
   if (!D) return;
   t = clamp(t, D.segments[0].t0, D.end);
+  if (clip && (t < clip.a - .1 || t > clip.b + .1)) leaveClip();         // the owner went somewhere else in the drive
   const i = segmentAt(t), route = D.route, ticket = wantSeek = {};
   if (play) playing = true;
   cur = t;
@@ -205,6 +220,7 @@ function pause() { playing = false; front.pause(); showPlay(); }
 function toggle() {
   if (!D) return;
   playing = !playing;
+  if (playing && clip && cur >= clip.b - .1) return seek(clip.a, true);
   if (playing && cur >= D.end - .2) return seek(D.segments[0].t0, true);
   if (videoOn()) playing ? front.play().catch(() => {}) : front.pause();
   showPlay();
@@ -227,7 +243,8 @@ function tick(now) {
       cur += dt * rate;
       over = cur >= s.t1;
     }
-    if (over && playing) {
+    if (clip && playing && cur >= clip.b) pause();
+    else if (over && playing) {
       if (seg + 1 < D.segments.length) seek(D.segments[seg + 1].t0 + .001, true);
       else pause();
     }
@@ -347,7 +364,14 @@ function drawGraph(id) {
     g.stroke();
   }
   g.setLineDash([]);
+  fault(g, w, h);
   cursor(g, w, h);
+}
+function fault(g, w, h) {
+  if (!clip) return;
+  const x = Math.max(LEFT, xOf(clip.from, w)), z = Math.min(w - 6, xOf(clip.to, w));
+  if (z < LEFT || x > w - 6) return;
+  g.globalAlpha = .16; g.fillStyle = C.critical; g.fillRect(x, 0, Math.max(3, z - x), h); g.globalAlpha = 1;
 }
 function cursor(g, w, h) {
   g.strokeStyle = C.ink; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(xOf(cur, w)) + .5, 0); g.lineTo(Math.round(xOf(cur, w)) + .5, h); g.stroke();
@@ -372,6 +396,7 @@ function drawState() {
     g.fillStyle = C.surface; g.fillRect(0, y, LEFT + 12, row);
     g.fillStyle = C["ink-2"]; g.fillText(name, 0, y + row / 2);
   });
+  fault(g, w, h);
   cursor(g, w, h);
 }
 function drawScrub() {
@@ -379,6 +404,7 @@ function drawScrub() {
   g.beginPath(); g.moveTo(X(0), h);
   for (let i = 0; i < D.t.length; i += step) g.lineTo(X(D.t[i]), h - D.kph[i] / top * (h - 16));
   g.lineTo(X(D.end), h); g.closePath(); g.fillStyle = "#2b3f55"; g.fill();
+  if (clip) { g.globalAlpha = .55; g.fillStyle = C.critical; g.fillRect(X(clip.from) - 1, 0, Math.max(4, X(clip.to) - X(clip.from)), h); g.globalAlpha = 1; }
   if (R && R.scenes) for (const s of R.scenes) { const x = X(s.t - D.t0); g.fillStyle = C.critical; g.beginPath(); g.moveTo(x - 5, 2); g.lineTo(x + 5, 2); g.lineTo(x, 11); g.fill(); }
   if (R && R.turns) { g.textAlign = "center"; g.textBaseline = "top"; g.fillStyle = C.ink; for (const q of R.turns) g.fillText(q.side === "left" ? "↰" : "↱", X(q.t - D.t0), 12); }
   g.fillStyle = C.ink; g.fillRect(X(cur) - 1, 0, 2, h);
@@ -467,8 +493,11 @@ const jump = (dir) => {
   if (t !== undefined) seek(t, playing);
 };
 $("play").onclick = toggle;
-$("back").onclick = () => seek(cur - 5);
-$("fwd").onclick = () => seek(cur + 5);
+$("back").onclick = () => hop(-5);
+$("fwd").onclick = () => hop(5);
+$("clip-again").onclick = (e) => { e.target.blur(); if (clip) seek(clip.a, true); };
+$("clip-off").onclick = (e) => { e.target.blur(); leaveClip(); draw(); };
+$("clip-back").onclick = () => showView("problems");
 $("prev-turn").onclick = () => jump(-1);
 $("next-turn").onclick = () => jump(1);
 $("rate").onchange = (e) => { rate = +e.target.value; front.playbackRate = rate; e.target.blur(); };
@@ -485,7 +514,7 @@ $("own-score").onchange = async (e) => {
 };
 addEventListener("keydown", (e) => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$("problems").hidden || $("trend").open || $("check").open || $("sync").open) return;
-  const keys = { " ": toggle, ArrowLeft: () => seek(cur - (e.shiftKey ? .05 : 5)), ArrowRight: () => seek(cur + (e.shiftKey ? .06 : 5)), "[": () => jump(-1), "]": () => jump(1) };
+  const keys = { " ": toggle, ArrowLeft: () => hop(e.shiftKey ? -.05 : -5), ArrowRight: () => hop(e.shiftKey ? .06 : 5), "[": () => jump(-1), "]": () => jump(1) };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });
 addEventListener("resize", () => D && draw());

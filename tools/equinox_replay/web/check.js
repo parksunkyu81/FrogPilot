@@ -87,10 +87,14 @@ function drawCheck() {
     }))));
   if (!rows.length) $("check-table").append(el("p", {}, "해당하는 회전이 없습니다."));
 }
-async function openAt(route, t) {
+// Plays only the part of the drive where it went wrong, and stops there. m: a moment of the problem list; without it the turn at t.
+async function openAt(route, t, m) {
   if (!D || D.route !== route) await openDrive(route);
   showList();
-  if (D && D.route === route) seek(t - D.t0 - 15, true);
+  if (!D || D.route !== route) return;
+  const q = R && (R.turns || []).find((x) => Math.abs(x.t - t) < .1);
+  if (m && m.from != null) playClip(m.from, m.to, m.title, m.text);
+  else playClip(t - 3, q ? q.end : t + 8, m ? m.title : q ? `${q.side === "left" ? "좌회전" : "우회전"} ${q.angle}°` : "회전", m ? m.text : "");
 }
 $("check-open").onclick = openCheck;
 $("check-close").onclick = () => $("check").close();

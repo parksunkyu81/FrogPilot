@@ -74,7 +74,7 @@ function drawProblem(p) {
     el("button", { class: "fold", "aria-expanded": open, "aria-label": p.title + " 장면 보기", onclick: flip }, open ? "▲" : "▼")));
   if (!open) return box;
   const stamp = (m) => el("span", {}, m.start ? m.label.slice(5, 10) + (m.t0 == null ? "" : " " + wall(m.start, m.t - m.t0)) : m.route.slice(0, 8));
-  const look = (m) => el("button", { onclick: () => { showView("play"); openAt(m.route, m.t); } }, "보기");
+  const look = (m) => el("button", { onclick: () => { showView("play"); openAt(m.route, m.t, { ...m, title: p.title }); } }, "보기");
   const back = (m, on, name) => el("button", { onclick: async (e) => { say(""); e.target.disabled = true; try { await post("/api/problems/back", { key: m.key, on }); } catch (x) { say(x); } loadProblems(); } }, name);
   const small = (...parts) => { const text = parts.filter(Boolean).join(" · "); return text ? [el("small", { class: "why" }, text)] : []; };
   if (p.moments.length) box.append(el("div", { class: "moments" }, ...p.moments.map((m) => {

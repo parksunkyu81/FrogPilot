@@ -33,25 +33,31 @@ RULES = {**judge.RULES, **events.RULES}          # {kind: what makes a moment a 
 SIDE = {"left": "좌회전", "right": "우회전"}
 
 
+def turn_span(kind, t, end):
+  """(from, to) of what failed in a turn from t to end: the part of it that the window plays."""
+  return {"signal": (t - 3., end), "hold": (t, end), "end": (end, end + judge.OFF_S + 1.), "speed": (t - 5., t + 1.), "prompt": (t - 20., t)}[kind]
+
+
 def collect(results, atc, every=False):
   """results: score.score_all(). atc: {route: judge.summary()}. [{id, title, area, replay, rule, drives, moments, fixed}], the worst first.
   A moment has a level: 2 is clearly past the limit of its rule, 1 is past it. every: also the kinds without a moment (for cases.sort())."""
   found = {k: {"id": k, "title": t, "area": a, "replay": r, "rule": RULES[k], "worst": 0, "drives": 0, "moments": [], "fixed": 0}
            for k, (t, a, r, _) in KINDS.items()}
 
-  def add(kind, r, t, text, level, **more):
+  def add(kind, r, t, span, text, level, **more):
     found[kind]["moments"].append({"key": f"{kind}@{r['route']}@{t:.1f}", "route": r["route"], "label": r["label"], "start": r["start"], "git": r.get("git", ""),
-                                   "t": round(t, 2), "t0": r.get("t0"), "text": text, "level": level, **more})
+                                   "t": round(t, 2), "from": round(span[0], 2), "to": round(span[1], 2), "t0": r.get("t0"), "text": text, "level": level, **more})
 
   for r in results:
     check = atc.get(r["route"])
     solved = []                                  # turns whose late signal is on time with the code of now
     for q in check["turns"] if check else []:
       now = q["now"] or q["car"]
+      end = next((x["end"] for x in r.get("turns") or [] if abs(x["t"] - q["t"]) < .1), q["t"] + 8.)      # a short drive keeps no turns
       bad = [k for k in judge.ITEMS if now["verdict"] == "fail" and now["items"][k][0] == "fail"]
       for k in bad:
         late = k == "signal" and (now["lead"] is None or now["lead"] < judge.LEAD_S / 2)
-        add(k, r, q["t"], f"{SIDE[q['side']]} {q['angle']}°: {now['items'][k][1]}", 2 if late else 1, side=q["side"])
+        add(k, r, q["t"], turn_span(k, q["t"], end), f"{SIDE[q['side']]} {q['angle']}°: {now['items'][k][1]}", 2 if late else 1, side=q["side"])
       if q["car"]["verdict"] == "fail":
         for k in judge.ITEMS:
           if q["car"]["items"][k][0] == "fail" and k not in bad:
@@ -61,11 +67,11 @@ def collect(results, atc, every=False):
     if check:
       ghosts = check["ghosts"]["now"] if check["ghosts"]["now"] is not None else check["ghosts"]["car"]
       for t, side in ghosts or []:
-        add("ghost", r, t, "왼쪽 신호" if side == "left" else "오른쪽 신호", 1, side=side)
+        add("ghost", r, t, (t, t + 3.), "왼쪽 신호" if side == "left" else "오른쪽 신호", 1, side=side)
       found["ghost"]["fixed"] += max(0, len(check["ghosts"]["car"] or []) - len(ghosts or []))
     for e in r.get("events") or []:
       late = e["kind"] == "help" and any(abs(t - e["t"]) < 1. for t in solved)
-      add(e["kind"], r, e["t"], e["text"] + (" (그때는 신호가 늦었고, 신호는 지금 코드에서 해결됨)" if late else ""), e["level"], **{k: e.get(k) for k in ("kph", "turn", "way")})
+      add(e["kind"], r, e["t"], (e["from"], e["to"]), e["text"] + (" (그때는 신호가 늦었고, 신호는 지금 코드에서 해결됨)" if late else ""), e["level"], **{k: e.get(k) for k in ("kph", "turn", "way")})
   out = []
   for p in found.values():
     if not p["moments"] and not p["fixed"] and not every:

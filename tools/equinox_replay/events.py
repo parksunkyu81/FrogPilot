@@ -12,6 +12,7 @@ from ingest import DT
 FAULT_MOVING = 2.              # [m/s]
 FAULT_START = 10. / 3.6 + .3   # [m/s] the EPS reports a fault from the ignition until the car first does about 10 km/h: normal
 FAULT_JOIN, FAULT_LONG = 15., 5.                   # [s]
+FAULT_SHOWN = 10.                                  # [s] a fault can last to the end of the drive: its start is what there is to see
 HARD_A, HARD_WORSE = -3., -4.                      # [m/s²]
 CLOSE_GAP, CLOSE_WORSE, CLOSE_S = .8, .6, 1.5      # [s] behind the car ahead; the shortest gap the owner can choose is 1.0
 JERK_DA, JERK_WORSE = 1.2, 1.8                     # [m/s²] change of the acceleration in 1 s
@@ -102,7 +103,8 @@ def _side(x):
 
 
 def detect(d, turns):
-  """Every problem of a drive but the ATC verdicts (judge.py): [{kind, t, level, text}], level 2 = clearly past the limit."""
+  """Every problem of a drive but the ATC verdicts (judge.py): [{kind, t, from, to, level, text}], level 2 = clearly past the limit.
+  from, to: where the fault itself begins and ends. That is what the window plays."""
   t, v, n = d.t, d["v"], len(d.t)
   a, cmd, c, dc = mean(d["a"], .3), d["accel_cmd"], d["c"], d["dc"]
   lat, long, pressed, brake, gas = (d[k] > 0 for k in ("lat", "long", "pressed", "brake", "gas"))
@@ -110,9 +112,10 @@ def detect(d, turns):
   kph = lambda i: f"{v[i] * 3.6:.0f}km/h"
   out = []
 
-  def add(kind, i, worse, text, way=0):
+  def add(kind, i, span, worse, text, way=0):
     """kph, turn and way (jerk: up or down) tell which moments are alike (cases.py)."""
-    out.append({"kind": kind, "t": round(float(t[i]), 2), "level": 2 if worse else 1, "text": text, "kph": round(float(v[i] * 3.6), 1), "turn": bool(in_turn[i]), "way": way})
+    out.append({"kind": kind, "t": round(float(t[i]), 2), "from": round(float(t[max(span[0], 0)]), 2), "to": round(float(t[min(span[1], n) - 1]), 2),
+                "level": 2 if worse else 1, "text": text, "kph": round(float(v[i] * 3.6), 1), "turn": bool(in_turn[i]), "way": way})
 
   in_turn = np.zeros(n, bool)
   for q in turns:
@@ -122,17 +125,17 @@ def detect(d, turns):
   # *** safety ***
   for p, q in faults(d):
     sec = (q - p) * DT
-    add("fault", p, sec > FAULT_LONG, f"{sec:.0f}초 동안, {kph(p)}, 조향 {'켜짐' if lat[max(0, p - _n(.2)):p + 1].any() else '꺼짐'}")
+    add("fault", p, (p, min(q, p + _n(FAULT_SHOWN))), sec > FAULT_LONG, f"{sec:.0f}초 동안, {kph(p)}, 조향 {'켜짐' if lat[max(0, p - _n(.2)):p + 1].any() else '꺼짐'}")
   was_long = around(long, 3.)
   for p, q in joined((a < HARD_A) & clean & was_long, 2.):
     i = p + int(np.argmin(a[p:q]))
     if long[max(0, p - _n(3.)):p + 1].any():
-      add("hard", p, a[i] < HARD_WORSE, f"{a[i]:.1f}m/s², {kph(p)}, {'운전자 브레이크' if brake[p:q].any() else '브레이크 없이'}")
+      add("hard", p, (p, q), a[i] < HARD_WORSE, f"{a[i]:.1f}m/s², {kph(p)}, {'운전자 브레이크' if brake[p:q].any() else '브레이크 없이'}")
   gap = np.where(d["lead"] > 0, d["lead_d"] / np.maximum(v, .1), 99.)
   for p, q in joined((gap < CLOSE_GAP) & (v > 5.) & long & clean, .5):
     if (q - p) * DT > CLOSE_S:
       i = p + int(np.argmin(gap[p:q]))
-      add("close", i, gap[i] < CLOSE_WORSE, f"{gap[i]:.1f}초 간격({d['lead_d'][i]:.0f}m), {(q - p) * DT:.1f}초 동안, {kph(i)}")
+      add("close", i, (p, q), gap[i] < CLOSE_WORSE, f"{gap[i]:.1f}초 간격({d['lead_d'][i]:.0f}m), {(q - p) * DT:.1f}초 동안, {kph(i)}")
 
   # *** speed ***
   alone = long & ~around(gas | brake, 1.) & (v > 1.5) & clean
@@ -144,7 +147,7 @@ def detect(d, turns):
     dcmd[3 * h:-h] = np.max([(cmd[3 * h - k:n - h - k] - cmd[h - k:n - 3 * h - k]) * np.sign(da[3 * h:-h]) for k in (0, h // 2, h)], axis=0)
   for p, q in joined((np.abs(da) > JERK_DA) & (dcmd > JERK_CMD) & alone, 2.):
     i = p + int(np.argmax(np.abs(da[p:q]) * alone[p:q]))
-    add("jerk", i, abs(da[i]) > JERK_WORSE, f"1초에 가속도 {da[i]:+.1f}m/s² (명령 {np.sign(da[i]) * dcmd[i]:+.2f}), {kph(i)}", way=int(np.sign(da[i])))
+    add("jerk", i, (p - h, q + h), abs(da[i]) > JERK_WORSE, f"1초에 가속도 {da[i]:+.1f}m/s² (명령 {np.sign(da[i]) * dcmd[i]:+.2f}), {kph(i)}", way=int(np.sign(da[i])))
   for p, q in joined(gas, .5):
     b = max(0, p - _n(1.))
     if p - b < _n(.5) or long[b:p].mean() < .8 or brake[b:p].any() or v[p] <= 2. or not clean[p:q].all() or gas[p:q].sum() * DT <= GAS_S:
@@ -154,7 +157,7 @@ def detect(d, turns):
     before, more = float(a[b:p].mean()), float(a[p:q].max())
     if more - before > GAS_MORE:
       lead = f", 앞차 {d['lead_d'][p]:.0f}m" if d["lead"][p] > 0 else ", 앞차 없음"
-      add("gas", p, more - before > GAS_WORSE, f"{(q - p) * DT:.1f}초 밟음, 가속도 {before:+.1f} → {more:+.1f}m/s² (명령 {cmd[b:p].mean():+.2f}), {kph(p)}{lead}")
+      add("gas", p, (p, q), more - before > GAS_WORSE, f"{(q - p) * DT:.1f}초 밟음, 가속도 {before:+.1f} → {more:+.1f}m/s² (명령 {cmd[b:p].mean():+.2f}), {kph(p)}{lead}")
   for p, q in joined(brake, .5):
     b = max(0, p - _n(1.))
     if p - b < _n(.5) or long[b:p].mean() < .8 or v[p] <= 2. or not clean[p:q].all() or gas[b:p].any():
@@ -162,7 +165,7 @@ def detect(d, turns):
     asked, low = float(cmd[b:p].mean()), float(a[p:min(q, p + _n(4.)) + 1].min())
     if asked > BRAKE_CMD and low < BRAKE_A:
       lead = f", 앞차 {d['lead_d'][p]:.0f}m" if d["lead"][p] > 0 else ", 앞차 없음"
-      add("brake", p, low < BRAKE_WORSE, f"가속 명령 {asked:+.2f}m/s²인데 브레이크 {low:.1f}m/s², {kph(p)}{lead}")
+      add("brake", p, (p, min(q, p + _n(4.)) + 1), low < BRAKE_WORSE, f"가속 명령 {asked:+.2f}m/s²인데 브레이크 {low:.1f}m/s², {kph(p)}{lead}")
 
   # *** steering ***
   hands_off = lat & ~around(pressed, .5) & clean & (v > 4.)
@@ -174,7 +177,7 @@ def detect(d, turns):
   for p, q in joined(over, 2.):
     if max(y - x for x, y in runs(over[p:q])) * DT > TRACK_S:
       i = p + int(np.argmax(np.abs(off_plan[p:q]) * over[p:q]))
-      add("track", i, abs(off_plan[i]) > TRACK_WORSE, f"{where(i)}계획보다 {_side(off_plan[i])}으로 {abs(off_plan[i]):.1f}m/s², {over[p:q].sum() * DT:.1f}초 동안, {kph(i)}")
+      add("track", i, (p, q), abs(off_plan[i]) > TRACK_WORSE, f"{where(i)}계획보다 {_side(off_plan[i])}으로 {abs(off_plan[i]):.1f}m/s², {over[p:q].sum() * DT:.1f}초 동안, {kph(i)}")
   straight = hands_off & (np.abs(c) < 1 / 400) & (v > 6.) & ~around(d["lc_state"] != 0, 3.) & ~around(blinker, 3.)
   width = mean(d["ly2"] - d["ly1"], .3)
   lane = (d["lp1"] > .6) & (d["lp2"] > .6) & (width > LANE_W[0]) & (width < LANE_W[1]) & (np.abs(width - mean(width, LANE_S)) < LANE_STEADY)
@@ -183,7 +186,7 @@ def detect(d, turns):
   for p, q in joined((np.abs(middle) > CENTER_M) & straight, .5):
     if (q - p) * DT > CENTER_S:
       i = p + int(np.argmax(np.abs(middle[p:q]) * straight[p:q]))
-      add("center", i, abs(middle[i]) > CENTER_WORSE, f"{_side(-middle[i])}으로 {abs(middle[i]) * 100:.0f}cm, {(q - p) * DT:.1f}초 동안, {kph(i)}")
+      add("center", i, (p, q), abs(middle[i]) > CENTER_WORSE, f"{_side(-middle[i])}으로 {abs(middle[i]) * 100:.0f}cm, {(q - p) * DT:.1f}초 동안, {kph(i)}")
   sway = c * force
   sway = mean(sway - mean(sway, 2.), .1)
   swings = [(p + int(np.argmax(np.abs(sway[p:q]))), np.sign(sway[p])) for p, q in runs(np.abs(sway) > SHAKE_A) if hands_off[p:q].all() and not in_turn[p:q].any()]
@@ -195,7 +198,7 @@ def detect(d, turns):
     if e - k + 1 >= SHAKE_SWINGS:
       top = max(abs(sway[i]) for i, _ in swings[k:e + 1])
       first, last = swings[k][0], swings[e][0]
-      add("shake", first, top > SHAKE_WORSE, f"좌우로 {e - k + 1}번, 가장 클 때 {top:.2f}m/s², {t[last] - t[first]:.1f}초 동안, {kph(first)}")
+      add("shake", first, (first, last + 1), top > SHAKE_WORSE, f"좌우로 {e - k + 1}번, 가장 클 때 {top:.2f}m/s², {t[last] - t[first]:.1f}초 동안, {kph(first)}")
     k = e + 1
   turned = mean((c - np.interp(t - .3, t, dc)) * force, .3)
   for p, q in joined(pressed & lat, .5):
@@ -203,7 +206,7 @@ def detect(d, turns):
       continue
     i = p + int(np.argmax(np.abs(turned[p:q])))
     if abs(turned[i]) > STEER_DEV:
-      add("steer", p, abs(turned[i]) > STEER_WORSE, f"{(q - p) * DT:.1f}초 잡고 계획보다 {_side(turned[i])}으로 {abs(turned[i]):.1f}m/s², {kph(p)}")
+      add("steer", p, (p, q), abs(turned[i]) > STEER_WORSE, f"{(q - p) * DT:.1f}초 잡고 계획보다 {_side(turned[i])}으로 {abs(turned[i]):.1f}m/s², {kph(p)}")
 
   # *** turns ***
   for q in turns:
@@ -216,5 +219,5 @@ def detect(d, turns):
       continue
     auto = float(way[able & lat[s] & ~pressed[s]].sum() / way[able].sum())
     if auto < HELP_AUTO:
-      add("help", s.start, auto < HELP_WORSE, f"{'좌회전' if q['side'] == 'left' else '우회전'} {q['angle']}°: 차가 스스로 돈 몫 {auto * 100:.0f}%, {kph(s.start)}로 진입")
+      add("help", s.start, (s.start, s.stop), auto < HELP_WORSE, f"{'좌회전' if q['side'] == 'left' else '우회전'} {q['angle']}°: 차가 스스로 돈 몫 {auto * 100:.0f}%, {kph(s.start)}로 진입")
   return sorted(out, key=lambda e: e["t"])
