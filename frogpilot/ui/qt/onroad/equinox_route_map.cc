@@ -628,18 +628,19 @@ QFont label_font(int px) {
   return f;
 }
 
-// The car: a yellow disc with a white rim and a black arrow along the route
-// (TASK-338), 54 px across at k = 1. The bare arrow was too small to find on
-// the map at a glance. (ca, sa) turn the arrow; 0 points up.
+// The car: a yellow arrow with a thin black edge along the route, on a faint
+// yellow disc 48 px across at k = 1 that the map and the route show through
+// (2026-12-26, on request: the solid yellow disc was too strong). (ca, sa) turn
+// the arrow; 0 points up.
 void drawCarBadge(QPainter &p, const QPointF &c, double ca, double sa, double k) {
-  static const QPointF tri[4] = {{0, -19}, {12.4, 13.3}, {0, 6.7}, {-12.4, 13.3}};
+  static const QPointF tri[4] = {{0, -22.2}, {14.2, 15.5}, {0, 8}, {-14.2, 15.5}};
   QPolygonF arrow;
   for (const auto &q : tri) arrow << c + QPointF(q.x() * ca - q.y() * sa, q.x() * sa + q.y() * ca) * k;
-  p.setPen(QPen(Qt::white, 3 * k));
-  p.setBrush(QColor(255, 210, 0));
-  p.drawEllipse(c, 27 * k, 27 * k);
   p.setPen(Qt::NoPen);
-  p.setBrush(Qt::black);
+  p.setBrush(QColor(255, 210, 0, 70));
+  p.drawEllipse(c, 24 * k, 24 * k);
+  p.setPen(QPen(Qt::black, 1.2 * k, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  p.setBrush(QColor(255, 210, 0));
   p.drawPolygon(arrow);
 }
 
