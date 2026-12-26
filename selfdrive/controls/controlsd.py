@@ -29,7 +29,7 @@ from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
 from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxCeilingRelease, EquinoxPedalResume
 from openpilot.frogpilot.controls.lib.equinox_steer_cutoff import EquinoxSteerCutoff
 from openpilot.frogpilot.controls.lib.equinox_turn_help import (EquinoxTurnHelp, EquinoxTurnOppositeLimit, plan_floor, signal_turn_dir,
-                                                                  turn_dir_from_desire, turn_is_far)
+                                                                  turn_dir_from_desire, turn_is_done, turn_is_far)
 from openpilot.frogpilot.controls.lib.neural_network_feedforward import LatControlNNFF
 
 State = log.SelfdriveState.OpenpilotState
@@ -250,7 +250,8 @@ class Controls:
         if self.sm['frogpilotModelV2'].equinoxTurnAutoReady and navi_fresh(self.sm, time.monotonic()):
           navi = self.sm['equinoxNavi']
           signal_dir = signal_turn_dir(str(navi.atcType), navi.xDistToTurn)
-        help_dir = self.equinox_turn_help.update(CS.vEgo, CS.steeringTorque, turn_dir, signal_dir)
+        turn_done = turn_is_done(self.sm['frogpilotModelV2'].equinoxTurnLatched, str(self.sm['frogpilotModelV2'].equinoxTurnEndReason))
+        help_dir = self.equinox_turn_help.update(CS.vEgo, CS.steeringTorque, turn_dir, signal_dir, turn_done)
         floor = 0.0
         if not self.equinox_turn_help.signal_only:
           floor = plan_floor(help_dir, self.desired_curvature, CS.vEgo, lp.roll, self.LaC.torque_from_lateral_accel,

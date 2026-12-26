@@ -41,6 +41,11 @@ TURN_HELP_MAX_SPEED = 50.0 / 3.6
 DRIVER_HELP_ON_NM = 1.0          # toward the turn, same as STEER_THRESHOLD
 DRIVER_HELP_OFF_NM = 0.5
 DRIVER_HELP_OFF_S = 0.1
+# Once the turn is completed a hand merely resting on the wheel no longer holds the help, only a real push does.
+# 0000004c--1030 s (2026-12-26 fix): the road bent left right after a right turn. The turn was done at 1029.7 s and
+# the driver's press (1 Nm) had ended at 1029.3 s, but the command stayed clamped at 0 until 1030.2 s with the plan at
+# 0.02 1/m left and the wheel still 12-37 deg right; then it went straight to 1.00 left.
+DRIVER_HELP_DONE_OFF_NM = DRIVER_HELP_ON_NM
 
 # Before the turn desire (2026-12-23, on request): the driver's blinker on a navigation turn's side with
 # the point this close, and the driver pushing the wheel that way. No lane change starts there
@@ -73,6 +78,11 @@ def signal_turn_dir(atc_type, atc_dist):
   return 0.0
 
 
+def turn_is_done(latched, end_reason):
+  """controlsd: the last turn was completed. Not a pulse of the desire (still latched), a cancel or an abort."""
+  return latched == 0 and end_reason == "done"
+
+
 class EquinoxTurnHelp:
   """DriverHelpFloor (turn branch). update() returns the turn's lateral accel direction (+1/-1)
   while the command must not point against it, else 0. signal_dir (signal_turn_dir) counts while no
@@ -86,7 +96,8 @@ class EquinoxTurnHelp:
     self.off_t = 0.0
     self.signal_only = False
 
-  def update(self, v_ego, driver_torque, turn_dir, signal_dir=0.0):
+  def update(self, v_ego, driver_torque, turn_dir, signal_dir=0.0, turn_done=False):
+    """turn_done (turn_is_done): the last turn was completed; only help that began in it ends sooner."""
     if turn_dir != 0.0:
       self.signal_only = False
     elif self.direction == 0.0 and signal_dir != 0.0:
@@ -98,7 +109,8 @@ class EquinoxTurnHelp:
         self.off_t = 0.0
     else:
       help_nm = -driver_torque * self.direction
-      self.off_t = self.off_t + DT_CTRL if help_nm < DRIVER_HELP_OFF_NM else 0.0
+      off_nm = DRIVER_HELP_DONE_OFF_NM if turn_done and turn_dir == 0.0 and not self.signal_only else DRIVER_HELP_OFF_NM
+      self.off_t = self.off_t + DT_CTRL if help_nm < off_nm else 0.0
       if self.off_t >= DRIVER_HELP_OFF_S - 1e-6 or v_ego >= TURN_HELP_MAX_SPEED:
         self.reset()
     return self.direction
