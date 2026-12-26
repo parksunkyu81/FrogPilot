@@ -6,7 +6,14 @@ import re
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 
-BASE = os.getenv("EQUINOX_BASE", "D:/OPENPILOT")
+
+def _base():
+  """The home PC keeps everything in D:/OPENPILOT. A PC without it (the laptop) uses the folder the repo is in: its .ssh is there, too."""
+  home = "D:/OPENPILOT"
+  return home if os.path.isdir(home) else os.path.dirname(REPO).replace("\\", "/")
+
+
+BASE = os.getenv("EQUINOX_BASE") or _base()
 RLOGS = os.getenv("EQUINOX_RLOGS", BASE + "/rlogs")
 VIDEO_DIR = os.path.join(RLOGS, "qcam")
 CACHE = os.getenv("EQUINOX_REPLAY_CACHE", BASE + "/replay_cache")

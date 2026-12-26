@@ -51,6 +51,6 @@
 | `score.py` | 점수와 감점 장면. `python score.py`는 표로 출력 |
 | `baseline.npz` | '평소 주행 70점'의 기준. `python score.py --baseline`으로 다시 만들면 **모든 점수가 바뀐다** |
 | `sync.py` | 콤마3에서 영상과 로그 복사 |
-| `config.py` | 폴더 위치. 노트북에서는 환경 변수 `EQUINOX_BASE`, `EQUINOX_RLOGS`, `EQUINOX_SSH_KEY`로 바꾼다 |
+| `config.py` | 폴더 위치. 기준 폴더는 `D:/OPENPILOT`이고, 없는 PC(노트북)에서는 저장소가 들어 있는 폴더(예: `C:/py_workspace`)다. 환경 변수 `EQUINOX_BASE`, `EQUINOX_RLOGS`, `EQUINOX_SSH_KEY`로 바꿀 수 있다 |
 
-원본 로그는 고치지 않는다. 계산 결과는 `D:/OPENPILOT/replay_cache`에 두며, 지워도 다시 만들어진다(내 점수 `my_scores.json`은 예외, 지도 `map.sqlite`는 위의 방법으로).
+원본 로그는 고치지 않는다. 계산 결과는 기준 폴더의 `replay_cache`(집 PC는 `D:/OPENPILOT/replay_cache`)에 두며, 지워도 다시 만들어진다(내 점수 `my_scores.json`은 예외, 지도 `map.sqlite`는 위의 방법으로).
