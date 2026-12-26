@@ -27,12 +27,13 @@ from config import CACHE
 from drive import Drive, available
 from score import find_turns, runs
 
-VERSION = 4
+VERSION = 6
 DIR = os.path.join(CACHE, "judge")
 LEAD_S = 1.               # signal on this long before the car starts to turn
 OFF_S = 3.                # signal off this long after the turn at the latest
 OVER_KPH = 5.
 DOWNHILL = np.radians(-1.5)
+LOST_S, SAME_POINT_M = 5., 15.              # an instruction lost for less than this (equinox_atc.REARM_S) and back at the same point is the same one
 PROMPT_TURN = 2
 PROCESSES = 3              # a long drive takes about 0.5 GB
 MATCH = {"latch": 99., "cap": 98.}          # below it a drive's verdicts are marked "재생 정확도 낮음"
@@ -51,15 +52,28 @@ def logged(x):
 
 
 def turn_window(x, q):
-  """Time of the navigation instruction this turn belongs to, or None. The phone can move on while the car still waits at the point."""
+  """First and last time of the navigation instruction this turn belongs to, or None. The phone can move on while the car still waits
+  at the point, and it can lose an instruction for a while (no turn, or 9999 m) and come back to it: that is one instruction."""
   side = 1 if q["side"] == "left" else 2
   info, dist, best = x.nav[:, N["info"]], x.nav[:, N["dist"]], None
-  for a, b in instructions(info, dist):
+  parts = instructions(info, dist)
+  for k, (a, b) in enumerate(parts):
     if info[a] == side and x.nav_t[a] < q["end"] and x.nav_t[b - 1] > q["t"] - 180. and dist[a:b].min() <= 20.:
       gap = abs(x.nav_t[a + int(np.argmin(dist[a:b]))] - q["t"])
       if best is None or gap < best[0]:
-        best = gap, float(x.nav_t[a]), float(x.nav_t[b - 1])
-  return best and best[1:]
+        best = gap, k
+  if best is None:
+    return None
+  first, last = parts[best[1]]
+  speed = np.interp(x.nav_t, x.car_t, x.car[:, C["v"]])
+  way = np.r_[0., np.cumsum(np.maximum(speed[1:], 0.) * np.clip(np.diff(x.nav_t), 0., .5))]
+  first += int(np.argmax(dist[first:last] < 9000.))          # 9999 m: the phone has the turn but no distance yet
+  for a, b in reversed(parts[:best[1]]):
+    if x.nav_t[first] - x.nav_t[b - 1] > LOST_S:
+      break
+    if info[a] == side and dist[b - 1] < 9000. and abs(dist[b - 1] - (way[first] - way[b - 1]) - dist[first]) <= SAME_POINT_M:
+      first = a
+  return float(x.nav_t[first]), float(x.nav_t[last - 1])
 
 
 def judge_turn(x, d, r, car, q, same_code):
@@ -125,7 +139,7 @@ def judge_turn(x, d, r, car, q, same_code):
     side_now, kind, pt = r.plan[:, P["prompt"]].astype(int), r.plan[:, P["kind"]].astype(int), x.plan_t
     shown = np.where(kind == PROMPT_TURN, side_now, 0)
     rise = np.flatnonzero((shown > 0) & (shown != np.r_[0, shown[:-1]]))
-    said = [int(shown[i]) for i in rise if window[0] - .3 <= pt[i] <= min(window[1] + .3, end)]
+    said = [int(shown[i]) for i in rise if window[0] <= pt[i] <= min(window[1], end)]          # the next turn's prompt can follow at once
     numbers["prompts"] = len(said)
     if any(s != side for s in said):
       items["prompt"] = ["fail", "반대 방향으로 안내"]
@@ -219,6 +233,49 @@ def judge(route, segments, rev, settings=None, inputs=None, code=None):
   out["turns"] = [[round(q["t"], 2), *judge_turn(x, d, r, car, q, same_code)] for q in turns]
   out["ghosts"] = ghosts(x, r)
   return out
+
+
+def compare(before, after, prefix=""):
+  """What one code changes against another on every drive that has both answers: {turns: [...], ghosts: [before, after], ...}. before,
+  after: code ids. A turn is better or worse by its verdict; "changed" only shifts within the same verdict."""
+  good = {"fail": 0, "unknown": 1, "driver": 1, "pass": 2}
+  out = {"turns": [], "count": [dict.fromkeys(VERDICTS, 0), dict.fromkeys(VERDICTS, 0)], "ghosts": [0, 0], "drives": 0, "missing": 0}
+  for route, segments in sorted(available().items()):
+    if not route.startswith(prefix) or not ready(route, segments):
+      continue
+    a, b = load(route, before), load(route, after)
+    if not a or not b or "turns" not in a or "turns" not in b:
+      out["missing"] += not (a and "empty" in a)
+      continue
+    out["drives"] += 1
+    for i, x in enumerate((a, b)):
+      out["ghosts"][i] += len(x["ghosts"])
+    for p, q in zip(a["turns"], b["turns"], strict=True):
+      out["count"][0][p[1]] += 1
+      out["count"][1][q[1]] += 1
+      words = differences(p[1:], q[1:])
+      if words or p[1] != q[1]:
+        step = good[q[1]] - good[p[1]]
+        out["turns"].append({"route": route, "t": p[0], "t0": a["t0"], "side": p[3]["side"], "angle": p[3]["angle"], "before": p[1], "after": q[1],
+                             "kind": "better" if step > 0 else "worse" if step < 0 else "changed", "words": words})
+  return out
+
+
+def run_all(rev, prefix="", progress=None, processes=PROCESSES):
+  """Judges every drive with one code (a folder), unless it is there already."""
+  name = carcode.code_id(rev)
+  os.makedirs(DIR, exist_ok=True)
+  jobs = [(r, s, [rev], None) for r, s in sorted(available().items(), key=lambda q: -len(q[1]))
+          if r.startswith(prefix) and ready(r, s) and not os.path.exists(result_path(r, name))]
+  errors = []
+  if jobs:
+    with Pool(min(processes, len(jobs)), initializer=ingest.low_priority) as pool:
+      for i, (route, err) in enumerate(pool.imap_unordered(_job, jobs), 1):
+        if err:
+          errors.append(f"{route[:8]}: {err}")
+        if progress:
+          progress(i, len(jobs))
+  return name, errors
 
 
 def _packed(values):

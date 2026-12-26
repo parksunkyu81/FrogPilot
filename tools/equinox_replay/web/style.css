@@ -128,3 +128,47 @@ summary { cursor: pointer; font-size: 12px; color: var(--ink-2); }
 #check-table tbody tr:hover { background: var(--raised); }
 #side header button { padding: 5px 8px; font-size: 13px; white-space: nowrap; }
 #check-table td:nth-child(-n+3), #check-table th { white-space: nowrap; }
+
+#views { margin: 8px 0 4px; }
+#views button { flex: 1; font-weight: 600; }
+#problems { grid-column: 2 / 4; overflow-y: auto; min-height: 0; padding-right: 4px; }
+#problems > header { padding: 4px 4px 8px; }
+#problems h2 { font-size: 17px; }
+#problems-filter { margin-top: 8px; flex-wrap: wrap; }
+#problems-filter button { padding: 3px 10px; font-size: 13px; }
+.problem { background: var(--surface); border-radius: 8px; margin-bottom: 6px; }
+.problem > .head { display: grid; grid-template-columns: 22px minmax(0, 1fr) 90px 90px 90px 28px; gap: 10px; align-items: center; padding: 9px 12px; }
+.problem.on { box-shadow: inset 3px 0 0 var(--s1); }
+.problem .name { border: 0; background: none; padding: 0; text-align: left; font-weight: 600; }
+.problem .name small { display: block; }
+.problem .num { text-align: right; font-variant-numeric: tabular-nums; }
+.problem .num small { display: block; }
+.problem .fold { border: 0; background: none; padding: 2px 6px; }
+.problem input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--s1); }
+.moments { max-height: 300px; overflow-y: auto; padding: 0 12px 10px 44px; }
+.moment { display: grid; grid-template-columns: 22px 112px minmax(0, 1fr) 46px auto; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding: 4px 0; }
+.moment .num { color: var(--ink-2); }
+.moment button { padding: 2px 9px; font-size: 13px; }
+#fix-bar { position: sticky; bottom: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 8px; align-items: center; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+#fix-chosen, #fix-setup, #fix-error { grid-column: 1 / -1; margin: 0; }
+#fix-error { color: #ff8a8a; }
+#fix-error:empty { display: none; }
+#fix-note { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; resize: vertical; }
+#fix-go { background: #1f63b5; border-color: #1f63b5; font-weight: 600; padding: 12px 22px; }
+#fix-go:hover:enabled { background: #2a74cc; }
+button:disabled { opacity: .5; cursor: default; }
+#fix-setup code, .cmd { background: var(--page); border-radius: 4px; padding: 1px 6px; font: 13px Consolas, monospace; user-select: all; }
+#fix-setup ol { margin: 4px 0; padding-left: 20px; }
+.job { background: var(--surface); border-radius: 8px; padding: 12px 14px; margin-bottom: 8px; }
+.job h3 { font-size: 15px; color: var(--ink); margin: 0 0 4px; }
+.job h4 { font-size: 13px; margin: 12px 0 4px; }
+.job .answer { white-space: pre-wrap; }
+.job .log { max-height: 220px; overflow-y: auto; font-size: 12px; color: var(--ink-2); background: var(--page); border-radius: 6px; padding: 6px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.job pre { max-height: 360px; overflow: auto; font: 12px/1.45 Consolas, monospace; background: var(--page); border-radius: 6px; padding: 8px 10px; }
+.job pre .add { color: #6fd58a; }
+.job pre .del { color: #ff8a8a; }
+.job .steps { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin: 4px 0 8px; }
+.job .steps .now { color: var(--ink); font-weight: 600; }
+.job td, .job th { text-align: left; vertical-align: top; }
+.job .row { margin-top: 10px; }
+.job .bad { color: #ff8a8a; }

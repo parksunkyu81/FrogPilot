@@ -15,6 +15,15 @@
 - **설정을 바꿔 계산해 보기**(ATC 회전 탭)로 목표 속도, 도착 시간, 감속 기울기를 바꿔 볼 수 있다.
 - 명령창에서는 `python judge.py`(전체 판정표), `python atc_replay.py`(일치율).
 
+## 문제점과 AI 수정
+- 왼쪽 위 **문제점** 탭은 모든 주행의 감점 장면과 ATC 회전 불합격을 종류별로 모은다. ATC 회전은 지금 코드로 다시 판정하므로, 이미 고친 문제는 빠진다.
+- 고칠 문제나 장면을 고르고 **AI 수정**을 누르면 AI(Claude Code)가 원인을 찾아 코드를 고친다. 작업은 저장소의 복사본(`replay_cache/fix`)에서 하고, 끝나면 재생기가 직접 차 코드의 시험과 모든 회전의 전후 비교를 돌린다.
+- 결과를 보고 **내 코드에 적용** 또는 **버리기**를 고른다. 적용은 작업 폴더의 파일만 바꾼다. 커밋과 푸시는 하지 않으므로 차에는 들어가지 않는다. **적용 되돌리기**도 된다.
+- **재생으로 확인되는 것은 ATC 회전(신호, 상한, 안내)뿐이다.** 조향과 페달은 AI가 로그를 보고 고칠 수 있지만, 효과는 실제 주행으로 확인해야 한다.
+- 처음 한 번: PowerShell에서 `winget install Anthropic.ClaudeCode`, 새 창에서 `claude auth login`. 실행할 때마다 Claude 구독의 사용량을 쓴다. 고른 장면의 기록은 AI 분석을 위해 Anthropic으로 보내진다.
+- 설치하지 않아도 **요청문 복사**로 Claude 앱의 대화창에 같은 일을 맡길 수 있다.
+- AI가 할 수 있는 일은 복사본의 파일 읽기와 고치기, `fixtool.py`(장면 보기, 시험, 전후 비교)뿐이다. 판다 안전 코드를 고친 결과는 적용되지 않는다.
+
 ## 지도
 휠로 확대, 끌어서 이동, 길을 누르면 그 시점으로 간다. 인터넷을 쓰지 않는다. 지도 파일 `replay_cache/map.sqlite`는 `python mapdata.py`로 다시 만든다(약 4분, 패키지 osmium과 shapely 필요). 다른 PC에는 이 파일만 복사하면 된다.
 
@@ -32,6 +41,7 @@
 | `ingest.py` | RLOG → 화면용 데이터, 영상을 mp4로 변환(화질 그대로) |
 | `drive.py` | 구간을 이어 한 주행으로 |
 | `atc_inputs.py`, `carcode.py`, `atc_replay.py`, `judge.py` | ATC 검사: 입력 뽑기, 차 코드 불러오기, 재계산, 판정 |
+| `problems.py`, `fix.py`, `fixtool.py`, `cartests.py` | 문제점 모으기, AI 수정 실행과 적용, AI가 쓰는 명령, PC에서 돌리는 차 코드 시험 |
 | `mapdata.py` | 지도 만들기와 지나온 위치 이름 |
 | `score.py` | 점수와 감점 장면. `python score.py`는 표로 출력 |
 | `baseline.npz` | '평소 주행 70점'의 기준. `python score.py --baseline`으로 다시 만들면 **모든 점수가 바뀐다** |

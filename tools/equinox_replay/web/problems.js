@@ -1,0 +1,178 @@
+"use strict";
+// Problems of every drive in one list, and the AI fix: choose, run, read the result, apply or throw away.
+let P = null, picked = new Set(), openKinds = new Set(), area = "전체", recent = 10, job = null, jobTimer = 0;
+const RUN = ["copy", "base", "ai", "verify"], RUN_NAMES = ["코드 복사", "고치기 전 검사", "AI가 원인 분석과 수정", "고친 뒤 검사"];
+const post = async (url, data) => {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data || {}) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `요청이 실패했습니다 (${r.status})`);
+  return body;
+};
+
+function showView(name) {
+  const on = name === "problems";
+  if (on) pause();
+  $("problems").hidden = !on;
+  document.querySelector("main").hidden = $("info").hidden = on;
+  $("view-play").setAttribute("aria-selected", !on);
+  $("view-problems").setAttribute("aria-selected", on);
+  if (on) { loadProblems(); loadJobs(); } else draw();
+}
+$("view-play").onclick = () => showView("play");
+$("view-problems").onclick = () => showView("problems");
+document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".drive") && !$("problems").hidden) showView("play"); });
+
+async function loadProblems() {
+  try { P = await (await get("/api/problems")).json(); }
+  catch (e) { $("problems-note").textContent = "문제점을 불러오지 못했습니다: " + e.message; return; }
+  const known = new Set(P.problems.flatMap((p) => p.moments.map((m) => m.key)));
+  picked = new Set([...picked].filter((k) => known.has(k)));
+  drawProblems();
+}
+
+// the drives being looked at: the newest n, or all
+function shown() {
+  const routes = [...app.drives].filter((r) => r.start).sort((a, b) => b.start - a.start).map((r) => r.route), keep = recent ? new Set(routes.slice(0, recent)) : null;
+  return P.problems.filter((p) => area === "전체" || p.area === area).map((p) => {
+    const moments = keep ? p.moments.filter((m) => keep.has(m.route)) : p.moments;
+    return { ...p, moments, points: moments.reduce((s, m) => s + m.points, 0), drives: new Set(moments.map((m) => m.route)).size };
+  }).filter((p) => p.moments.length).sort((a, b) => b.points - a.points || b.moments.length - a.moments.length);
+}
+
+function drawProblems() {
+  if (!P) return;
+  const list = shown(), fixed = P.problems.reduce((s, p) => s + p.fixed, 0), areas = ["전체", ...new Set(P.problems.map((p) => p.area))];
+  $("problems-note").replaceChildren(el("small", {}, `감점 장면과 ATC 회전 불합격을 종류별로 모았습니다. ATC 회전은 지금 코드로 다시 판정한 결과입니다.` + (fixed ? ` 차에서는 불합격이었지만 지금 코드에서 해결된 항목 ${fixed}개는 뺐습니다.` : "")));
+  const button = (name, on, go) => el("button", { "aria-pressed": on, onclick: () => { go(); drawProblems(); } }, name);
+  $("problems-filter").replaceChildren(...[[5, "최근 주행 5개"], [10, "최근 주행 10개"], [0, "모든 주행"]].map(([n, name]) => button(name, recent === n, () => { recent = n; dropHidden(); })),
+    el("span", {}, " "), ...areas.map((a) => button(a, area === a, () => { area = a; dropHidden(); })));
+  const top = $("problems-list");
+  top.replaceChildren(...list.map(drawProblem));
+  if (!list.length) top.append(el("p", {}, "해당하는 문제가 없습니다."));
+  drawBar(list);
+}
+// what cannot be seen is not sent to the AI
+function dropHidden() { const seen = new Set(shown().flatMap((p) => p.moments.map((m) => m.key))); picked = new Set([...picked].filter((k) => seen.has(k))); }
+
+function drawProblem(p) {
+  const n = p.moments.filter((m) => picked.has(m.key)).length, open = openKinds.has(p.id);
+  const all = el("input", { type: "checkbox", "aria-label": p.title + " 고르기", onchange: (e) => { for (const m of p.moments) e.target.checked ? picked.add(m.key) : picked.delete(m.key); drawProblems(); } });
+  all.checked = n === p.moments.length; all.indeterminate = n > 0 && n < p.moments.length;
+  const flip = () => { open ? openKinds.delete(p.id) : openKinds.add(p.id); drawProblems(); };
+  const box = el("div", { class: "problem" + (n ? " on" : "") }, el("div", { class: "head" }, all,
+    el("button", { class: "name", onclick: flip }, p.title, el("small", {}, `${p.area} · ${p.replay ? "고친 뒤 재생으로 확인됨" : "효과는 실제 주행으로 확인"}`)),
+    el("div", { class: "num" }, `${p.moments.length}번`, el("small", {}, "발생")), el("div", { class: "num" }, `${p.drives}개`, el("small", {}, "주행")),
+    el("div", { class: "num" }, p.points ? `-${p.points.toFixed(1)}` : "-", el("small", {}, "감점 합")),
+    el("button", { class: "fold", "aria-expanded": open, "aria-label": p.title + " 장면 보기", onclick: flip }, open ? "▲" : "▼")));
+  if (open) box.append(el("div", { class: "moments" }, ...p.moments.map((m) => {
+    const c = el("input", { type: "checkbox", "aria-label": "이 장면 고르기", onchange: (e) => { e.target.checked ? picked.add(m.key) : picked.delete(m.key); drawProblems(); } });
+    c.checked = picked.has(m.key);
+    return el("div", { class: "moment" }, c, el("span", {}, m.start ? m.label.slice(5, 10) + (m.t0 === null ? "" : " " + wall(m.start, m.t - m.t0)) : m.route.slice(0, 8)), el("span", {}, m.text),
+      el("span", { class: "num" }, m.points ? `-${m.points.toFixed(1)}` : ""), el("button", { onclick: () => { showView("play"); openAt(m.route, m.t); } }, "보기"));
+  })));
+  return box;
+}
+
+function drawBar(list = P ? shown() : []) {
+  const kinds = list.filter((p) => p.moments.some((m) => picked.has(m.key))), busy = job && (RUN.includes(job.step) || job.step === "ready"), ai = P && P.ai;
+  $("fix-chosen").textContent = picked.size ? `고른 문제 ${kinds.length}가지, 장면 ${picked.size}개: ${kinds.map((p) => p.title).join(", ")}` : "AI가 고칠 문제를 위에서 고르세요. 한 번에 한 가지씩 맡기면 결과를 확인하기 쉽습니다.";
+  if (busy) $("fix-chosen").append(" ", el("small", { class: "low" }, job.step === "ready" ? "앞 결과가 아래에서 확인을 기다립니다. 적용하거나 버린 뒤 새로 맡길 수 있습니다." : "AI가 일하는 중입니다."));
+  $("fix-go").disabled = !picked.size || busy || !(ai && ai.installed && ai.signed_in);
+  $("fix-copy").disabled = !picked.size;
+  const s = $("fix-setup");
+  s.hidden = !ai || (ai.installed && ai.signed_in);
+  if (!s.hidden) s.replaceChildren(el("b", {}, ai.installed ? "Claude Code에 로그인이 필요합니다." : "AI 수정 버튼을 쓰려면 Claude Code를 한 번 설치해야 합니다."),
+    el("ol", {}, ...(ai.installed ? [] : [el("li", {}, "PowerShell에서 설치: ", el("code", {}, "winget install Anthropic.ClaudeCode"))]), el("li", {}, "새 PowerShell 창에서 로그인: ", el("code", {}, "claude auth login")), el("li", {}, "재생기를 닫고 다시 열기")),
+    el("small", {}, "그 전에는 '요청문 복사'를 눌러 Claude 앱의 이 폴더 대화창에 붙여 넣으면 같은 일을 맡길 수 있습니다."));
+}
+
+const say = (e) => { $("fix-error").textContent = e ? e.message || e : ""; };
+const request = () => ({ moments: [...picked], note: $("fix-note").value });
+$("fix-go").onclick = async () => {
+  say(""); $("fix-go").disabled = true;
+  try { await post("/api/fix", request()); picked.clear(); $("fix-note").value = ""; drawProblems(); await loadJobs(); $("fix-jobs").scrollIntoView({ behavior: "smooth" }); }
+  catch (e) { say(e); drawBar(); }
+};
+$("fix-copy").onclick = async () => {
+  say("");
+  try { await navigator.clipboard.writeText((await post("/api/brief", request())).text); $("fix-copy").textContent = "복사했습니다"; setTimeout(() => { $("fix-copy").textContent = "요청문 복사"; }, 2000); }
+  catch (e) { say(e); }
+};
+
+// *** the AI's work ***
+async function loadJobs() {
+  clearTimeout(jobTimer);
+  if ($("problems").hidden) return;
+  try {
+    const all = await (await get("/api/fix")).json(), was = job && job.id + job.step;
+    job = all.length ? await (await get(`/api/fix/${all[0].id}`)).json() : null;
+    if (!job || RUN.includes(job.step) || was !== job.id + job.step || !$("fix-jobs").children.length) drawJobs(all);
+    drawBar();
+  } catch (e) { say(e); }
+  jobTimer = setTimeout(loadJobs, job && RUN.includes(job.step) ? 1500 : 6000);
+}
+
+function drawJobs(all) {
+  const old = $("fix-jobs").querySelector(".log"), end = !old || old.scrollTop + old.clientHeight > old.scrollHeight - 30, at = old ? old.scrollTop : 0;
+  $("fix-jobs").replaceChildren(...(job ? [el("h2", {}, "AI가 한 일"), drawJob(job)] : []), ...all.slice(1).map((j) => el("div", { class: "job" }, el("b", {}, `${when(j)} · ${j.steps}`), el("div", {}, el("small", {}, titles(j))))));
+  const log = $("fix-jobs").querySelector(".log");
+  if (log) log.scrollTop = end ? log.scrollHeight : at;
+}
+const when = (j) => { const d = new Date(j.began * 1000), two = (x) => String(x).padStart(2, "0"); return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`; };
+const titles = (j) => [...new Set(j.moments.map((m) => m.title))].join(", ") + ` (장면 ${j.moments.length}개)`;
+const act = (j, what, ask) => async (e) => {
+  if (ask && !confirm(ask)) return;
+  say(""); e.target.disabled = true;
+  try { await post(`/api/fix/${j.id}/${what}`); } catch (x) { say(x); $("fix-error").scrollIntoView({ block: "center" }); }
+  job = null; await loadJobs();
+};
+
+function drawJob(j) {
+  const box = el("div", { class: "job" }, el("h3", {}, `${when(j)} · ${j.steps}`), el("div", {}, el("small", {}, titles(j)))), running = RUN.includes(j.step);
+  if (running) {
+    const k = RUN.indexOf(j.step);
+    box.append(el("div", { class: "steps" }, ...RUN_NAMES.map((n, i) => el("span", i === k ? { class: "now" } : {}, `${i < k ? "✓" : i + 1 + "."} ${n}` + (i === k && j.progress ? ` ${j.progress[0]}/${j.progress[1]}` : "") + (i === k ? ` … ${mmss(Date.now() / 1000 - j.began)}` : "")))));
+    box.append(el("div", { class: "log" }, j.log.map(([, t]) => t).join("\n")), el("div", { class: "row" }, el("button", { onclick: act(j, "stop") }, "멈추기")));
+    return box;
+  }
+  if (j.error) box.append(el("p", { class: "bad" }, j.error));
+  if (j.answer) box.append(el("h4", {}, "AI의 설명"), el("div", { class: "answer" }, ...rich(j.answer)));
+  if (j.compare) box.append(...result(j));
+  if (j.diff) box.append(el("details", {}, el("summary", {}, `바뀐 코드 보기 (파일 ${j.files.length}개: ${j.files.map(([, n]) => n.split("/").pop()).join(", ")})`),
+    el("pre", {}, ...j.diff.split("\n").map((l) => el("span", { class: /^\+(?!\+\+)/.test(l) ? "add" : /^-(?!--)/.test(l) ? "del" : "" }, l + "\n")))));
+  if (j.log.length) box.append(el("details", {}, el("summary", {}, "일한 과정"), el("div", { class: "log" }, j.log.map(([, t]) => t).join("\n"))));
+  if (j.step === "ready") {
+    const apply = el("button", { onclick: act(j, "apply", "이 PC의 작업 폴더에 고친 코드를 넣습니다. 커밋과 푸시는 하지 않으므로 차에는 아직 들어가지 않습니다. 적용할까요?") }, "내 코드에 적용");
+    apply.disabled = j.outside.length > 0;
+    box.append(el("div", { class: "row" }, apply, el("button", { onclick: act(j, "discard", "이 결과를 버릴까요? 되돌릴 수 없습니다.") }, "버리기")));
+  }
+  if (j.step === "applied") box.append(el("p", {}, "작업 폴더에 적용했습니다. 차에 넣으려면 커밋하고 푸시해야 합니다."), el("div", { class: "row" }, el("button", { onclick: act(j, "undo", "적용한 코드를 빼고 전으로 되돌릴까요?") }, "적용 되돌리기")));
+  return box;
+}
+
+// the AI writes **bold** and `code`
+const rich = (text) => text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).map((x) => /^\*\*.+\*\*$/.test(x) ? el("b", {}, x.slice(2, -2)) : /^`.+`$/.test(x) ? el("span", { class: "cmd" }, x.slice(1, -1)) : x);
+// test files that were there before and lost or changed a line: only adding tests is what the AI is asked to do
+const testsCut = (j) => (j.diff || "").split(/^diff --git /m).filter((f) => /\/tests\//.test(f.split("\n")[0]) && !/^new file/m.test(f) && /^-(?!-- )/m.test(f)).length;
+
+function result(j) {
+  const c = j.compare, t = j.tests, was = new Set((j.tests_before || { failed: [] }).failed), fresh = t.failed.filter((x) => !was.has(x));
+  const n = (s) => j.targets.filter((x) => x.state === s).length, worse = c.turns.filter((q) => q.kind === "worse"), replayed = j.targets.length - n("drive");
+  const line = (bad, text) => el("li", bad ? { class: "bad" } : {}, text), rule = [];
+  if (replayed) rule.push(line(n("still") > 0, `고른 장면 ${replayed}개: 해결 ${n("fixed")}개, 그대로 ${n("still")}개` + (n("unknown") ? `, 판정 못 함 ${n("unknown")}개` : "")));
+  if (n("drive")) rule.push(line(false, `재생으로 확인할 수 없는 장면 ${n("drive")}개: 실제 주행으로 확인해야 합니다.`));
+  rule.push(line(worse.length > 0, `모든 회전: 합격 ${c.count[0].pass} → ${c.count[1].pass}, 불합격 ${c.count[0].fail} → ${c.count[1].fail}, 나빠진 회전 ${worse.length}개, 헛신호 ${c.ghosts[0]} → ${c.ghosts[1]}`));
+  rule.push(line(fresh.length > 0, `차 코드 시험: 통과 ${t.passed}개, 새로 실패 ${fresh.length}개` + (t.skipped.length ? `, 이 PC에서 못 돌린 시험 파일 ${t.skipped.length}개` : "")));
+  const tests = testsCut(j);
+  if (tests) rule.push(line(true, `AI가 원래 있던 시험 ${tests}개 파일의 내용을 바꾸거나 지웠습니다. 기준을 낮추지 않았는지 바뀐 코드를 확인하세요.`));
+  if (j.outside.length) rule.push(line(true, `바꾸면 안 되는 파일을 고쳐 적용할 수 없습니다: ${j.outside.join(", ")}`));
+  const out = [el("h4", {}, "재생기가 확인한 결과"), el("ul", {}, ...rule)];
+  if (fresh.length) out.push(el("div", { class: "log" }, fresh.slice(0, 20).join("\n")));
+  if (c.turns.length) out.push(el("table", {}, el("thead", {}, el("tr", {}, ...["주행", "회전", "고치기 전", "고친 뒤", "달라진 점", ""].map((x) => el("th", {}, x)))),
+    el("tbody", {}, ...[...c.turns].sort((a, b) => (a.kind !== "worse") - (b.kind !== "worse")).slice(0, 60).map((q) => {
+      const d = app.drives.find((r) => r.route === q.route);
+      return el("tr", {}, el("td", {}, d && d.start ? `${d.label.slice(5, 10)} ${wall(d.start, q.t - q.t0)}` : q.route.slice(0, 8)), el("td", {}, `${q.side === "left" ? "좌" : "우"} ${q.angle}°`),
+        el("td", {}, verdict(q.before)), el("td", {}, verdict(q.after)), el("td", { class: q.kind === "worse" ? "bad" : "" }, q.words.join(" · ")), el("td", {}, el("button", { onclick: () => { showView("play"); openAt(q.route, q.t); } }, "보기")));
+    }))));
+  return out;
+}

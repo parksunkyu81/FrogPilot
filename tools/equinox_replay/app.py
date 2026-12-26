@@ -4,7 +4,8 @@
   run.bat                 open the program window
   python app.py --no-window [--port 8765]
 
-Serves only to this PC (127.0.0.1). Reads the logs, writes only to the replay cache.
+Serves only to this PC (127.0.0.1). Reads the logs, writes only to the replay cache. The one exception is an AI fix the owner applies
+(fix.py): it changes car code in the working folder.
 """
 import argparse
 import asyncio
@@ -23,9 +24,11 @@ from aiohttp import web
 
 import atc_inputs
 import carcode
+import fix
 import ingest
 import judge
 import mapdata
+import problems
 import score
 from config import CACHE, HERE, ROUTE_RE, SEGMENT_RE, local_videos
 from drive import COL, Drive, available
@@ -155,6 +158,7 @@ class Work:
 
 
 work = Work()
+jobs = fix.Jobs()
 
 
 # *** requests ***
@@ -322,6 +326,71 @@ async def video_times(request):
   return packed(got[1])
 
 
+# *** problems and the AI fix ***
+
+async def problem_list(_):
+  return packed({"version": work.version, "problems": problems.collect(work.results, work.atc), "ai": await asyncio.to_thread(fix.ai_state)})
+
+
+async def chosen(request):
+  """The moments the window sent, looked up here: nothing of the text for the AI comes from the page but the owner's note."""
+  body = await request.json()
+  keys, note = body.get("moments"), body.get("note") or ""
+  if not isinstance(keys, list) or not isinstance(note, str):
+    raise web.HTTPBadRequest()
+  known = {m["key"]: {**m, "kind": p["id"], "title": p["title"]} for p in problems.collect(work.results, work.atc) for m in p["moments"]}
+  found = [known[k] for k in keys if isinstance(k, str) and k in known]
+  if not found:
+    raise web.HTTPBadRequest()
+  return found, note.strip()[:2000]
+
+
+def refused(e):
+  return web.json_response({"error": str(e)}, status=409)
+
+
+async def fix_brief(request):
+  return web.json_response({"text": fix.brief(*await chosen(request), base=carcode.code_id(carcode.NOW))})
+
+
+async def fix_start(request):
+  moments, note = await chosen(request)
+  if work.state["busy"]:
+    return refused("새 로그를 읽는 중입니다. 끝난 뒤 다시 눌러 주세요.")
+  try:
+    job = await asyncio.to_thread(jobs.start, moments, note)
+  except fix.FixError as e:
+    return refused(e)
+  return web.json_response({"id": job.id})
+
+
+async def fix_list(_):
+  return packed(jobs.list())
+
+
+def fix_job(request):
+  job = jobs.jobs.get(checked(fix.JOB_RE, request.match_info["job"]))
+  if job is None:
+    raise web.HTTPNotFound()
+  return job
+
+
+async def fix_one(request):
+  job = fix_job(request)
+  return packed({**job.data, "steps": fix.STEPS[job.data["step"]]})
+
+
+async def fix_do(request):
+  job, what = fix_job(request), request.match_info["what"]
+  try:
+    await asyncio.to_thread(getattr(job, what))
+  except fix.FixError as e:
+    return refused(e)
+  if what in ("apply", "undo"):
+    work.start()                          # the working folder changed: its verdicts are made again
+  return web.json_response({"ok": True})
+
+
 async def refresh(_):
   work.start()
   return web.json_response({"ok": True})
@@ -386,6 +455,8 @@ def application():
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
     web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
+    web.get("/api/problems", problem_list), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
+    web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard}", fix_do),
     web.get("/api/own", get_own), web.post("/api/own/{route}", set_own),
   ])
   return app
@@ -429,10 +500,13 @@ def main():
   os.makedirs(CACHE, exist_ok=True)
   if not os.path.exists(score.BASELINE):
     sys.exit("baseline.npz is missing: run  python score.py --baseline")
+  jobs.load()
   try:
     asyncio.run(serve(args))
   except KeyboardInterrupt:
     pass
+  finally:
+    jobs.close()
 
 
 if __name__ == "__main__":

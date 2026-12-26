@@ -16,6 +16,10 @@
       <button id="check-open">ATC 검사표</button>
       <button id="refresh" title="새 로그를 읽고 점수를 다시 계산합니다">새로고침</button>
     </div>
+    <div class="tabs" id="views" role="tablist">
+      <button role="tab" id="view-play" aria-selected="true">주행 재생</button>
+      <button role="tab" id="view-problems" aria-selected="false">문제점</button>
+    </div>
     <p id="work" role="status"></p>
   </header>
   <div id="drives" role="listbox" aria-label="주행 목록"></div>
@@ -83,6 +87,24 @@
   </section>
 </aside>
 
+<section id="problems" hidden aria-label="문제점">
+  <header>
+    <h2>문제점</h2>
+    <p id="problems-note"></p>
+    <div class="row" id="problems-filter" role="group" aria-label="보기"></div>
+  </header>
+  <div id="problems-list"></div>
+  <div id="fix-bar">
+    <p id="fix-chosen"></p>
+    <textarea id="fix-note" rows="2" maxlength="2000" placeholder="AI에게 덧붙일 말 (선택). 예: 우회전만 봐 줘" aria-label="AI에게 덧붙일 말"></textarea>
+    <button id="fix-go" disabled>AI 수정</button>
+    <button id="fix-copy" disabled title="같은 내용을 Claude 앱에 붙여 넣어 맡길 수 있습니다">요청문 복사</button>
+    <div id="fix-setup" hidden></div>
+    <p id="fix-error" role="alert"></p>
+  </div>
+  <div id="fix-jobs"></div>
+</section>
+
 <div id="tip" hidden></div>
 <dialog id="trend">
   <header><h2>점수 추이</h2><button id="trend-close">닫기</button></header>
@@ -99,6 +121,7 @@
 <script src="/web/app.js"></script>
 <script src="/web/map.js"></script>
 <script src="/web/check.js"></script>
+<script src="/web/problems.js"></script>
 <script>begin();</script>
 </body>
 </html>

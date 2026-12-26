@@ -52,7 +52,7 @@ async function watchWork() {
   try {
     const s = await (await get("/api/state")).json();
     const w = s.state;
-    if (s.version !== version) await loadDrives();
+    if (s.version !== version) { await loadDrives(); if (!$("problems").hidden) loadProblems(); }
     $("work").textContent = w.busy ? `${w.step}${w.total ? ` ${w.done}/${w.total}` : ""} …` : (w.error || `주행 ${app.drives.length}개`);
     $("refresh").disabled = w.busy;
     setTimeout(watchWork, w.busy ? 700 : 4000);
@@ -483,7 +483,7 @@ $("own-score").onchange = async (e) => {
   if (r.ok) { own = await r.json(); e.target.value = x ?? ""; }
 };
 addEventListener("keydown", (e) => {
-  if (/INPUT|SELECT/.test(e.target.tagName) || $("trend").open || $("check").open) return;
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$("problems").hidden || $("trend").open || $("check").open) return;
   const keys = { " ": toggle, ArrowLeft: () => seek(cur - (e.shiftKey ? .05 : 5)), ArrowRight: () => seek(cur + (e.shiftKey ? .06 : 5)), "[": () => jump(-1), "]": () => jump(1) };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });
