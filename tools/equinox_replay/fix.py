@@ -22,7 +22,7 @@ import carcode
 import judge
 import ship
 from config import CACHE, HERE, REPO
-from problems import KINDS
+from problems import KINDS, RULES
 
 DIR = os.path.join(CACHE, "fix")
 TOOL = os.path.join(HERE, "fixtool.py").replace("\\", "/")
@@ -99,9 +99,9 @@ def brief(moments, note, base=None):
   for k in kinds:
     title, area, replay, files = KINDS[k]
     mine = [m for m in moments if m["kind"] == k]
-    lines += [f"### {title} ({area}), {len(mine)}번", "볼 만한 파일: " + ", ".join(files),
+    lines += [f"### {title} ({area}), {len(mine)}번", f"문제로 본 기준: {RULES[k]}.", "볼 만한 파일: " + ", ".join(files),
               "재생으로 확인: " + ("된다. 고친 코드로 다시 계산할 수 있다." if replay else "안 된다. 로그 분석과 시험까지만 할 수 있고, 효과는 실제 주행으로만 알 수 있다.")]
-    lines += [f"- 주행 {m['route'][:8]}, 시각 {m['t']:.1f}, 그 주행의 코드 {m['git']}: {m['text']}" + (f" (-{m['points']:.1f}점)" if m["points"] else "") for m in mine[:MAX_MOMENTS]]
+    lines += [f"- 주행 {m['route'][:8]}, 시각 {m['t']:.1f}, 그 주행의 코드 {m['git']}: {m['text']}" + (" (심함)" if m.get("level", 1) > 1 else "") for m in mine[:MAX_MOMENTS]]
     if len(mine) > MAX_MOMENTS:
       lines.append(f"- 이 밖에 {len(mine) - MAX_MOMENTS}번 더")
     lines.append("")
@@ -112,7 +112,7 @@ def brief(moments, note, base=None):
     f"- `python {TOOL} look <주행 앞 8자리> <시각> --back 20 --forward 5 --step 1 --atc` : 그때 차가 본 것과 한 것. `--atc`는 내비 회전의 신호, 상한, 안내를 차와 고친 코드로 나란히 보여 준다.",
     f"- `python {TOOL} test` : 차 코드의 시험. 이름 일부를 붙이면 그것만.",
     f"- `python {TOOL} check{' --base ' + base if base else ''}` : 모든 주행의 내비 회전을 고치기 전후로 비교한다(1~2분). 주행 앞 8자리를 붙이면 그 주행만.", "",
-    "## 순서", "1. look으로 문제마다 실제 원인을 확인한다. 짐작으로 고치지 않는다. 지난 주행의 문제는 그 뒤에 이미 고쳐졌을 수 있으니 지금 코드와 주석을 먼저 읽는다.",
+    "## 순서", "1. look으로 문제마다 실제 원인을 확인한다. 장면은 위 기준으로 자동으로 골랐다. 기준값은 넘었지만 노면, 운전자의 뜻, 내비처럼 차 코드가 원인이 아닌 장면은 고치지 말고 그렇게 적는다. 짐작으로 고치지 않는다. 지난 주행의 문제는 그 뒤에 이미 고쳐졌을 수 있으니 지금 코드와 주석을 먼저 읽는다.",
     "2. 원인을 고친다. 한 장면에만 맞춘 예외를 넣지 않는다. 값을 바꿀 때는 한 번에 15%까지만 바꾼다.",
     "3. 고친 동작의 시험을 frogpilot/controls/tests에 추가한다. 있는 시험을 통과시키려고 시험의 기준을 바꾸지 않는다.",
     "4. test를 돌리고, " + ("check로 다른 회전이 나빠지지 않았는지 확인한다. 나빠진 회전이 있으면 다시 고친다." if replayed else "재생으로 확인할 수 없는 부분을 마지막 글에 분명히 적는다."), "",

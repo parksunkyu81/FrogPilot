@@ -27,11 +27,12 @@ from config import CACHE
 from drive import Drive, available
 from score import find_turns, runs
 
-VERSION = 6
+VERSION = 7
 DIR = os.path.join(CACHE, "judge")
 LEAD_S = 1.               # signal on this long before the car starts to turn
 OFF_S = 3.                # signal off this long after the turn at the latest
 OVER_KPH = 5.
+HEARD_S, HEARD_M = 3., 150.
 DOWNHILL = np.radians(-1.5)
 LOST_S, SAME_POINT_M = 5., 15.              # an instruction lost for less than this (equinox_atc.REARM_S) and back at the same point is the same one
 PROMPT_TURN = 2
@@ -40,6 +41,14 @@ MATCH = {"latch": 99., "cap": 98.}          # below it a drive's verdicts are ma
 SHIFT_S, SHIFT_M = .2, 5.                   # a smaller change between two codes is not listed
 ITEMS = {"signal": "회전 신호", "hold": "신호 유지", "end": "신호 끝", "speed": "감속", "prompt": "안내"}
 VERDICTS = {"pass": "합격", "fail": "불합격", "driver": "운전자가 직접 함", "unknown": "판정 못 함"}
+RULES = {
+  "signal": f"깜빡이를 켠 내비 회전에서 회전 신호가 차가 10° 돌기 {LEAD_S:.0f}초 전까지 안 켜짐",
+  "hold":   "도는 중에 회전 신호가 꺼짐. 운전자가 취소한 것은 뺌",
+  "end":    f"회전이 끝나고 {OFF_S:.0f}초 넘게 회전 신호가 남음",
+  "speed":  f"크루즈가 켜져 있는데 목표 속도보다 {OVER_KPH:.0f}km/h 넘게 빠르게 회전에 들어감. 운전자가 가스를 밟은 것은 뺌",
+  "prompt": "회전 안내가 정확히 한 번, 맞는 방향으로 나오지 않음",
+  "ghost":  "내비가 그쪽으로 아무것도 안내하지 않았고 운전자 깜빡이도 없는데 회전 신호가 켜짐",
+}
 ENDS = {"cancel": "운전자가 반대로 돌려 취소", "inactive": "조향 꺼짐", "blinker off": "운전자가 깜빡이를 끔", "speed": "속도가 높아 취소",
         "distance": "거리가 지나 취소", "wrong way": "반대로 돌아 취소", "done": "회전 완료"}
 BY_DRIVER = ("cancel", "inactive", "blinker off")
@@ -76,6 +85,18 @@ def turn_window(x, q):
   return float(x.nav_t[first]), float(x.nav_t[last - 1])
 
 
+def heard(x, q):
+  """What the navigation said shortly before the turn, when that was no help: the phone was late, or already past the point."""
+  k = int(np.searchsorted(x.nav_t, q["t"] - HEARD_S, side="right")) - 1
+  if k < 0:
+    return ""
+  info, dist = int(x.nav[k, N["info"]]), float(x.nav[k, N["dist"]])
+  if info == (1 if q["side"] == "left" else 2) and dist < HEARD_M:
+    return ""
+  what = {1: "좌회전", 2: "우회전", 0: "안내 없음"}.get(info, "다른 안내")
+  return f"돌기 {HEARD_S:.0f}초 전 내비는 " + (what if info == 0 else f"{what}, 이미 지난 지점" if dist > 9000. else f"{what} {dist:.0f}m" if dist >= 0. else what)
+
+
 def judge_turn(x, d, r, car, q, same_code):
   """(verdict, {item: [state, text]}, numbers) for one turn. A state is a verdict, or "none" when there was nothing to judge."""
   t, end, side = q["t"], q["end"], 1 if q["side"] == "left" else 2
@@ -108,6 +129,9 @@ def judge_turn(x, d, r, car, q, same_code):
       text = "앞에서 취소된 뒤 다시 켜지지 않음"
     items["signal"] = ["driver" if before and why in BY_DRIVER else "fail", text]
     items["hold"] = items["end"] = ["none", "신호가 없었음"]
+
+  if items["signal"][0] == "fail" and (said := heard(x, q)):
+    items["signal"][1] += f" ({said})"
 
   # speed: the car drove once, with its own cap
   target, approach = q["target"], (d.t > t - 5.) & (d.t <= t)
@@ -376,7 +400,7 @@ def summary(route, segments, settings=None, lanes=False):
   for i, (t, *mine) in enumerate(car["turns"]):
     q = {"t": t, "side": mine[2]["side"], "angle": mine[2]["angle"], "changed": differences(base["turns"][i][1:], now["turns"][i][1:]) if now else []}
     for name, one in (("car", mine), ("then", then and then["turns"][i][1:]), ("now", now and now["turns"][i][1:])):
-      q[name] = one and {"verdict": one[0], "items": one[1]}
+      q[name] = one and {"verdict": one[0], "items": one[1], "lead": one[2]["lead"]}
     q["same"] = then is not None and all(mine[1][k][0] == then["turns"][i][2][k][0] for k in ITEMS)
     count[mine[0]] += 1
     rows.append(q)

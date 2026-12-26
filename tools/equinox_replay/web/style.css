@@ -192,3 +192,5 @@ button.main:hover:enabled { background: #2a74cc; }
 #sync-how { font-variant-numeric: tabular-nums; }
 #sync-result.bad { color: #ff8a8a; }
 #sync-result:empty { display: none; }
+.problem .rule { font-weight: 400; margin-top: 2px; }
+.moment .worst { color: var(--warning); }

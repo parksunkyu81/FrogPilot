@@ -36,14 +36,14 @@ function shown() {
   return P.problems.filter((p) => area === "전체" || p.area === area).map((p) => {
     const moments = keep ? p.moments.filter((m) => keep.has(m.route)) : p.moments;
     const done = (p.done || []).filter((m) => !keep || keep.has(m.route));
-    return { ...p, moments, done, points: moments.reduce((s, m) => s + m.points, 0), drives: new Set(moments.map((m) => m.route)).size };
-  }).filter((p) => p.moments.length || p.done.length).sort((a, b) => b.points - a.points || b.moments.length - a.moments.length);
+    return { ...p, moments, done, worst: moments.filter((m) => m.level > 1).length, drives: new Set(moments.map((m) => m.route)).size };
+  }).filter((p) => p.moments.length || p.done.length).sort((a, b) => b.worst - a.worst || b.moments.length - a.moments.length);
 }
 
 function drawProblems() {
   if (!P) return;
   const list = shown(), fixed = P.problems.reduce((s, p) => s + p.fixed, 0), areas = ["전체", ...new Set(P.problems.map((p) => p.area))];
-  $("problems-note").replaceChildren(el("small", {}, `감점 장면과 ATC 회전 불합격을 종류별로 모았습니다. ATC 회전은 지금 코드로 다시 판정한 결과입니다.` + (fixed ? ` 차에서는 불합격이었지만 지금 코드에서 해결된 항목 ${fixed}개는 뺐습니다.` : "")));
+  $("problems-note").replaceChildren(el("small", {}, `정해진 기준값을 넘은 장면만 종류별로 모았습니다. 기준은 제목 아래에 있고, 많이 넘은 장면은 '심함'입니다. 종합 점수의 감점 장면과는 다릅니다. ATC 회전은 지금 코드로 다시 판정한 결과입니다.` + (fixed ? ` 차에서는 불합격이었지만 지금 코드에서 해결된 항목 ${fixed}개는 뺐습니다.` : "")));
   const button = (name, on, go) => el("button", { "aria-pressed": on, onclick: () => { go(); drawProblems(); } }, name);
   $("problems-filter").replaceChildren(...[[5, "최근 주행 5개"], [10, "최근 주행 10개"], [0, "모든 주행"]].map(([n, name]) => button(name, recent === n, () => { recent = n; dropHidden(); })),
     el("span", {}, " "), ...areas.map((a) => button(a, area === a, () => { area = a; dropHidden(); })));
@@ -62,9 +62,9 @@ function drawProblem(p) {
   all.disabled = !p.moments.length; all.checked = n > 0 && n === p.moments.length; all.indeterminate = n > 0 && n < p.moments.length;
   const flip = () => { open ? openKinds.delete(p.id) : openKinds.add(p.id); drawProblems(); };
   const box = el("div", { class: "problem" + (n ? " on" : "") }, el("div", { class: "head" }, all,
-    el("button", { class: "name", onclick: flip }, p.title, ...(marked ? [badge(`AI 수정됨 ${marked}`)] : []), el("small", {}, `${p.area} · ${p.replay ? "고친 뒤 재생으로 확인됨" : "효과는 실제 주행으로 확인"}`)),
+    el("button", { class: "name", onclick: flip }, p.title, ...(marked ? [badge(`AI 수정됨 ${marked}`)] : []), el("small", {}, `${p.area} · ${p.replay ? "고친 뒤 재생으로 확인됨" : "효과는 실제 주행으로 확인"}`), el("small", { class: "rule" }, `기준: ${p.rule}`)),
     el("div", { class: "num" }, `${p.moments.length}번`, el("small", {}, "발생")), el("div", { class: "num" }, `${p.drives}개`, el("small", {}, "주행")),
-    el("div", { class: "num" }, p.points ? `-${p.points.toFixed(1)}` : "-", el("small", {}, "감점 합")),
+    el("div", { class: "num" }, `${p.worst}번`, el("small", {}, "심함")),
     el("button", { class: "fold", "aria-expanded": open, "aria-label": p.title + " 장면 보기", onclick: flip }, open ? "▲" : "▼")));
   const stamp = (m) => el("span", {}, m.start ? m.label.slice(5, 10) + (m.t0 === null ? "" : " " + wall(m.start, m.t - m.t0)) : m.route.slice(0, 8));
   const look = (m) => el("button", { onclick: () => { showView("play"); openAt(m.route, m.t); } }, "보기");
@@ -72,7 +72,7 @@ function drawProblem(p) {
     const c = el("input", { type: "checkbox", "aria-label": "이 장면 고르기", onchange: (e) => { e.target.checked ? picked.add(m.key) : picked.delete(m.key); drawProblems(); } });
     c.checked = picked.has(m.key);
     return el("div", { class: "moment" }, c, stamp(m), el("span", {}, m.text, ...(m.ai && !m.ai.fixed ? [el("small", {}, " AI가 봤지만 고치지 못함")] : m.ai ? [badge("AI 수정됨"), el("small", {}, p.replay ? " 지금 코드에서 아직 남아 있습니다" : " 실제 주행으로 확인이 필요합니다" + inCar(m))] : [])),
-      el("span", { class: "num" }, m.points ? `-${m.points.toFixed(1)}` : ""), look(m));
+      el("span", { class: "num" + (m.level > 1 ? " worst" : "") }, m.level > 1 ? "심함" : ""), look(m));
   }), ...p.done.map((m) => el("div", { class: "moment done" }, el("span", { class: "tick" }, "✓"), stamp(m), el("span", {}, m.text, badge("AI 수정됨"), el("small", {}, " 재생에서 해결 확인" + inCar(m))), el("span", {}), look(m)))));
   return box;
 }

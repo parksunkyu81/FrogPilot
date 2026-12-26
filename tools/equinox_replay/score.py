@@ -18,9 +18,10 @@ import numpy as np
 
 from config import CACHE, HERE
 from drive import Drive, available
+from events import detect, faults
 from ingest import DT, VERSION as INGEST_VERSION, low_priority, seg_path
 
-VERSION = 3
+VERSION = 4
 BASELINE = os.path.join(HERE, "baseline.npz")
 REFERENCE_DAYS = ("2026-12-21", "2026-12-25")    # first and last
 MIN_KM = 2.
@@ -54,8 +55,8 @@ HARD_BRAKE_COST = 25.      # points of the safety part, per hard braking in 10 k
 CLOSE_GAP = 0.8            # [s] behind the car ahead; the shortest gap the owner can choose is 1.0
 CLOSE_COST = 8.            # points of the safety part, per % of the following time
 FAULT_COST = 15.           # points of the safety part, per steering fault in 10 km
-FAULT_JOIN = 15.           # [s] steering faults this close together are one
 SAFETY_KM = 10.            # a shorter drive counts as this long: one event must not empty the part
+LATE_POINT_M = 90.         # a turn this far behind the navigation's point can still be the one it meant
 FULL_ATC_TURNS = 5         # fewer turns: the ATC part weighs less
 
 
@@ -78,6 +79,19 @@ def runs(b):
 
 # *** ATC turns ***
 
+def _corner(d, heading, side, lo, hi, late=False):
+  """(first, last, degrees) of the turn to one side between two samples, or None. It starts where the car has turned 10 degrees."""
+  if hi - lo < 20 or d.gap[lo + 1:hi].any():
+    return None
+  h = (heading[lo:hi] - heading[lo]) * side
+  e = int(np.argmax(h - np.minimum.accumulate(h) if late else h))      # late: a turn the other way can lie before it
+  b = int(np.argmin(h[:e + 1]))
+  turned = h[e] - h[b]
+  if turned < 50.:
+    return None
+  return lo + b + int(np.argmax(h[b:e + 1] - h[b] > 10.)), lo + b + int(np.argmax(h[b:e + 1] - h[b] > .9 * turned)), turned
+
+
 def find_turns(d):
   """Every navigation left/right turn (xTurnInfo 1 / 2) the car really made."""
   info, dist, v, c, dt = d["info"], d["dist"], d["v"], d["c"], d.dt
@@ -86,32 +100,39 @@ def find_turns(d):
   target = float(d.params.get("EquinoxAtcTurnSpeed") or 0)
   new = (np.diff(info, prepend=info[0]) != 0) | (np.diff(dist, prepend=dist[0]) > 30.) | d.gap
   edge = np.r_[0, np.flatnonzero(new), len(info)]
-  out, last, last_side, last_end = [], -99., 0, 0
+  points = []                                      # (nearest to the turn point, side)
   for x, y in zip(edge[:-1], edge[1:], strict=True):
-    if y - x < 10 or info[x] not in (1, 2) or dist[x:y].min() > 20.:
-      continue
-    side = -1 if info[x] == 1 else 1
-    k = x + int(np.argmin(np.abs(dist[x:y])))      # nearest to the turn point
+    if y - x >= 10 and info[x] in (1, 2) and dist[x:y].min() <= 20.:
+      points.append((x + int(np.argmin(np.abs(dist[x:y]))), -1 if info[x] == 1 else 1))
+  at = lambda k, m: min(int(np.searchsorted(d.dist, d.dist[k] + m)), len(v) - 1)
+
+  corners, missed, last, last_side, last_end = [], [], -99., 0, 0
+  for k, side in points:
     if d.t[k] - last < 6.:
       continue
-    lo, hi = np.searchsorted(d.dist, d.dist[k] - 60.), min(np.searchsorted(d.dist, d.dist[k] + 45.), len(v) - 1)
-    if hi - lo < 20 or d.gap[lo + 1:hi].any():
+    got = _corner(d, heading, side, at(k, -60.), at(k, 45.))
+    if not got or v[got[0]:got[1] + 1].max() < .5 or (corners and side == last_side and got[0] < last_end):     # two instructions, one corner
+      missed.append((k, side))
       continue
-    h = (heading[lo:hi] - heading[lo]) * side
-    e = int(np.argmax(h))
-    b = int(np.argmin(h[:e + 1]))
-    turned = h[e] - h[b]
-    if turned < 50.:
+    last, last_side, last_end = d.t[k], side, got[1]
+    corners.append((*got, side, at(k, -60.)))
+  # Second look, for what the first one leaves out: the phone can be past the point well before the corner (00000051 on 2026-12-26: 65 and
+  # 55 m), and the next corner can follow at once. The driver's blinker says that it is this turn.
+  for k, side in missed:
+    lo = max([at(k, -60.)] + [z for _, z, _, s, _ in corners if s == side and z <= at(k, LATE_POINT_M)])
+    got = _corner(d, heading, side, lo, at(k, LATE_POINT_M + 45.), late=True)
+    if not got or got[0] > at(k, LATE_POINT_M) or v[got[0]:got[1] + 1].max() < .5 or not (d["lb"] if side < 0 else d["rb"])[max(lo, got[0] - 50):got[1]].any():
       continue
-    last = d.t[k]
-    a = lo + b + int(np.argmax(h[b:e + 1] - h[b] > 10.))
-    z = lo + b + int(np.argmax(h[b:e + 1] - h[b] > .9 * turned))
-    if v[a:z + 1].max() < .5 or (out and side == last_side and a < last_end):     # two instructions, one corner
-      continue
+    # less than 10 m of straight road between them is one long corner
+    if not any(d.dist[a] - 10. <= d.dist[got[1]] and d.dist[got[0]] <= d.dist[z] + 10. for a, z, _, s, _ in corners if s == side) and \
+       not any(a <= got[1] and got[0] <= z for a, z, *_ in corners):
+      corners.append((*got, side, lo))
+
+  out = []
+  for a, z, turned, side, lo in sorted(corners):
     step = c[a:z + 1] * side * v[a:z + 1] * dt[a:z + 1]
     free = lat[a:z + 1] & ~pressed[a:z + 1]
-    on = [(p + lo, q + lo) for p, q in runs(latch[lo:hi] == (1 if side < 0 else 2)) if p + lo <= a + 5 and q + lo > a]
-    last_side, last_end = side, z
+    on = [(p + lo, q + lo) for p, q in runs(latch[lo:z + 1] == (1 if side < 0 else 2)) if p + lo <= a + 5 and q + lo > a]
     out.append({
       "t": float(d.t[a]), "end": float(d.t[z]), "side": "left" if side < 0 else "right", "angle": round(float(turned)),
       "lead": round(float(d.t[a] - d.t[on[0][0]]), 1) if on else None,       # the signal came on this long before the turn
@@ -185,7 +206,7 @@ def measure(d):
 
   following = (d["lead"] > 0) & (v > 5.) & long
   safety = {"hard": rise((a < HARD_BRAKE) & clean), "close": following & (d["lead_d"] < CLOSE_GAP * v), "following": following,
-            "fault": rise(near((d["fault"] > 0) & (v > 2.), int(FAULT_JOIN / DT)))}      # one at the start, standing still, is normal
+            "fault": np.array([p for p, _ in faults(d)], int)}
   return rows, {"square": square, "events": events, "straight": straight, "offset": offset, "a": a, "safety": safety}
 
 
@@ -361,7 +382,8 @@ def _score_job(job):
   r = None
   if d.ok:
     r = score(d, Baseline()) if d.km >= MIN_KM else None
-    r = r or {"route": route, "label": d.label(), "start": d.start, "km": round(d.km, 1), "total": None}
+    r = r or {"route": route, "label": d.label(), "start": d.start, "km": round(d.km, 1), "git": d.git[:9], "total": None}
+    r["t0"], r["events"] = float(d.t[0]), detect(d, r.get("turns") or find_turns(d))
   os.makedirs(os.path.dirname(result_path(route)), exist_ok=True)
   tmp = f"{result_path(route)}.{os.getpid()}"
   with open(tmp, "w", encoding="utf8") as f:
