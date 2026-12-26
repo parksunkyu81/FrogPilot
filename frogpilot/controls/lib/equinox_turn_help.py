@@ -31,9 +31,13 @@ What differs (each marked "FrogPilot:"):
 Signs as in 0.8.14 (and FrogPilot's latcontrol_torque): lateral accel is negative to the left on
 this car, and driver torque pushes it toward -sign(steeringTorque).
 """
+import numpy as np
+
 from cereal import log
 from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
-from openpilot.common.realtime import DT_CTRL
+from openpilot.common.realtime import DT_CTRL, DT_MDL
+from openpilot.selfdrive.controls.lib.drive_helpers import MIN_SPEED, get_curvature_from_plan
+from openpilot.selfdrive.modeld.constants import ModelConstants
 
 Desire = log.Desire
 
@@ -204,3 +208,60 @@ class EquinoxTurnOppositeLimit:
       return curvature
     limit = self.lat_accel / max(v_ego, TURN_LIMIT_MIN_SPEED) ** 2
     return -self.direction * min(abs(curvature), limit)
+
+
+# The model's own path as the floor while the driver turns in (2026-12-26, on request). The driving model gives its
+# path and its steering value (action) separately, and only the value is used. 145 navigation turns of 2026-12-19..26:
+# while the driver pushed into the turn with 1 Nm or more (116 s) the value was 0.68 of the curvature the car then
+# drove (median), and the path 0.94, so the floor above had little to give. 00000052--1021 s: value 0.033, path 0.09,
+# car 0.098 1/m, driver 2.9 Nm.
+# The path follows what the driver steers: this makes the wheel lighter, it does not start the turn.
+#  - only in a turn that is latched, and only as far as the hand pushes: nothing at 0.5 Nm, all of it from 1.5 Nm on.
+#    The help takes load off the hand, and less hand means less help: 1 Nm of hand is worth 0.3 of the command (0.9 Nm
+#    of the EPS's 3) and the hand is read through a PATH_HELP_HAND_S filter, so the two settle. Letting go counts at once;
+#  - at most PATH_HELP_MAX over the plan's floor, coming in slower than it goes out;
+#  - never more than the car turns now or than the path shows 1 s ahead. While the wheel unwound under the hand
+#    (28 s) the path alone was over 20% too much for 28% of the time, with this 8%.
+PATH_HELP_NM = [DRIVER_HELP_OFF_NM, 1.5]
+PATH_HELP_MAX = 0.3              # of the full command
+PATH_HELP_RISE = 1.0             # 1/s
+PATH_HELP_FALL = 3.0             # 1/s
+PATH_HELP_AHEAD_S = 1.0
+PATH_HELP_HAND_S = 0.3
+
+
+def path_curvature(yaws, yaw_rates, speeds, v_ego, lat_delay):
+  """The curvature of the model's path now (as a model without a steering value gives it) and PATH_HELP_AHEAD_S ahead."""
+  t_idxs = ModelConstants.T_IDXS
+  if not len(yaws) == len(yaw_rates) == len(speeds) == len(t_idxs):
+    return 0.0, 0.0
+  now = get_curvature_from_plan(yaws, yaw_rates, t_idxs, v_ego, lat_delay + DT_MDL)
+  ahead = np.interp(PATH_HELP_AHEAD_S, t_idxs, yaw_rates) / max(np.interp(PATH_HELP_AHEAD_S, t_idxs, speeds), MIN_SPEED)
+  return float(now), float(ahead)
+
+
+def held_curvature(direction, path, measured):
+  """The least of the path now, the path ahead and the car's own curvature, toward direction; 0 when one points away."""
+  return direction * max(min(k * direction for k in (*path, measured)), 0.0)
+
+
+class EquinoxPathHelp:
+  """The floor toward the turn: the plan's (plan_floor), and more of it from the path while the driver pushes."""
+
+  def __init__(self):
+    self.reset()
+
+  def reset(self):
+    self.extra = 0.0
+    self.push = 0.0
+
+  def update(self, direction, driver_torque, floor, path_floor, steer_max=1.0):
+    if direction == 0.0:
+      self.reset()
+      return floor
+    push = -driver_torque * direction
+    self.push = push if push <= PATH_HELP_NM[0] else self.push + (push - self.push) * DT_CTRL / PATH_HELP_HAND_S
+    share = float(np.interp(self.push, PATH_HELP_NM, [0.0, 1.0]))
+    target = share * min(max(path_floor - floor, 0.0), PATH_HELP_MAX)
+    self.extra += min(max(target - self.extra, -PATH_HELP_FALL * DT_CTRL), PATH_HELP_RISE * DT_CTRL)
+    return min(floor + self.extra, steer_max)
