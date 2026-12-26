@@ -2,7 +2,8 @@
 
   1. copy     a git worktree of HEAD plus the uncommitted car code of the working folder, in the replay cache
   2. ai       claude -p in that copy. It may read and edit files there and run fixtool.py, nothing else: no network, git or comma 3 commands
-  3. verify   this program itself (not the AI) runs the car's tests and compares every navigation turn before and after
+  3. verify   this program itself (not the AI) runs the car's tests, compares every navigation turn before and after, and drives the chosen
+              steering and pedal scenes again with both codes (rerun.py)
   4. into the car (ship.py): the changed files go into the working folder, are committed and pushed, and the comma 3 pulls them.
      By itself only when the owner asked for it and the replay could confirm everything (Job.doubts); else the owner decides.
 
@@ -20,7 +21,9 @@ import time
 
 import carcode
 import cases
+import drivecode
 import judge
+import rerun
 import ship
 from cases import CAR_CODE
 from config import CACHE, HERE, REPO
@@ -41,6 +44,7 @@ ON_THE_WAY = ("waiting", "removing")          # the comma 3 is asked again and a
 SHIPPED = ("waiting", "in_car", "blocked")
 FIXED = ("applied", "push", *SHIPPED)          # the working folder has the fix
 WORDS = ("fixed", "limit", "unknown")          # what the AI may say of a moment it did not fix itself (cases.py)
+AGAIN = "장면만 된다. rerun으로 그 장면을 고친 코드로 다시 달려 문제가 없어지는지 본다. 앞차와 모델의 계획은 로그 그대로라, 마지막 확인은 실제 주행이다."
 JOB_RE = re.compile(r"\d{8}-\d{6}")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -74,7 +78,7 @@ def arguments(path):
   """The task itself goes in through stdin. --restricted and the list of tools keep the AI to the files of the copy and to fixtool.py."""
   return [*command(path), "-p", "--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config", "--permission-mode", "acceptEdits",
           "--permission-prompts", "none", "--max-turns", str(MAX_TURNS), "--tools", "Read,Grep,Glob,Edit,Write,Bash",
-          "--allowedTools", *(f"Bash(python {TOOL} {k}*)" for k in ("look ", "test", "check"))]
+          "--allowedTools", *(f"Bash(python {TOOL} {k}*)" for k in ("look ", "test", "check", "rerun "))]
 
 
 def ai_state():
@@ -102,7 +106,7 @@ def brief(moments, note, base=None):
     title, area, replay, files = KINDS[k]
     mine = [m for m in moments if m["kind"] == k]
     lines += [f"### {title} ({area}), {len(mine)}번", f"문제로 본 기준: {RULES[k]}.", "볼 만한 파일: " + ", ".join(files),
-              "재생으로 확인: " + ("된다. 고친 코드로 다시 계산할 수 있다." if replay else "안 된다. 로그 분석과 시험까지만 할 수 있고, 효과는 실제 주행으로만 알 수 있다.")]
+              "재생으로 확인: " + ("된다. 고친 코드로 다시 계산할 수 있다." if replay else AGAIN if k in rerun.JUDGED else "안 된다. 로그 분석과 시험까지만 할 수 있고, 효과는 실제 주행으로만 알 수 있다.")]
     lines += [f"- 주행 {m['route'][:8]}, 시각 {m['t']:.1f}, 그 주행의 코드 {m['git']}: {m['text']}" + (" (심함)" if m.get("level", 1) > 1 else "") +
               (f" (수정 {m['fix']['commit'][:9]}이 들어간 코드인데 비슷한 장면이 또 났다)" if m.get("case") == "again" and m.get("fix") else "") for m in mine[:MAX_MOMENTS]]
     if len(mine) > MAX_MOMENTS:
@@ -119,11 +123,13 @@ def brief(moments, note, base=None):
     "## 쓸 수 있는 명령", "분석과 확인에는 아래 명령을 쓴다." if base else "Bash로는 아래 명령만 된다. 한 번에 하나씩, `&&`나 `|`, `>` 없이 그대로 쓴다. 파일은 Read, Grep, Glob, Edit, Write로 다룬다.",
     f"- `python {TOOL} look <주행 앞 8자리> <시각> --back 20 --forward 5 --step 1 --atc` : 그때 차가 본 것과 한 것. `--atc`는 내비 회전의 신호, 상한, 안내를 차와 고친 코드로 나란히 보여 준다.",
     f"- `python {TOOL} test` : 차 코드의 시험. 이름 일부를 붙이면 그것만.",
-    f"- `python {TOOL} check{' --base ' + base if base else ''}` : 모든 주행의 내비 회전을 고치기 전후로 비교한다(1~2분). 주행 앞 8자리를 붙이면 그 주행만.", "",
+    f"- `python {TOOL} check{' --base ' + base if base else ''}` : 모든 주행의 내비 회전을 고치기 전후로 비교한다(1~2분). 주행 앞 8자리를 붙이면 그 주행만.",
+    *([f"- `python {TOOL} rerun <주행 앞 8자리> <시각>` : 그 장면을 고친 코드로 다시 달려 고치기 전과 비교한다(약 20초). 다시 도는 파일은 " + ", ".join(drivecode.FILES[:12]) + ", gm/carcontroller.py 등이다. 그 밖의 파일(planner, frogpilotPlan 등)의 변경은 여기에 나타나지 않는다."]
+      if any(k in rerun.KINDS for k in kinds) else []), "",
     "## 순서", "1. look으로 문제마다 실제 원인을 확인한다. 장면은 위 기준으로 자동으로 골랐다. 기준값은 넘었지만 노면, 운전자의 뜻, 내비처럼 차 코드가 원인이 아닌 장면은 고치지 말고 그렇게 적는다. 짐작으로 고치지 않는다. 지난 주행의 문제는 그 뒤에 이미 고쳐졌을 수 있으니 지금 코드와 주석을 먼저 읽는다.",
     "2. 원인을 고친다. 한 장면에만 맞춘 예외를 넣지 않는다. 값을 바꿀 때는 한 번에 15%까지만 바꾼다.",
     "3. 고친 동작의 시험을 frogpilot/controls/tests에 추가한다. 있는 시험을 통과시키려고 시험의 기준을 바꾸지 않는다.",
-    "4. test를 돌리고, " + ("check로 다른 회전이 나빠지지 않았는지 확인한다. 나빠진 회전이 있으면 다시 고친다." if replayed else "재생으로 확인할 수 없는 부분을 마지막 글에 분명히 적는다."), "",
+    "4. test를 돌리고, " + ("check로 다른 회전이 나빠지지 않았는지 확인한다. 나빠진 회전이 있으면 다시 고친다." if replayed else "재생으로 확인할 수 없는 부분을 마지막 글에 분명히 적는다.") + (" 조향과 가감속 장면은 rerun으로 없어졌는지 확인한다." if any(k in rerun.JUDGED for k in kinds) else ""), "",
     "## 지킬 것", "- 바꿔도 되는 곳: " + ", ".join(CAR_CODE) + ". 판다 안전 코드(opendbc/safety, panda)는 건드리지 않는다.",
     "- 페달 최대 0.85, 1km/h 미만 페달 금지, 브레이크와 MAIN 일시정지 규칙은 바꾸지 않는다. 페달을 갑자기 완전히 떼는 방식은 쓰지 않는다. 항상 D로 달린다.",
     "- .claude/skills/equinox-auto-analyze/requirements.md에 사용자의 요구가 있다. 먼저 읽는다.",
@@ -244,6 +250,8 @@ class Job:
     self.step("base")
     self.save(tests_before=self.tests())
     self.judge()
+    self.save(scene_base=drivecode.code_id(self.tree))
+    self.scenes(full=False)
 
   def ask_ai(self):
     self.step("ai")
@@ -253,7 +261,7 @@ class Job:
     path = claude()
     if path is None:
       raise FixError("Claude Code가 이 PC에 설치되어 있지 않습니다.")
-    env = clean_env() | {"EQUINOX_FIX_TREE": self.tree, "EQUINOX_FIX_BASE": self.data["base"], "PYTHONDONTWRITEBYTECODE": "1",
+    env = clean_env() | {"EQUINOX_FIX_TREE": self.tree, "EQUINOX_FIX_BASE": self.data["base"], "EQUINOX_FIX_SCENE_BASE": self.data["scene_base"], "PYTHONDONTWRITEBYTECODE": "1",
                          "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")}
     result, tail = None, ""
     with open(os.path.join(self.dir, "ai.jsonl"), "w", encoding="utf8") as log, open(os.path.join(self.dir, "ai.err"), "wb") as err:
@@ -310,9 +318,21 @@ class Job:
     self.save(files=files, diff=self.git("diff").decode("utf8", "replace")[:400000], outside=outside, tests=self.tests())
     after = self.judge()
     result = judge.compare(self.data["base"], after)
-    self.save(after=after, compare=result, targets=self.targets(after))
+    self.save(after=after, compare=result, targets=self.targets(after), scenes=self.scenes(full=True))
     self.save(doubts=self.doubts())
     self.step("ready")
+
+  def scenes(self, full):
+    """The chosen steering and pedal scenes with the code in the copy now, against the code before the AI: rows of rerun.row()."""
+    moments = [m for m in self.data["moments"] if m["kind"] in rerun.KINDS][:rerun.MAX_SCENES]
+    if not moments:
+      return []
+    try:
+      self.say("고른 장면을 다시 돌려 보는 중")
+      after = rerun.run_all([(m, self.tree, full) for m in moments], progress=lambda i, n: self.save(progress=[i, n]))
+    except rerun.Unavailable as e:
+      raise FixError(str(e)) from e
+    return [rerun.row(m, self.data["scene_base"], code) for m, code in zip(moments, after, strict=True)]
 
   def targets(self, after):
     """Each chosen moment with the changed code: fixed, still there, or not to be known on this PC."""
@@ -398,6 +418,8 @@ class Job:
       out.append("바꾸면 안 되는 파일을 고쳤습니다")
     if self.new_failures(d["tests"]):
       out.append("차 코드 시험이 새로 실패했습니다")
+    if any(x.get("crash") for x in d.get("scenes") or []):
+      out.append("고친 코드가 장면을 다시 돌릴 때 오류로 멈췄습니다")
     if [n for n in names if not n.endswith((".py", ".json", ".md"))]:
       out.append("콤마3에서 새로 빌드해야 하는 파일이 있습니다")
     return out
@@ -407,7 +429,11 @@ class Job:
     d, c = self.data, self.data["compare"]
     out, states = self.barriers(), {x["state"] for x in d["targets"]}
     if "drive" in states:
-      out.append("재생으로 확인할 수 없는 문제가 있어 실제 주행이 필요합니다")
+      out.append("조향이나 페달처럼 실제 주행으로 확인해야 하는 문제가 있습니다")
+    if any(x["state"] == "still" for x in d.get("scenes") or []):
+      out.append("다시 돌려 봐도 문제가 남은 장면이 있습니다")
+    if any(x["new"] for x in d.get("scenes") or []):
+      out.append("다시 돌려 보니 새 문제가 생긴 장면이 있습니다")
     if states & {"still", "unknown"}:
       out.append("고른 장면이 다 해결되지 않았습니다")
     if any(q["kind"] == "worse" for q in c["turns"]):
@@ -502,7 +528,9 @@ class Job:
       lines.append(f"- and {len(moments) - MAX_MOMENTS} more")
     if len(moments) < len(d["moments"]):
       lines.append(f"- {len(d['moments']) - len(moments)} other chosen scenes were looked at and left as they are")
-    lines += ["", f"Replay: {states.count('fixed')} fixed, {states.count('still')} not, {states.count('drive')} only to be seen on the road.",
+    again = [x["state"] for x in d.get("scenes") or [] if x["key"] in {m["key"] for m in moments}]
+    lines += ["", *([f"Scenes driven again on the PC: {again.count('fixed')} of {len(again)} without the problem now, {again.count('still')} as before."] if again else []),
+              f"Replay: {states.count('fixed')} fixed, {states.count('still')} not, {states.count('drive')} only to be seen on the road.",
               f"All {c['drives']} drives: failed turns {c['count'][0]['fail']} -> {c['count'][1]['fail']}, worse {sum(q['kind'] == 'worse' for q in c['turns'])}. "
               f"Tests: {d['tests']['passed']} pass.",
               "Not driven yet.", "", "Co-Authored-By: Claude <noreply@anthropic.com>"]

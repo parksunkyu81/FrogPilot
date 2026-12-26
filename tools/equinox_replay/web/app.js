@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const C = Object.fromEntries(["surface", "raised", "line", "ink", "ink-2", "s1", "s2", "s3", "critical", "warning"].map((k) => [k, css("--" + k)]));
+const C = Object.fromEntries(["surface", "raised", "line", "ink", "ink-2", "s1", "s2", "s3", "s4", "critical", "warning"].map((k) => [k, css("--" + k)]));
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) k.startsWith("on") ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v);
@@ -169,15 +169,17 @@ function attach(v, i) {
 }
 
 const CLIP_BEFORE = 2, CLIP_AFTER = 1.5;           // [s] around the fault, to see it begin and end
-function playClip(from, to, title, text) {
+function playClip(from, to, title, text, moment = null) {
   from = clamp(from - D.t0, D.segments[0].t0, D.end); to = clamp(to - D.t0, from, D.end);
-  clip = { a: Math.max(D.segments[0].t0, from - CLIP_BEFORE), b: Math.min(D.end - .1, to + CLIP_AFTER), from, to };
+  clip = { a: Math.max(D.segments[0].t0, from - CLIP_BEFORE), b: Math.min(D.end - .1, to + CLIP_AFTER), from, to, moment };
+  D.redo = null;
+  showRedo(null);
   $("clip-title").textContent = title;
   $("clip-text").textContent = [text, `문제 구간 ${mmss(from)}~${mmss(to)} (${Math.max(1, Math.round(to - from))}초)`].filter(Boolean).join(" · ");
   $("clip").hidden = false;
   seek(clip.a, true);
 }
-function leaveClip() { clip = null; $("clip").hidden = true; }
+function leaveClip() { clip = null; $("clip").hidden = true; if (D) D.redo = null; }
 const hop = (s) => seek(clip ? clamp(cur + s, clip.a, clip.b) : cur + s);
 
 async function seek(t, play = false) {
@@ -328,13 +330,15 @@ function drawHud() {
 }
 
 const SPAN = 60;                        // [s] shown by the graphs, the cursor in the middle
+// the same scene driven again with other code (problems.js): a line over the log's own
+const redone = (name, title, dash = [7, 4]) => D.redo ? [[title, D.redo[name], C.s4, dash]] : [];
 const graphs = {
-  "g-speed": { legend: "lg-speed", unit: "km/h", digits: 0, min: 0, floor: 40, step: 20, lines: () => [["속도", D.kph, C.s1], ["속도 상한", D.capKph, C.s2], ["앞차", D.leadKph, C.s3], ["상한 (지금 코드)", D.capPc, C.s2, [3, 4]]] },
-  "g-steer": { legend: "lg-steer", unit: "m/s²", digits: 2, sym: 1, step: 1, lines: () => [["실제", D.real, C.s1], ["계획", D.planOn, C.s2]] },
-  "g-accel": { legend: "lg-accel", unit: "m/s²", digits: 2, sym: 2, step: 1, lines: () => [["실제", D.signals.a, C.s1], ["명령", D.cmd, C.s2]] },
+  "g-speed": { legend: "lg-speed", unit: "km/h", digits: 0, min: 0, floor: 40, step: 20, lines: () => [...redone("kph", "다시 달린 속도"), ["속도", D.kph, C.s1], ["속도 상한", D.capKph, C.s2], ["앞차", D.leadKph, C.s3], ["상한 (지금 코드)", D.capPc, C.s2, [3, 4]]] },
+  "g-steer": { legend: "lg-steer", unit: "m/s²", digits: 2, sym: 1, step: 1, lines: () => [...redone("side", "다시 달린 차"), ["실제", D.real, C.s1], ["계획", D.planOn, C.s2]] },
+  "g-accel": { legend: "lg-accel", unit: "m/s²", digits: 2, sym: 2, step: 1, lines: () => [...redone("a", "다시 달린 차"), ...redone("cmd", "다시 달린 차의 명령", [2, 5]), ["실제", D.signals.a, C.s1], ["명령", D.cmd, C.s2]] },
 };
 const LEFT = 42;
-const view = () => { const a = clamp(cur - SPAN / 2, 0, Math.max(0, D.end - SPAN)); return [a, a + SPAN]; };
+const view = () => { const span = D.redo ? 24 : SPAN, a = clamp(cur - span / 2, 0, Math.max(0, D.end - span)); return [a, a + span]; };      // closer when two runs are compared
 const xOf = (t, w) => { const [a, b] = view(); return LEFT + (t - a) / (b - a) * (w - LEFT - 6); };
 
 function drawGraph(id) {

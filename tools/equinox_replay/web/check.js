@@ -93,7 +93,7 @@ async function openAt(route, t, m) {
   showList();
   if (!D || D.route !== route) return;
   const q = R && (R.turns || []).find((x) => Math.abs(x.t - t) < .1);
-  if (m && m.from != null) playClip(m.from, m.to, m.title, m.text);
+  if (m && m.from != null) playClip(m.from, m.to, m.title, m.text, m);
   else playClip(t - 3, q ? q.end : t + 8, m ? m.title : q ? `${q.side === "left" ? "좌회전" : "우회전"} ${q.angle}°` : "회전", m ? m.text : "");
 }
 $("check-open").onclick = openCheck;

@@ -43,7 +43,9 @@
     <b id="clip-title"></b><span id="clip-text"></span>
     <button id="clip-again">↻ 다시 보기</button>
     <button id="clip-off">전체 주행 보기</button>
+    <button id="clip-run" title="이 장면을 작업 폴더의 지금 코드로 다시 달려 보고, 문제가 없어졌는지 확인합니다">지금 코드로 다시 돌리기</button>
     <button id="clip-back">목록으로</button>
+    <p id="clip-result" role="status" hidden></p>
   </div>
   <div id="controls">
     <button id="prev-turn" title="이전 회전 ( [ )">|◀ 회전</button>
@@ -105,11 +107,13 @@
     <p id="fix-chosen"></p>
     <textarea id="fix-note" rows="2" maxlength="2000" placeholder="AI에게 덧붙일 말 (선택). 예: 우회전만 봐 줘" aria-label="AI에게 덧붙일 말"></textarea>
     <button id="fix-go" disabled>AI 수정</button>
+    <button id="redo-go" disabled title="코드를 고친 뒤, 고른 장면을 지금 코드로 다시 달려 문제가 없어졌는지 확인합니다">지금 코드로 다시 돌리기</button>
     <button id="fix-copy" disabled title="같은 내용을 Claude 앱에 붙여 넣어 맡길 수 있습니다">요청문 복사</button>
     <label id="fix-auto-label"><input type="checkbox" id="fix-auto"> 재생기 검사를 모두 통과하면 콤마3까지 자동으로 넣기 <small>커밋 → 푸시 → 콤마3 git pull → 다시 켜기. 주행 중에는 하지 않습니다.</small></label>
     <div id="fix-setup" hidden></div>
     <p id="fix-error" role="alert"></p>
   </div>
+  <div id="redo" hidden></div>
   <div id="fix-jobs"></div>
 </section>
 

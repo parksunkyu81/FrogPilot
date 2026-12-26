@@ -30,6 +30,7 @@ import ingest
 import judge
 import mapdata
 import problems
+import rerun
 import score
 import sync
 from config import CACHE, HERE, ROUTE_RE, SEGMENT_RE, local_videos
@@ -404,6 +405,84 @@ async def chosen(request):
   return found, note.strip()[:2000]
 
 
+class Again:
+  """The chosen scenes with the code of the working folder: is the problem still there?"""
+  def __init__(self):
+    self.state = {"busy": False, "done": 0, "total": 0, "error": None, "rows": [], "keys": []}
+    self.lock = threading.Lock()
+
+  def start(self, moments):
+    with self.lock:
+      if self.state["busy"]:
+        raise fix.FixError("이미 다시 돌리는 중입니다. 끝난 뒤 눌러 주세요.")
+      self.state = {"busy": True, "done": 0, "total": len(moments), "error": None, "rows": [], "keys": [m["key"] for m in moments]}
+    threading.Thread(target=self.run, args=(moments,), daemon=True).start()
+
+  def run(self, moments):
+    try:
+      rows = {r["key"]: r for r in self.turns([m for m in moments if m["kind"] not in rerun.KINDS])}
+      scenes = [m for m in moments if m["kind"] in rerun.KINDS]
+      if scenes:
+        rows |= {r["key"]: r for r in rerun.with_code(scenes, progress=lambda i, n: self.state.update(done=i, total=n))}
+      self.state["rows"] = [rows[m["key"]] for m in moments if m["key"] in rows]
+    except Exception as e:
+      self.state["error"] = str(e) if isinstance(e, rerun.Unavailable) else repr(e)[:300]
+    finally:
+      self.state["busy"] = False
+
+  def turns(self, moments):
+    """The navigation turns: all of them are judged again by the working folder (judge.py), then the list tells which are left."""
+    if not moments:
+      return []
+    work.start()
+    while work.again or work.state["busy"]:
+      time.sleep(.3)
+    left = {m["key"]: m["text"] for p in listed() for m in p["moments"]}
+    rest = {"was": None, "now": None, "new": [], "file": None}
+    def one(m):
+      if m["kind"] not in problems.KINDS or not problems.KINDS[m["kind"]][2]:
+        return {**rest, "state": "driver", "text": "다시 돌려서 확인할 수 없는 문제입니다"}
+      if m["key"] in left:
+        return {**rest, "state": "still", "text": left[m["key"]]}
+      return {**rest, "state": "fixed", "text": f"{m['text']} → 없어짐"}
+    return [{"key": m["key"], "moment": m, **one(m)} for m in moments]
+
+
+again = Again()
+
+
+async def again_state(_):
+  return packed({**again.state, "names": rerun.STATES, "kinds": [k for k, v in problems.KINDS.items() if v[2] or k in rerun.KINDS]})
+
+
+async def again_start(request):
+  """{"moments": [keys]}: also those set apart, to see whether a fix holds."""
+  keys = (await request.json()).get("moments")
+  if not isinstance(keys, list):
+    raise web.HTTPBadRequest()
+  known = {m["key"]: {**m, "kind": p["id"], "title": p["title"]} for p in await asyncio.to_thread(listed) for m in p["moments"] + p["aside"]}
+  found = [known[k] for k in dict.fromkeys(k for k in keys if isinstance(k, str)) if k in known]
+  if not found:
+    raise web.HTTPBadRequest()
+  if len(found) > rerun.MAX_SCENES:
+    return refused(f"한 번에 {rerun.MAX_SCENES}개까지 다시 돌릴 수 있습니다. 지금 {len(found)}개를 골랐습니다.")
+  if work.state["busy"]:
+    return refused("새 로그를 읽는 중입니다. 끝난 뒤 다시 눌러 주세요.")
+  try:
+    again.start(found)
+  except fix.FixError as e:
+    return refused(e)
+  return web.json_response({"ok": True})
+
+
+async def again_lines(request):
+  """The motion of one scene with one code, for the graphs."""
+  got = await asyncio.to_thread(rerun.read, checked(rerun.FILE_RE, request.match_info["file"]))
+  if not got or "series" not in got:
+    raise web.HTTPNotFound()
+  return packed(got["series"])
+
+
 def refused(e):
   return web.json_response({"error": str(e)}, status=409)
 
@@ -519,6 +598,7 @@ def application():
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),
+    web.get("/api/again", again_state), web.post("/api/again", again_start), web.get("/api/again/{file}", again_lines),
     web.get("/api/own", get_own), web.post("/api/own/{route}", set_own),
   ])
   return app

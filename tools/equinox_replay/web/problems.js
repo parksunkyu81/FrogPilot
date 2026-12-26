@@ -16,7 +16,7 @@ function showView(name) {
   document.querySelector("main").hidden = $("info").hidden = on;
   $("view-play").setAttribute("aria-selected", !on);
   $("view-problems").setAttribute("aria-selected", on);
-  if (on) { loadProblems(); loadJobs(); } else draw();
+  if (on) { loadProblems(); loadJobs(); loadRedo(); } else draw();
 }
 $("view-play").onclick = () => showView("play");
 $("view-problems").onclick = () => showView("problems");
@@ -68,7 +68,7 @@ function drawProblem(p) {
   const flip = () => { open ? openKinds.delete(p.id) : openKinds.add(p.id); drawProblems(); };
   const chips = [...(p.again ? [chip("again", `다시 발생 ${p.again}`)] : []), ...ASIDE.flatMap(([id, name]) => { const k = p.aside.filter((m) => m.case === id).length; return k ? [chip(id, `${name} ${k}`)] : []; })];
   const box = el("div", { class: "problem" + (n ? " on" : "") + (p.moments.length ? "" : " quiet") }, el("div", { class: "head" }, all,
-    el("button", { class: "name", onclick: flip }, p.title, ...chips, el("small", {}, `${p.area} · ${p.replay ? "고친 뒤 재생으로 확인됨" : "효과는 실제 주행으로 확인"}`), el("small", { class: "rule" }, `기준: ${p.rule}`)),
+    el("button", { class: "name", onclick: flip }, p.title, ...chips, el("small", {}, `${p.area} · ${p.replay ? "고친 뒤 재생으로 확인됨" : SCENES.includes(p.id) ? "고친 뒤 장면을 다시 돌려 볼 수 있음, 마지막 확인은 실제 주행" : "효과는 실제 주행으로 확인"}`), el("small", { class: "rule" }, `기준: ${p.rule}`)),
     el("div", { class: "num" }, `${p.moments.length}번`, el("small", {}, "발생")), el("div", { class: "num" }, `${p.drives}개`, el("small", {}, "주행")),
     el("div", { class: "num" }, `${p.worst}번`, el("small", {}, "심함")),
     el("button", { class: "fold", "aria-expanded": open, "aria-label": p.title + " 장면 보기", onclick: flip }, open ? "▲" : "▼")));
@@ -76,20 +76,21 @@ function drawProblem(p) {
   const stamp = (m) => el("span", {}, m.start ? m.label.slice(5, 10) + (m.t0 == null ? "" : " " + wall(m.start, m.t - m.t0)) : m.route.slice(0, 8));
   const look = (m) => el("button", { onclick: () => { showView("play"); openAt(m.route, m.t, { ...m, title: p.title }); } }, "보기");
   const back = (m, on, name) => el("button", { onclick: async (e) => { say(""); e.target.disabled = true; try { await post("/api/problems/back", { key: m.key, on }); } catch (x) { say(x); } loadProblems(); } }, name);
+  const again = (m) => canRedo(p.id) ? [el("button", { title: "작업 폴더의 지금 코드로 이 장면을 다시 달려 봅니다", onclick: () => startRedo([m.key]) }, "다시 돌리기")] : [];
   const small = (...parts) => { const text = parts.filter(Boolean).join(" · "); return text ? [el("small", { class: "why" }, text)] : []; };
   if (p.moments.length) box.append(el("div", { class: "moments" }, ...p.moments.map((m) => {
     const c = el("input", { type: "checkbox", "aria-label": "이 장면 고르기", onchange: (e) => { e.target.checked ? picked.add(m.key) : picked.delete(m.key); drawProblems(); } });
     c.checked = picked.has(m.key);
     return el("div", { class: "moment" }, c, stamp(m), el("span", {}, m.text, ...(m.case === "again" ? [chip("again", "다시 발생")] : []),
       ...small(m.note, fixText(m), m.looked && "AI가 봤지만 고치지 못함" + (m.why ? ": " + m.why : ""), m.back && "직접 다시 문제로 돌린 장면")),
-      el("span", { class: "num" + (m.level > 1 ? " worst" : "") }, m.level > 1 ? "심함" : ""), el("span", { class: "acts" }, ...(m.back ? [back(m, false, "되돌리기 취소")] : []), look(m)));
+      el("span", { class: "num" + (m.level > 1 ? " worst" : "") }, m.level > 1 ? "심함" : ""), el("span", { class: "acts" }, ...(m.back ? [back(m, false, "되돌리기 취소")] : []), ...again(m), look(m)));
   })));
   for (const [id, name, about] of ASIDE) {
     const those = p.aside.filter((m) => m.case === id), key = p.id + id, on = openCases.has(key);
     if (!those.length) continue;
     box.append(el("div", { class: "aside" }, el("button", { class: "aside-head", "aria-expanded": on, onclick: () => { on ? openCases.delete(key) : openCases.add(key); drawProblems(); } }, `${on ? "▲" : "▼"} ${name} ${those.length}번`, el("small", {}, " " + about)),
       ...(on ? those.map((m) => el("div", { class: "moment aside-row" }, el("span", { class: "tick" }, id === "solved" ? "✓" : ""), stamp(m), el("span", {}, m.text, ...small(m.why, fixText(m), m.note)),
-        el("span", {}), el("span", { class: "acts" }, ...(m.sure ? [] : [back(m, true, "다시 문제로 보기")]), look(m)))) : [])));
+        el("span", {}), el("span", { class: "acts" }, ...(m.sure ? [] : [back(m, true, "다시 문제로 보기")]), ...(p.replay ? [] : again(m)), look(m)))) : [])));
   }
   return box;
 }
@@ -100,6 +101,7 @@ function drawBar(list = P ? shown() : []) {
   if (busy) $("fix-chosen").append(" ", el("small", { class: "low" }, job.step === "ready" ? "앞 결과가 아래에서 확인을 기다립니다. 적용하거나 버린 뒤 새로 맡길 수 있습니다." : "AI가 일하는 중입니다."));
   $("fix-go").disabled = !picked.size || busy || !(ai && ai.installed && ai.signed_in);
   $("fix-copy").disabled = !picked.size;
+  $("redo-go").disabled = !picked.size || !!(redo && redo.busy);
   const s = $("fix-setup");
   s.hidden = !ai || (ai.installed && ai.signed_in);
   if (!s.hidden) s.replaceChildren(el("b", {}, ai.installed ? "Claude Code에 로그인이 필요합니다." : "AI 수정 버튼을 쓰려면 Claude Code를 한 번 설치해야 합니다."),
@@ -121,6 +123,73 @@ $("fix-copy").onclick = async () => {
   try { await navigator.clipboard.writeText((await post("/api/brief", request())).text); $("fix-copy").textContent = "복사했습니다"; setTimeout(() => { $("fix-copy").textContent = "요청문 복사"; }, 2000); }
   catch (e) { say(e); }
 };
+
+// *** the same scene again with other code: is the problem gone? ***
+const SCENES = ["track", "center", "shake", "jerk", "close", "hard"];      // rerun.py JUDGED
+let redo = null, redoTimer = 0, redoWait = null;                            // redoWait: the clip that is waiting for its result
+const canRedo = (kind) => !redo || redo.kinds.includes(kind);
+const LIMITS = "앞차, 모델의 경로 계획, 운전자의 조작은 그때 그대로 두고 차의 반응은 지난 주행에서 잰 값으로 계산합니다. 마지막 확인은 실제 주행입니다.";
+const stateChip = (r) => el("span", { class: "case-badge redo-" + r.state }, (redo && redo.names[r.state]) || r.state);
+
+async function startRedo(keys) {
+  say("");
+  try { await post("/api/again", { moments: keys }); }
+  catch (e) { say(e); $("clip-result").hidden = false; $("clip-result").textContent = e.message; redoWait = null; return; }
+  await loadRedo();
+  if (!$("problems").hidden) $("redo").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+async function loadRedo() {
+  clearTimeout(redoTimer);
+  try { redo = await (await get("/api/again")).json(); } catch { redoTimer = setTimeout(loadRedo, 3000); return; }
+  drawRedo();
+  if (redo.busy) { redoTimer = setTimeout(loadRedo, 800); return; }
+  const wait = redoWait; redoWait = null;
+  if (!wait || !clip || !clip.moment || clip.moment.key !== wait) return;
+  const r = redo.rows.find((x) => x.key === wait);
+  if (r) await putRedo(r); else { $("clip-run").disabled = false; $("clip-result").textContent = redo.error || "결과가 없습니다."; }
+}
+const redoStep = () => `다시 돌리는 중${redo && redo.total ? ` ${redo.done}/${redo.total}` : ""} … 장면 하나에 10~20초쯤 걸립니다.`;
+function drawRedo() {
+  const box = $("redo");
+  $("redo-go").disabled = !picked.size || redo.busy;
+  if (redoWait && redo.busy) { $("clip-result").hidden = false; $("clip-result").textContent = redoStep(); }
+  box.hidden = !redo.busy && !redo.rows.length && !redo.error;
+  if (box.hidden) return;
+  const n = (s) => redo.rows.filter((r) => r.state === s).length, count = Object.entries(redo.names).filter(([s]) => n(s)).map(([s, name]) => `${name} ${n(s)}개`).join(", ");
+  box.replaceChildren(el("h2", {}, "지금 코드로 다시 돌려 본 결과"), el("div", { class: "job" }, ...(redo.busy ? [el("p", { role: "status" }, redoStep())] : redo.error ? [el("p", { class: "bad" }, redo.error)] :
+    [el("p", {}, el("b", {}, count)), redoTable(redo.rows), el("small", {}, LIMITS)])));
+}
+// rows of rerun.row(): from the working folder, or of an AI fix
+const redoTable = (rows) => el("table", { class: "redo-table" }, el("thead", {}, el("tr", {}, ...["주행", "문제", "결과", "고치기 전 → 고친 뒤", ""].map((x) => el("th", {}, x)))), el("tbody", {}, ...rows.map((r) => {
+  const m = r.moment;
+  return el("tr", {}, el("td", {}, m.start ? `${m.label.slice(5, 10)} ${m.t0 == null ? "" : wall(m.start, m.t - m.t0)}` : m.route.slice(0, 8)), el("td", {}, m.title), el("td", {}, stateChip(r)),
+    el("td", {}, r.text, ...r.new.map((x) => el("small", { class: "why bad" }, "새로 생긴 문제: " + x))),
+    el("td", {}, el("button", { onclick: async () => { showView("play"); await openAt(m.route, m.t, m); if (clip && clip.moment === m) putRedo(r); } }, "전후 보기")));
+})));
+
+// the bar over the player, for the moment being played. r: its result, or null
+function showRedo(r) {
+  const m = clip && clip.moment;
+  $("clip-run").hidden = !m || !m.key || !canRedo(m.kind || m.key.split("@")[0]);
+  $("clip-run").disabled = !!(redoWait && m && redoWait === m.key);
+  $("clip-result").hidden = !r;
+  if (r) $("clip-result").replaceChildren(stateChip(r), " " + r.text, ...r.new.map((x) => el("span", { class: "low" }, " · 새로 생긴 문제: " + x)),
+    ...(D.redo ? [el("small", {}, el("i", { class: "redo-key" }), "보라색 점선이 고친 코드로 다시 달린 차입니다. 영상과 다른 선은 그때 기록입니다.")] : []));
+}
+async function putRedo(r) {
+  let s = null;
+  try { if (r.file && r.state !== "failed") s = await (await get(`/api/again/${r.file}`)).json(); } catch { s = null; }
+  if (!clip || !clip.moment || clip.moment.key !== r.key) return;
+  if (s) {
+    const t = s.t.map((x) => x - D.t0), a = t[0], b = t[t.length - 1];
+    const on = (y) => D.t.map((x) => { if (x < a || x > b) return null; const i = lower(t, x), j = Math.min(i + 1, t.length - 1); return y[i] + (j > i ? (y[j] - y[i]) * (x - t[i]) / (t[j] - t[i]) : 0); });
+    D.redo = { kph: on(s.kph), a: on(s.a), cmd: on(s.cmd).map((x, i) => D.signals.long[i] > 0 ? x : null), side: on(s.side) };
+  }
+  showRedo(r);
+  seek(clip.a, true);
+}
+$("clip-run").onclick = (e) => { e.target.blur(); if (!clip || !clip.moment) return; redoWait = clip.moment.key; e.target.disabled = true; startRedo([redoWait]).then(() => { if (!redoWait) e.target.disabled = false; }); };
+$("redo-go").onclick = () => startRedo([...picked]);
 
 // *** the AI's work ***
 let seen = "";                                    // the state of all jobs at the last look
@@ -209,13 +278,16 @@ function result(j) {
   const n = (s) => j.targets.filter((x) => x.state === s).length, worse = c.turns.filter((q) => q.kind === "worse"), replayed = j.targets.length - n("drive");
   const line = (bad, text) => el("li", bad ? { class: "bad" } : {}, text), rule = [];
   if (replayed) rule.push(line(n("still") > 0, `고른 장면 ${replayed}개: 해결 ${n("fixed")}개, 그대로 ${n("still")}개` + (n("unknown") ? `, 판정 못 함 ${n("unknown")}개` : "")));
-  if (n("drive")) rule.push(line(false, `재생으로 확인할 수 없는 장면 ${n("drive")}개: 실제 주행으로 확인해야 합니다.`));
+  const scenes = j.scenes || [], of = (s) => scenes.filter((x) => x.state === s).length, other = scenes.length - of("fixed") - of("still") - of("driver");
+  if (scenes.length) rule.push(line(of("still") > 0 || scenes.some((x) => x.new.length || x.crash), `조향·가감속 장면 ${scenes.length}개를 다시 돌려 봄: 해결 ${of("fixed")}개, 그대로 ${of("still")}개` + (other ? `, 알 수 없음 ${other}개` : "") + (of("driver") ? `, 운전자가 끝내 판정 안 함 ${of("driver")}개` : "") + ". 마지막 확인은 실제 주행입니다."));
+  if (n("drive") > scenes.length) rule.push(line(false, `다시 돌려 볼 수 없는 장면 ${n("drive") - scenes.length}개: 실제 주행으로 확인해야 합니다.`));
   rule.push(line(worse.length > 0, `모든 회전: 합격 ${c.count[0].pass} → ${c.count[1].pass}, 불합격 ${c.count[0].fail} → ${c.count[1].fail}, 나빠진 회전 ${worse.length}개, 헛신호 ${c.ghosts[0]} → ${c.ghosts[1]}`));
   rule.push(line(fresh.length > 0, `차 코드 시험: 통과 ${t.passed}개, 새로 실패 ${fresh.length}개` + (t.skipped.length ? `, 이 PC에서 못 돌린 시험 파일 ${t.skipped.length}개` : "")));
   const tests = testsCut(j);
   if (tests) rule.push(line(true, `AI가 원래 있던 시험 ${tests}개 파일의 내용을 바꾸거나 지웠습니다. 기준을 낮추지 않았는지 바뀐 코드를 확인하세요.`));
   if (j.outside.length) rule.push(line(true, `바꾸면 안 되는 파일을 고쳐 적용할 수 없습니다: ${j.outside.join(", ")}`));
   const out = [el("h4", {}, "재생기가 확인한 결과"), el("ul", {}, ...rule)];
+  if (scenes.length) out.push(el("h4", {}, "고른 장면을 고친 코드로 다시 돌린 결과"), redoTable(scenes), el("small", {}, LIMITS));
   if (fresh.length) out.push(el("div", { class: "log" }, fresh.slice(0, 20).join("\n")));
   if (c.turns.length) out.push(el("table", {}, el("thead", {}, el("tr", {}, ...["주행", "회전", "고치기 전", "고친 뒤", "달라진 점", ""].map((x) => el("th", {}, x)))),
     el("tbody", {}, ...[...c.turns].sort((a, b) => (a.kind !== "worse") - (b.kind !== "worse")).slice(0, 60).map((q) => {

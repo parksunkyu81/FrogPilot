@@ -3,8 +3,9 @@
   python fixtool.py look 0000000f 2654 [--back 20] [--forward 5] [--step 1] [--atc]    what the car saw and did, times as in the list of problems
   python fixtool.py test [part of a test file's name ...]                              the car's own tests with the changed code
   python fixtool.py check [start of a route name]                                     every navigation turn: the code before and the changed code
+  python fixtool.py rerun 0000004c 1030.6                                             one steering or pedal scene driven again with the changed code
 
-EQUINOX_FIX_TREE names the folder with the changed code, EQUINOX_FIX_BASE the code id before the change. Nothing here writes to the logs.
+EQUINOX_FIX_TREE names the folder with the changed code, EQUINOX_FIX_BASE and EQUINOX_FIX_SCENE_BASE the code ids before the change. Nothing here writes to the logs.
 """
 import argparse
 import os
@@ -76,6 +77,25 @@ def check(a):
     sys.exit(1)
 
 
+def drive_again(a):
+  import rerun
+  got = rerun.moments_at(a.route, a.t)
+  if not got:
+    sys.exit("no steering or pedal problem of the list at this time")
+  base = os.getenv("EQUINOX_FIX_SCENE_BASE")
+  if base:
+    rows = [rerun.row(m, base, code) for m, code in zip(got, rerun.run_all([(m, TREE, True) for m in got]), strict=True)]
+  else:
+    rows = rerun.with_code(got, TREE)
+  rerun.show(rows)
+  for r in rows:
+    s = (rerun.read(r["file"]) or {}).get("series")
+    if s:
+      print("     dt   km/h      a    cmd  pedal | sideways m/s2 (+ right): car   plan  torque (+ left)")
+      for k in range(0, len(s["t"]), 5):
+        print(f"{s['t'][k] - a.t:7.2f} {s['kph'][k]:6.1f} {s['a'][k]:6.2f} {s['cmd'][k]:6.2f} {s['pedal'][k]:6.3f} | {s['side'][k]:28.2f} {s['plan'][k]:6.2f} {s['torque'][k]:7.2f}")
+
+
 def test(a):
   import cartests
   sys.argv = ["cartests.py", TREE, *a.names]
@@ -97,8 +117,11 @@ def main():
   q = s.add_parser("check")
   q.add_argument("route", nargs="?", default="")
   q.add_argument("--base", help="code id before the change, when it is not in EQUINOX_FIX_BASE")
+  q = s.add_parser("rerun")
+  q.add_argument("route")
+  q.add_argument("t", type=float)
   a = p.parse_args()
-  {"look": look, "test": test, "check": check}[a.what](a)
+  {"look": look, "test": test, "check": check, "rerun": drive_again}[a.what](a)
 
 
 if __name__ == "__main__":
