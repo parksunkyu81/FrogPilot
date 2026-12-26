@@ -22,6 +22,12 @@ hands over the pedal the plan needs at once, but the integrator added the same a
 306 s: the command also peaked at 0.41, the car at 1.6 and 1.2 m/s^2. The integrator now compares the car with the plan as
 the car can follow it, RESPONSE_TAU_S behind. What the car still misses after that is filled in as before. A plan under
 zero counts at once, so easing off is not later, and launches under MIN_SPEED_MS are unchanged.
+
+pedal_is_empty is the same at the other end: the car cannot brake, so a plan under its coast is never met and the integrator
+kept going down with the pedal long at zero. 00000042 607-615 s: command -0.98 behind a slower lead, then the lead pulled away
+at up to 3 m/s for 4 s while the command climbed back (-0.84 -> -0.22) with the pedal still at zero, until the driver pressed
+the gas. The integrator now stops going down where a plan of COAST_ACCEL already gives a zero pedal. A plan under that is
+still zero pedal through its feedforward, and the pedal comes back as soon as the plan asks for more than coasting.
 """
 import numpy as np
 
@@ -34,6 +40,12 @@ ZERO_S = 0.6          # past the 0.3 s hold and still no pedal: none is being as
 MAX_S = 3.0
 RELEASE_SETTLED_S = 0.2   # as SETTLED_S, plus the time the release takes to reach the pedal
 RESPONSE_TAU_S = 0.5      # the car's 0.3 s delay + 0.2 s lag (tuning-log.md 2026-12-16); 0.6-0.7 s in the drives above
+COAST_ACCEL = -0.4        # m/s^2, foot off the pedal: 0.40-0.46 over 25 km/h (tuning-log.md 2026-12-24)
+
+
+def pedal_is_empty(pedal_for, integral: float, a_target: float, kf: float, v_ego: float) -> bool:
+  """True while the integrator has nothing left to take off the pedal. pedal_for: accel command -> pedal, with the slope."""
+  return v_ego >= MIN_SPEED_MS and pedal_for(integral + kf * max(a_target, COAST_ACCEL)) <= 0.
 
 
 class EquinoxPedalResume:

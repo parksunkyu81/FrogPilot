@@ -343,10 +343,15 @@ class CarController(CarControllerBase):
     self.equinox_eb_depth = float(depth)
 
   @staticmethod
+  def equinox_slope_pedal(accel: float, v_ego: float, pitch: float) -> float:
+    """For controlsd: the pedal this accel command asks for on this slope, before the rate limits."""
+    slope_accel = EQUINOX_PITCH_FF * ACCELERATION_DUE_TO_GRAVITY * apply_deadzone(pitch, PITCH_DEADZONE)
+    return float(CarController.calc_pedal_command(accel, v_ego, True, slope_accel))
+
+  @staticmethod
   def equinox_engine_brake_holds(accel: float, v_ego: float, pitch: float, strength: float, depth: float) -> bool:
     """For controlsd: does this accel command ask for more pedal than engine braking allows?"""
-    slope_accel = EQUINOX_PITCH_FF * ACCELERATION_DUE_TO_GRAVITY * apply_deadzone(pitch, PITCH_DEADZONE)
-    return bool(CarController.calc_pedal_command(accel, v_ego, True, slope_accel) > equinox_engine_brake_ceiling(v_ego, pitch, strength, depth))
+    return CarController.equinox_slope_pedal(accel, v_ego, pitch) > equinox_engine_brake_ceiling(v_ego, pitch, strength, depth)
 
   def set_equinox_plan(self, rise_scale: float, lead_distance: float, lead_v_rel: float) -> None:
     """Called by card every frame with frogpilotPlan's comma-pedal level and lead."""

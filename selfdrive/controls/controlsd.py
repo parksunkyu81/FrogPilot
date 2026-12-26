@@ -26,7 +26,7 @@ from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
 from openpilot.frogpilot.controls.lib.equinox_catch_up import PedalFeedforward
 from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
-from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxCeilingRelease, EquinoxPedalResume, EquinoxResponseWait
+from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxCeilingRelease, EquinoxPedalResume, EquinoxResponseWait, pedal_is_empty
 from openpilot.frogpilot.controls.lib.equinox_steer_cutoff import EquinoxSteerCutoff
 from openpilot.frogpilot.controls.lib.equinox_turn_help import (EquinoxPathHelp, EquinoxTurnHelp, EquinoxTurnOppositeLimit, held_curvature, path_curvature,
                                                                   plan_floor, signal_turn_dir, turn_dir_from_desire, turn_is_done, turn_is_far)
@@ -200,7 +200,9 @@ class Controls:
 
     # Equinox custom
     equinox_no_windup = False
+    equinox_pedal_empty = False
     if self.equinox_pedal_resume is not None:
+      pitch = float(self.calibrated_pose.orientation.xyz[1]) if self.calibrated_pose is not None else 0.
       pedal_request = float(self.CI.CC.calc_pedal_command(self.LoC.last_output_accel, CS.vEgo, True))
       pedal_sent = self.sm['carOutput'].actuatorsOutput.gas
       equinox_no_windup = self.equinox_pedal_resume.update(CC.longActive, CS.vEgo, pedal_sent, pedal_request, DT_CTRL)
@@ -209,13 +211,15 @@ class Controls:
       ceiling_holds = False
       fpp = self.sm['frogpilotPlan']
       if fpp.equinoxEbActive and self.sm.alive['frogpilotPlan'] and CC.longActive:
-        pitch = float(self.calibrated_pose.orientation.xyz[1]) if self.calibrated_pose is not None else 0.
         ceiling_holds = self.CI.CC.equinox_engine_brake_holds(self.LoC.last_output_accel, CS.vEgo, pitch,
                                                               fpp.equinoxEbStrength, fpp.equinoxEbDepth)
       equinox_no_windup |= self.equinox_ceiling_release.update(CC.longActive, ceiling_holds, pedal_sent, pedal_request, DT_CTRL)
+      # with the pedal already empty the integrator has nothing left to take off
+      equinox_pedal_empty = pedal_is_empty(lambda accel: self.CI.CC.equinox_slope_pedal(accel, CS.vEgo, pitch), self.LoC.pid.i,
+                                           long_plan.aTarget, self.CP.longitudinalTuning.kfDEPRECATED, CS.vEgo)
 
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits, self.frogpilot_toggles,
-                                            equinox_no_windup))
+                                            equinox_no_windup, equinox_pedal_empty))
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
