@@ -83,3 +83,27 @@ def collect(results, atc):
     p["drives"] = len({m["route"] for m in p["moments"]})
     out.append(p)
   return sorted(out, key=lambda p: (not p["moments"], -p["points"], -len(p["moments"])))
+
+
+def mark(found, marks):
+  """Adds what the AI has fixed. A moment the replay confirms is gone from the list: it comes back as done, for the owner to see. One that
+  only the road can confirm stays, with the mark."""
+  by = {p["id"]: p for p in found}
+  here = set()
+  for p in found:
+    p["done"] = []
+    for m in p["moments"]:
+      if m["key"] in marks:
+        here.add(m["key"])
+        q = marks[m["key"]]
+        m["ai"] = {"job": q["job"], "in_car": q["in_car"], "sure": False, "fixed": q["fixed"]}
+  for key, q in marks.items():
+    kind = q["moment"]["kind"]
+    if key in here or kind not in KINDS or not q["fixed"]:
+      continue
+    if kind not in by:
+      title, area, replay, _ = KINDS[kind]
+      by[kind] = {"id": kind, "title": title, "area": area, "replay": replay, "points": 0., "drives": 0, "moments": [], "fixed": 0, "done": []}
+      found.append(by[kind])
+    by[kind]["done"].append({**q["moment"], "ai": {"job": q["job"], "in_car": q["in_car"], "sure": True, "fixed": True}})
+  return found

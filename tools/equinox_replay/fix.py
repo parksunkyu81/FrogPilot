@@ -3,9 +3,10 @@
   1. copy     a git worktree of HEAD plus the uncommitted car code of the working folder, in the replay cache
   2. ai       claude -p in that copy. It may read and edit files there and run fixtool.py, nothing else: no network, git or comma 3 commands
   3. verify   this program itself (not the AI) runs the car's tests and compares every navigation turn before and after
-  4. the owner reads the result and puts it into the working folder, or throws it away
+  4. into the car (ship.py): the changed files go into the working folder, are committed and pushed, and the comma 3 pulls them.
+     By itself only when the owner asked for it and the replay could confirm everything (Job.doubts); else the owner decides.
 
-Nothing is committed or pushed here. Applying copies the changed files into the working folder, and can be taken back.
+The owner can also put a result into the working folder only, throw it away, or take it out of the car again.
 """
 import glob
 import json
@@ -19,6 +20,7 @@ import time
 
 import carcode
 import judge
+import ship
 from config import CACHE, HERE, REPO
 from problems import KINDS
 
@@ -29,15 +31,19 @@ COPIED = (*CAR_CODE, "common/", "docs/equinox/", ".claude/skills/equinox-auto-an
 FORBIDDEN = ("opendbc_repo/opendbc/safety/", "panda/")
 MAX_MOMENTS = 12
 MAX_TURNS = 200
+WATCH_S = 45.          # between two tries at the comma 3
 STEPS = {"copy": "코드 복사", "base": "고치기 전 검사", "ai": "AI가 원인 분석과 수정", "verify": "고친 뒤 검사", "ready": "확인 대기", "applied": "내 코드에 적용됨",
+         "push": "커밋과 푸시", "waiting": "콤마3에 넣는 중", "in_car": "콤마3에 들어감", "blocked": "콤마3에 넣지 못함", "removing": "차에서 빼는 중", "removed": "차에서 뺌",
          "none": "바꾼 것 없음", "discarded": "버림", "stopped": "멈춤", "failed": "실패"}
-RUNNING = ("copy", "base", "ai", "verify")
+RUNNING = ("copy", "base", "ai", "verify", "push")
+ON_THE_WAY = ("waiting", "removing")          # the comma 3 is asked again and again
+SHIPPED = ("waiting", "in_car", "blocked")
+FIXED = ("applied", "push", *SHIPPED)          # the working folder has the fix
 JOB_RE = re.compile(r"\d{8}-\d{6}")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-class FixError(Exception):
-  """Shown to the owner as it is."""
+FixError = ship.ShipError
 
 
 # *** Claude Code on this PC ***
@@ -116,7 +122,8 @@ def brief(moments, note, base=None):
     "- 커밋, 푸시, git pull, 콤마3 접속은 하지 않는다." + ("" if base else " CLAUDE.md의 세션 시작 절차도 따르지 않는다."),
     "- 근거가 부족하거나 고치면 다른 곳이 나빠지면 코드를 바꾸지 말고 이유를 적는다. 억지로 고치지 않는다.",
     "- 코드와 주석은 이 저장소의 방식대로 쓴다(들여쓰기 2칸, 영어 주석, 상수 옆에 근거가 된 주행과 시각).", "",
-    "## 마지막 글", "한국어로 쉽고 짧게 쓴다. 제목 없이 다음 순서로: 원인, 바꾼 것, 확인한 결과(숫자), 확인하지 못한 것과 실제 주행에서 볼 점."]
+    "## 마지막 글", ("" if base else "맨 끝에 두 줄을 이 형식 그대로 쓴다. `FIXED: ` 뒤에는 이번 변경으로 실제로 나아지는 장면만 `주행 시각`으로 쉼표로 나눠 쓰고(예: `FIXED: 0000004c 1030.1, 00000048 498.8`, 없으면 `FIXED: none`), "
+                      "`COMMIT: ` 뒤에는 영어 커밋 제목(70자 이내, 명령문)을 쓴다. ") + "그 앞은 한국어로 쉽고 짧게 쓴다. 제목 없이 다음 순서로: 원인, 바꾼 것, 확인한 결과(숫자), 확인하지 못한 것과 실제 주행에서 볼 점."]
   return "\n".join(lines)
 
 
@@ -126,7 +133,7 @@ class Job:
   def __init__(self, data):
     self.data = data
     self.process, self.stop_asked = None, False
-    self.lock = threading.Lock()
+    self.lock, self.deciding = threading.Lock(), threading.Lock()
 
   @property
   def id(self):
@@ -162,6 +169,7 @@ class Job:
       self.before()
       self.ask_ai()
       self.verify()
+      self.by_itself()
     except FixError as e:
       self.save(step="stopped" if self.stop_asked else "failed", error=None if self.stop_asked else str(e))
     except Exception as e:
@@ -170,6 +178,18 @@ class Job:
       self.save(ended=time.time())
       if self.data["step"] != "ready":
         self.remove_tree()
+
+  def by_itself(self):
+    """On to the car without asking, when the owner chose that and nothing is in doubt."""
+    if self.data["step"] != "ready" or not self.data.get("auto"):
+      return
+    if doubts := self.data["doubts"]:
+      self.say("자동으로 넣지 않음: " + " / ".join(doubts))
+      return
+    try:
+      self.to_car()
+    except FixError as e:
+      self.save(error=str(e))
 
   def step(self, name):
     if self.stop_asked:
@@ -193,8 +213,8 @@ class Job:
     self.git("add", "-A")                       # the copy's own index is the state before the AI: no commit is made
     self.save(head=carcode.git("rev-parse", "HEAD").decode().strip()[:9], base=carcode.code_id(self.tree))
 
-  def tests(self):
-    r = subprocess.run([sys.executable, os.path.join(HERE, "cartests.py"), self.tree, "--json"], capture_output=True, env=clean_env(), timeout=600,
+  def tests(self, tree=None):
+    r = subprocess.run([sys.executable, os.path.join(HERE, "cartests.py"), tree or self.tree, "--json"], capture_output=True, env=clean_env(), timeout=600,
                        check=False, creationflags=NO_WINDOW)
     try:
       out = json.loads(r.stdout.decode("utf8").strip().splitlines()[-1])
@@ -202,8 +222,8 @@ class Job:
       raise FixError("차 코드의 시험을 돌리지 못했습니다: " + r.stderr.decode("utf8", "replace")[-300:]) from None
     return {"passed": sum(x["passed"] for x in out), "failed": [f"{x['name']}: {t}" for x in out for t in x["failed"]], "skipped": [x["name"] for x in out if x["skipped"]]}
 
-  def judge(self):
-    name, errors = judge.run_all(self.tree, progress=lambda i, n: self.save(progress=[i, n]))
+  def judge(self, tree=None):
+    name, errors = judge.run_all(tree or self.tree, progress=lambda i, n: self.save(progress=[i, n]))
     if errors:
       raise FixError(f"재생 비교를 하지 못한 주행이 {len(errors)}개 있습니다. 첫 번째: {errors[0]}")
     return name
@@ -256,7 +276,8 @@ class Job:
         with open(os.path.join(self.dir, "ai.err"), encoding="utf8", errors="replace") as f:
           why = f.read()[-300:].strip() or tail[-300:]
       raise FixError(f"AI가 끝까지 일하지 못했습니다: {why}")
-    self.save(answer=str(result.get("result") or "")[:8000])
+    answer, title, fixed = split_answer(str(result.get("result") or ""))
+    self.save(answer=answer[:8000], title=title, addressed=None if fixed is None else [m["key"] for m in self.data["moments"] if (m["route"][:8], round(m["t"], 1)) in fixed])
 
   def changes(self):
     """[[A, M or D, path]] of what the AI changed in the copy."""
@@ -277,6 +298,7 @@ class Job:
     after = self.judge()
     result = judge.compare(self.data["base"], after)
     self.save(after=after, compare=result, targets=self.targets(after))
+    self.save(doubts=self.doubts())
     self.step("ready")
 
   def targets(self, after):
@@ -350,8 +372,154 @@ class Job:
     self.save(step="applied")
     self.remove_tree()
 
+  # *** into the car ***
+
+  def new_failures(self, tests):
+    return [t for t in tests["failed"] if t not in self.data["tests_before"]["failed"]]
+
+  def barriers(self):
+    """Why this result must not go into the car at all."""
+    d, out = self.data, []
+    names = [n for _, n in d["files"]]
+    if d["outside"]:
+      out.append("바꾸면 안 되는 파일을 고쳤습니다")
+    if self.new_failures(d["tests"]):
+      out.append("차 코드 시험이 새로 실패했습니다")
+    if [n for n in names if not n.endswith((".py", ".json", ".md"))]:
+      out.append("콤마3에서 새로 빌드해야 하는 파일이 있습니다")
+    return out
+
+  def doubts(self):
+    """Why the owner has to look at it first. Empty: the replay has confirmed all of it."""
+    d, c = self.data, self.data["compare"]
+    out, states = self.barriers(), {x["state"] for x in d["targets"]}
+    if "drive" in states:
+      out.append("재생으로 확인할 수 없는 문제가 있어 실제 주행이 필요합니다")
+    if states & {"still", "unknown"}:
+      out.append("고른 장면이 다 해결되지 않았습니다")
+    if any(q["kind"] == "worse" for q in c["turns"]):
+      out.append("나빠진 회전이 있습니다")
+    if c["ghosts"][1] > c["ghosts"][0]:
+      out.append("헛신호가 늘었습니다")
+    if c["missing"]:
+      out.append("비교하지 못한 주행이 있습니다")
+    if [n for _, n in d["files"] if "/tests/" not in n and n not in carcode.FILES]:
+      out.append("재생기가 돌려 보지 못하는 파일을 고쳤습니다")
+    if tests_cut(d["diff"]):
+      out.append("원래 있던 시험의 내용을 바꾸거나 지웠습니다")
+    return out
+
+  def to_car(self):
+    """Working folder, commit, push; the comma 3 follows (Jobs.watch)."""
+    if not self.deciding.acquire(blocking=False):
+      raise FixError("이미 넣는 중입니다.")
+    try:
+      self._to_car()
+    finally:
+      self.deciding.release()
+
+  def _to_car(self):
+    if self.data["step"] not in ("ready", "applied", "blocked"):
+      raise FixError("콤마3에 넣을 결과가 없습니다.")
+    if self.data["step"] == "blocked" and self.data.get("commit"):
+      self.save(step="removing" if self.data.get("out") else "waiting", error=None, car=None, restarts=0)
+      return
+    if stop := self.barriers():
+      raise FixError("콤마3에 넣을 수 없습니다: " + ", ".join(stop))
+    if self.data["step"] == "ready":
+      ship.in_step()
+      self.apply()
+    self.save(step="push", error=None)
+    try:
+      self.publish()
+    except FixError:
+      self.save(step="applied")
+      raise
+    except Exception as e:
+      self.save(step="applied")
+      raise FixError(f"커밋이나 푸시를 하지 못했습니다: {e!r}"[:300]) from e
+    self.save(step="waiting", car=None)
+
+  def publish(self):
+    d = self.data
+    names = [n for _, n in d["files"]]
+    if d.get("commit"):                          # committed before, but the push did not get through
+      if ship.on_github() == d["commit"]:
+        return
+      if ship.head() != d["commit"] or ship.on_github() != ship.git("rev-parse", d["commit"] + "^"):
+        raise FixError("커밋한 뒤 저장소가 바뀌어 자동으로 푸시할 수 없습니다.")
+      ship.push(d["commit"])
+      return
+    ship.in_step()
+    for kind, name in d["files"]:
+      mine = None if kind == "D" else read(os.path.join(self.dir, "new", name))
+      if not same(read(os.path.join(REPO, name)), mine):
+        raise FixError(f"적용한 뒤 {name} 파일이 또 바뀌어 커밋하지 않았습니다.")
+      if not same(blob("HEAD:" + name), None if kind == "A" else read(os.path.join(self.dir, "undo", name))):
+        raise FixError(f"{name}에 커밋하지 않은 다른 변경이 섞여 있어 자동으로 넣지 않았습니다. 그 변경을 먼저 커밋해 주세요.")
+    self.check_clean()
+    d["commit"] = ship.commit(names, self.message())
+    self.save()
+    ship.push(d["commit"])
+
+  def check_clean(self):
+    """The car gets HEAD and the fix, without the other uncommitted work the AI's copy had: that is what must pass."""
+    tree = os.path.join(self.dir, "clean")
+    ship.git("worktree", "add", "--detach", tree, "HEAD")
+    try:
+      for kind, name in self.data["files"]:
+        write(os.path.join(tree, name), None if kind == "D" else read(os.path.join(self.dir, "new", name)))
+      if failed := self.new_failures(self.tests(tree)):
+        raise FixError("커밋될 코드만으로는 시험이 실패합니다. 커밋하지 않은 다른 변경이 필요한 수정일 수 있습니다: " + failed[0])
+      c = judge.compare(self.data["after"], self.judge(tree))
+      if any(q["kind"] == "worse" for q in c["turns"]):
+        raise FixError("커밋될 코드만으로는 회전 결과가 달라집니다. 커밋하지 않은 다른 변경이 필요한 수정일 수 있습니다.")
+    finally:
+      ship.git("worktree", "remove", "--force", tree, check=False)
+
+  def message(self):
+    d, c = self.data, self.data["compare"]
+    kinds = list(dict.fromkeys(m["kind"] for m in d["moments"]))
+    states = [x["state"] for x in d["targets"]]
+    lines = [d.get("title") or f"Fix the Equinox replay's problem: {', '.join(kinds)}", "", "Made by the AI fix of the Equinox PC replay for:"]
+    lines += [f"- {m['kind']}, drive {m['route'][:8]} at {m['t']:.1f} s" for m in d["moments"][:MAX_MOMENTS]]
+    if len(d["moments"]) > MAX_MOMENTS:
+      lines.append(f"- and {len(d['moments']) - MAX_MOMENTS} more")
+    lines += ["", f"Replay: {states.count('fixed')} fixed, {states.count('still')} not, {states.count('drive')} only to be seen on the road.",
+              f"All {c['drives']} drives: failed turns {c['count'][0]['fail']} -> {c['count'][1]['fail']}, worse {sum(q['kind'] == 'worse' for q in c['turns'])}. "
+              f"Tests: {d['tests']['passed']} pass.",
+              "Not driven yet.", "", "Co-Authored-By: Claude <noreply@anthropic.com>"]
+    return "\n".join(lines) + "\n"
+
+  def pull(self):
+    """One try at the comma 3."""
+    word, detail = ship.pull(self.data["commit"], "1" if self.data.get("restarts", 0) < 2 else "0")
+    done, wait, text = ship.ENDS[word]
+    out = self.data.get("out", False)
+    if word == "restart":
+      self.data["restarts"] = self.data.get("restarts", 0) + 1
+    step = ("removed" if out else "in_car") if done else self.data["step"] if wait else "blocked"
+    self.save(step=step, car={"word": word, "text": text, "detail": detail, "time": time.time()})
+
+  def find_in_car(self):
+    """A result put into the working folder only, and committed by hand since: in the car too? Only looks, the comma 3 is not changed."""
+    d = self.data
+    if d["step"] != "applied" or d.get("commit"):
+      return
+    for kind, name in d["files"]:
+      if not same(blob("HEAD:" + name), None if kind == "D" else read(os.path.join(self.dir, "new", name))):
+        return
+    commit = ship.git("log", "-1", "--format=%H", "--", *(n for _, n in d["files"]))
+    if commit and ship.pull(commit, "look")[0] == "running":
+      self.save(step="in_car", commit=commit, by_hand=True, car={"word": "running", "text": ship.ENDS["running"][2], "detail": "", "time": time.time()})
+
+  def take_out(self):
+    if self.data["step"] not in SHIPPED or not self.data.get("commit") or self.data.get("out") or self.data.get("by_hand"):
+      raise FixError("차에서 뺄 수 있는 결과가 아닙니다.")
+    self.save(commit=ship.revert(self.data["commit"]), step="removing", out=True, car=None, restarts=0)
+
   def undo(self):
-    if self.data["step"] != "applied":
+    if self.data["step"] != "applied" or self.data.get("commit"):
       raise FixError("적용한 결과가 아닙니다.")
     plan = []
     for kind, name in self.data["files"]:
@@ -395,6 +563,31 @@ def same(a, b):
   return a == b if a is None or b is None else a.replace(b"\r\n", b"\n") == b.replace(b"\r\n", b"\n")
 
 
+def split_answer(text):
+  """(the text for the owner, commit title or None, {(drive, time)} the AI says it fixed or None when it did not say)"""
+  title, fixed, lines = None, None, []
+  for line in text.strip().splitlines():
+    if m := re.fullmatch(r"\W*(COMMIT|FIXED):\W*?\s*(.*?)[`*\s]*", line):
+      if m.group(1) == "COMMIT":
+        title = m.group(2)[:72] or None
+      else:
+        fixed = {(a, float(b)) for a, b in re.findall(r"([0-9a-f]{8})\s+(\d+(?:\.\d+)?)", m.group(2))}
+    else:
+      lines.append(line)
+  return "\n".join(lines).strip(), title, fixed
+
+
+def blob(name):
+  r = subprocess.run(["git", "-C", REPO, "show", name], capture_output=True, check=False, creationflags=NO_WINDOW)
+  return r.stdout if r.returncode == 0 else None
+
+
+def tests_cut(diff):
+  """Test files that were there before and lost or changed a line."""
+  parts = re.split(r"^diff --git ", diff or "", flags=re.M)[1:]
+  return [p.split("\n")[0] for p in parts if "/tests/" in p.split("\n")[0] and not re.search(r"^new file", p, re.M) and re.search(r"^-(?!-- )", p, re.M)]
+
+
 def told(m, tree):
   """What the AI is doing, for the window: its words and the files and commands it uses."""
   if m.get("type") != "assistant":
@@ -416,7 +609,8 @@ def told(m, tree):
 
 class Jobs:
   def __init__(self):
-    self.jobs, self.lock = {}, threading.Lock()
+    self.jobs, self.lock, self.wake = {}, threading.Lock(), threading.Event()
+    self.changed = lambda: None               # app.py: make the working folder's verdicts again
 
   def load(self):
     """The earlier jobs. One that was running when the program was closed has ended."""
@@ -431,14 +625,51 @@ class Jobs:
       except (OSError, ValueError):
         continue
       self.jobs[name] = job
-      if job.data["step"] in RUNNING:
+      if job.data["step"] == "push":
+        job.save(step="applied", error="프로그램이 꺼져 푸시를 마치지 못했습니다. '콤마3에 넣기'를 다시 눌러 주세요.")
+      elif job.data["step"] in RUNNING:
         job.save(step="stopped", error="프로그램이 꺼져 중간에 멈췄습니다.")
         job.remove_tree()
+      if job.data["step"] in ("ready", "applied") and "doubts" not in job.data:
+        job.save(doubts=job.doubts())
+
+  def watch(self):
+    """Asks the comma 3 while a commit is on its way there. Goes on after the program was closed and opened again."""
+    def work():
+      while True:
+        for job in list(self.jobs.values()):
+          try:
+            job.find_in_car()
+          except Exception as e:
+            print(f"fix {job.id}: {e!r}", file=sys.stderr)
+        for job in [j for j in list(self.jobs.values()) if j.data["step"] in ON_THE_WAY]:
+          try:
+            job.pull()
+          except Exception as e:
+            job.save(car={"word": "offline", "text": repr(e)[:200], "detail": "", "time": time.time()})
+        self.wake.wait(WATCH_S)
+        self.wake.clear()
+    threading.Thread(target=work, daemon=True).start()
+
+  def marks(self):
+    """{moment: its state} of every moment of a result that is applied, on its way or in the car. fixed False: the AI looked at it, but by
+    its own words or by the replay it is not better. A later job wins, but does not take a fix back by only having looked."""
+    out = {}
+    for job in sorted(self.jobs.values(), key=lambda j: j.id):
+      if job.data["step"] not in FIXED or job.data.get("out"):
+        continue
+      states, addressed = {x["key"]: x["state"] for x in job.data["targets"]}, job.data.get("addressed")
+      for m in job.data["moments"]:
+        state = states.get(m["key"])
+        fixed = state == "fixed" or state in ("drive", "unknown") and (addressed is None or m["key"] in addressed)
+        if fixed or not out.get(m["key"], {}).get("fixed"):
+          out[m["key"]] = {"job": job.id, "in_car": job.data["step"] == "in_car", "moment": m, "fixed": fixed}
+    return out
 
   def running(self):
     return next((j for j in self.jobs.values() if j.data["step"] in RUNNING), None)
 
-  def start(self, moments, note):
+  def start(self, moments, note, auto=False):
     with self.lock:
       if self.running():
         raise FixError("이미 AI가 고치는 중입니다.")
@@ -450,10 +681,15 @@ class Jobs:
       if not state["signed_in"]:
         raise FixError("Claude Code에 로그인되어 있지 않습니다.")
       name = time.strftime("%Y%m%d-%H%M%S")
-      job = Job({"id": name, "began": time.time(), "ended": None, "step": "copy", "progress": None, "error": None, "log": [], "moments": moments, "note": note})
+      job = Job({"id": name, "began": time.time(), "ended": None, "step": "copy", "progress": None, "error": None, "log": [], "moments": moments, "note": note, "auto": auto})
       job.save()
       self.jobs[name] = job
-    threading.Thread(target=job.run, daemon=True).start()
+    def work():
+      job.run()
+      if job.data["step"] in FIXED:            # went on by itself: the working folder is another one now
+        self.changed()
+      self.wake.set()
+    threading.Thread(target=work, daemon=True).start()
     return job
 
   def close(self):

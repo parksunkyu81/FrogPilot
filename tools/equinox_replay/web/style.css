@@ -172,3 +172,14 @@ button:disabled { opacity: .5; cursor: default; }
 .job td, .job th { text-align: left; vertical-align: top; }
 .job .row { margin-top: 10px; }
 .job .bad { color: #ff8a8a; }
+.ai-badge { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 9px; background: #14432a; color: #8fe3ae; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.moment.done { color: var(--ink-2); }
+.moment .tick { color: var(--good); font-weight: 700; text-align: center; }
+#fix-auto-label { grid-column: 1 / -1; font-size: 13px; }
+#fix-auto-label input { vertical-align: -2px; accent-color: var(--s1); }
+button.main { background: #1f63b5; border-color: #1f63b5; font-weight: 600; }
+button.main:hover:enabled { background: #2a74cc; }
+.delivery { border-left: 3px solid var(--warning); background: var(--page); border-radius: 0 6px 6px 0; padding: 8px 12px; margin: 8px 0; }
+.delivery.in_car, .delivery.removed { border-color: var(--good); }
+.delivery.blocked { border-color: var(--critical); }
+.job > .more { float: right; }

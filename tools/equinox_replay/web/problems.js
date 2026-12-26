@@ -1,7 +1,7 @@
 "use strict";
 // Problems of every drive in one list, and the AI fix: choose, run, read the result, apply or throw away.
 let P = null, picked = new Set(), openKinds = new Set(), area = "전체", recent = 10, job = null, jobTimer = 0;
-const RUN = ["copy", "base", "ai", "verify"], RUN_NAMES = ["코드 복사", "고치기 전 검사", "AI가 원인 분석과 수정", "고친 뒤 검사"];
+const RUN = ["copy", "base", "ai", "verify", "push"], RUN_NAMES = ["코드 복사", "고치기 전 검사", "AI가 원인 분석과 수정", "고친 뒤 검사", "커밋과 푸시"], LIVE = [...RUN, "waiting", "removing"];
 const post = async (url, data) => {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data || {}) });
   const body = await r.json().catch(() => ({}));
@@ -35,8 +35,9 @@ function shown() {
   const routes = [...app.drives].filter((r) => r.start).sort((a, b) => b.start - a.start).map((r) => r.route), keep = recent ? new Set(routes.slice(0, recent)) : null;
   return P.problems.filter((p) => area === "전체" || p.area === area).map((p) => {
     const moments = keep ? p.moments.filter((m) => keep.has(m.route)) : p.moments;
-    return { ...p, moments, points: moments.reduce((s, m) => s + m.points, 0), drives: new Set(moments.map((m) => m.route)).size };
-  }).filter((p) => p.moments.length).sort((a, b) => b.points - a.points || b.moments.length - a.moments.length);
+    const done = (p.done || []).filter((m) => !keep || keep.has(m.route));
+    return { ...p, moments, done, points: moments.reduce((s, m) => s + m.points, 0), drives: new Set(moments.map((m) => m.route)).size };
+  }).filter((p) => p.moments.length || p.done.length).sort((a, b) => b.points - a.points || b.moments.length - a.moments.length);
 }
 
 function drawProblems() {
@@ -56,22 +57,28 @@ function dropHidden() { const seen = new Set(shown().flatMap((p) => p.moments.ma
 
 function drawProblem(p) {
   const n = p.moments.filter((m) => picked.has(m.key)).length, open = openKinds.has(p.id);
+  const marked = p.moments.filter((m) => m.ai && m.ai.fixed).length + p.done.length;
   const all = el("input", { type: "checkbox", "aria-label": p.title + " 고르기", onchange: (e) => { for (const m of p.moments) e.target.checked ? picked.add(m.key) : picked.delete(m.key); drawProblems(); } });
-  all.checked = n === p.moments.length; all.indeterminate = n > 0 && n < p.moments.length;
+  all.disabled = !p.moments.length; all.checked = n > 0 && n === p.moments.length; all.indeterminate = n > 0 && n < p.moments.length;
   const flip = () => { open ? openKinds.delete(p.id) : openKinds.add(p.id); drawProblems(); };
   const box = el("div", { class: "problem" + (n ? " on" : "") }, el("div", { class: "head" }, all,
-    el("button", { class: "name", onclick: flip }, p.title, el("small", {}, `${p.area} · ${p.replay ? "고친 뒤 재생으로 확인됨" : "효과는 실제 주행으로 확인"}`)),
+    el("button", { class: "name", onclick: flip }, p.title, ...(marked ? [badge(`AI 수정됨 ${marked}`)] : []), el("small", {}, `${p.area} · ${p.replay ? "고친 뒤 재생으로 확인됨" : "효과는 실제 주행으로 확인"}`)),
     el("div", { class: "num" }, `${p.moments.length}번`, el("small", {}, "발생")), el("div", { class: "num" }, `${p.drives}개`, el("small", {}, "주행")),
     el("div", { class: "num" }, p.points ? `-${p.points.toFixed(1)}` : "-", el("small", {}, "감점 합")),
     el("button", { class: "fold", "aria-expanded": open, "aria-label": p.title + " 장면 보기", onclick: flip }, open ? "▲" : "▼")));
+  const stamp = (m) => el("span", {}, m.start ? m.label.slice(5, 10) + (m.t0 === null ? "" : " " + wall(m.start, m.t - m.t0)) : m.route.slice(0, 8));
+  const look = (m) => el("button", { onclick: () => { showView("play"); openAt(m.route, m.t); } }, "보기");
   if (open) box.append(el("div", { class: "moments" }, ...p.moments.map((m) => {
     const c = el("input", { type: "checkbox", "aria-label": "이 장면 고르기", onchange: (e) => { e.target.checked ? picked.add(m.key) : picked.delete(m.key); drawProblems(); } });
     c.checked = picked.has(m.key);
-    return el("div", { class: "moment" }, c, el("span", {}, m.start ? m.label.slice(5, 10) + (m.t0 === null ? "" : " " + wall(m.start, m.t - m.t0)) : m.route.slice(0, 8)), el("span", {}, m.text),
-      el("span", { class: "num" }, m.points ? `-${m.points.toFixed(1)}` : ""), el("button", { onclick: () => { showView("play"); openAt(m.route, m.t); } }, "보기"));
-  })));
+    return el("div", { class: "moment" }, c, stamp(m), el("span", {}, m.text, ...(m.ai && !m.ai.fixed ? [el("small", {}, " AI가 봤지만 고치지 못함")] : m.ai ? [badge("AI 수정됨"), el("small", {}, p.replay ? " 지금 코드에서 아직 남아 있습니다" : " 실제 주행으로 확인이 필요합니다" + inCar(m))] : [])),
+      el("span", { class: "num" }, m.points ? `-${m.points.toFixed(1)}` : ""), look(m));
+  }), ...p.done.map((m) => el("div", { class: "moment done" }, el("span", { class: "tick" }, "✓"), stamp(m), el("span", {}, m.text, badge("AI 수정됨"), el("small", {}, " 재생에서 해결 확인" + inCar(m))), el("span", {}), look(m)))));
   return box;
 }
+
+const badge = (text) => el("span", { class: "ai-badge" }, "✓ " + text);
+const inCar = (m) => m.ai.in_car ? " · 콤마3에 들어감" : " · 콤마3에는 아직";
 
 function drawBar(list = P ? shown() : []) {
   const kinds = list.filter((p) => p.moments.some((m) => picked.has(m.key))), busy = job && (RUN.includes(job.step) || job.step === "ready"), ai = P && P.ai;
@@ -87,7 +94,9 @@ function drawBar(list = P ? shown() : []) {
 }
 
 const say = (e) => { $("fix-error").textContent = e ? e.message || e : ""; };
-const request = () => ({ moments: [...picked], note: $("fix-note").value });
+const request = () => ({ moments: [...picked], note: $("fix-note").value, auto: $("fix-auto").checked });
+$("fix-auto").checked = localStorage.getItem("fix-auto") !== "no";
+$("fix-auto").onchange = (e) => localStorage.setItem("fix-auto", e.target.checked ? "yes" : "no");
 $("fix-go").onclick = async () => {
   say(""); $("fix-go").disabled = true;
   try { await post("/api/fix", request()); picked.clear(); $("fix-note").value = ""; drawProblems(); await loadJobs(); $("fix-jobs").scrollIntoView({ behavior: "smooth" }); }
@@ -100,21 +109,33 @@ $("fix-copy").onclick = async () => {
 };
 
 // *** the AI's work ***
+let seen = "";                                    // the state of all jobs at the last look
+const openJobs = new Map();                       // earlier jobs shown in full: id -> data (null until read)
 async function loadJobs() {
   clearTimeout(jobTimer);
   if ($("problems").hidden) return;
   try {
-    const all = await (await get("/api/fix")).json(), was = job && job.id + job.step;
+    const all = await (await get("/api/fix")).json(), was = seen;
     job = all.length ? await (await get(`/api/fix/${all[0].id}`)).json() : null;
-    if (!job || RUN.includes(job.step) || was !== job.id + job.step || !$("fix-jobs").children.length) drawJobs(all);
+    seen = all.map((j) => j.id + j.step + (j.commit || "") + (j.error || "")).join();
+    if (was && was !== seen) loadProblems();
+    for (const id of openJobs.keys()) if (all.some((j) => j.id === id)) openJobs.set(id, await (await get(`/api/fix/${id}`)).json()); else openJobs.delete(id);
+    if (!job || all.some((j) => LIVE.includes(j.step)) || was !== seen || !$("fix-jobs").children.length) drawJobs(all);
     drawBar();
   } catch (e) { say(e); }
-  jobTimer = setTimeout(loadJobs, job && RUN.includes(job.step) ? 1500 : 6000);
+  jobTimer = setTimeout(loadJobs, job && RUN.includes(job.step) ? 1500 : 5000);
 }
 
 function drawJobs(all) {
   const old = $("fix-jobs").querySelector(".log"), end = !old || old.scrollTop + old.clientHeight > old.scrollHeight - 30, at = old ? old.scrollTop : 0;
-  $("fix-jobs").replaceChildren(...(job ? [el("h2", {}, "AI가 한 일"), drawJob(job)] : []), ...all.slice(1).map((j) => el("div", { class: "job" }, el("b", {}, `${when(j)} · ${j.steps}`), el("div", {}, el("small", {}, titles(j))))));
+  $("fix-jobs").replaceChildren(...(job ? [el("h2", {}, "AI가 한 일"), drawJob(job)] : []), ...all.slice(1).map((j) => {
+    const full = openJobs.get(j.id), flip = () => { full ? openJobs.delete(j.id) : openJobs.set(j.id, null); seen = ""; loadJobs(); };
+    const button = el("button", { class: "more", "aria-expanded": !!full, onclick: flip }, full ? "접기" : j.step === "applied" || j.step === "blocked" ? "열어서 콤마3에 넣기" : "열기");
+    if (!full) return el("div", { class: "job" }, button, el("b", {}, `${when(j)} · ${j.steps}`), el("div", {}, el("small", {}, titles(j))));
+    const box = drawJob(full);
+    box.prepend(button);
+    return box;
+  }));
   const log = $("fix-jobs").querySelector(".log");
   if (log) log.scrollTop = end ? log.scrollHeight : at;
 }
@@ -124,7 +145,7 @@ const act = (j, what, ask) => async (e) => {
   if (ask && !confirm(ask)) return;
   say(""); e.target.disabled = true;
   try { await post(`/api/fix/${j.id}/${what}`); } catch (x) { say(x); $("fix-error").scrollIntoView({ block: "center" }); }
-  job = null; await loadJobs();
+  job = null; seen = ""; await Promise.all([loadProblems(), loadJobs()]);
 };
 
 function drawJob(j) {
@@ -135,6 +156,7 @@ function drawJob(j) {
     box.append(el("div", { class: "log" }, j.log.map(([, t]) => t).join("\n")), el("div", { class: "row" }, el("button", { onclick: act(j, "stop") }, "멈추기")));
     return box;
   }
+  if (j.step === "waiting" || j.step === "removing" || j.step === "in_car" || j.step === "blocked" || j.step === "removed") box.append(delivery(j));
   if (j.error) box.append(el("p", { class: "bad" }, j.error));
   if (j.answer) box.append(el("h4", {}, "AI의 설명"), el("div", { class: "answer" }, ...rich(j.answer)));
   if (j.compare) box.append(...result(j));
@@ -142,11 +164,24 @@ function drawJob(j) {
     el("pre", {}, ...j.diff.split("\n").map((l) => el("span", { class: /^\+(?!\+\+)/.test(l) ? "add" : /^-(?!--)/.test(l) ? "del" : "" }, l + "\n")))));
   if (j.log.length) box.append(el("details", {}, el("summary", {}, "일한 과정"), el("div", { class: "log" }, j.log.map(([, t]) => t).join("\n"))));
   if (j.step === "ready") {
-    const apply = el("button", { onclick: act(j, "apply", "이 PC의 작업 폴더에 고친 코드를 넣습니다. 커밋과 푸시는 하지 않으므로 차에는 아직 들어가지 않습니다. 적용할까요?") }, "내 코드에 적용");
+    const apply = el("button", { onclick: act(j, "apply", "이 PC의 작업 폴더에 고친 코드를 넣습니다. 커밋과 푸시는 하지 않으므로 차에는 아직 들어가지 않습니다. 적용할까요?") }, "내 코드에만 적용");
     apply.disabled = j.outside.length > 0;
-    box.append(el("div", { class: "row" }, apply, el("button", { onclick: act(j, "discard", "이 결과를 버릴까요? 되돌릴 수 없습니다.") }, "버리기")));
+    if ((j.doubts || []).length) box.append(el("h4", {}, "자동으로 콤마3에 넣지 않은 이유"), el("ul", {}, ...j.doubts.map((x) => el("li", {}, x))));
+    box.append(el("div", { class: "row" }, carButton(j), apply, el("button", { onclick: act(j, "discard", "이 결과를 버릴까요? 되돌릴 수 없습니다.") }, "버리기")));
   }
-  if (j.step === "applied") box.append(el("p", {}, "작업 폴더에 적용했습니다. 차에 넣으려면 커밋하고 푸시해야 합니다."), el("div", { class: "row" }, el("button", { onclick: act(j, "undo", "적용한 코드를 빼고 전으로 되돌릴까요?") }, "적용 되돌리기")));
+  if (j.step === "applied") box.append(el("p", {}, "작업 폴더에만 적용했습니다. 차에는 아직 들어가지 않았습니다."), el("div", { class: "row" }, carButton(j), ...(j.commit ? [] : [el("button", { onclick: act(j, "undo", "적용한 코드를 빼고 전으로 되돌릴까요?") }, "적용 되돌리기")])));
+  return box;
+}
+
+const carButton = (j) => el("button", { class: "main", onclick: act(j, "to_car", (((j.doubts || []).length ? "확인이 필요한 점: " + j.doubts.join(", ") + "\n\n" : "") + "고친 코드를 커밋하고 GitHub에 푸시한 뒤, 콤마3에서 git pull을 하고 다시 켭니다. 주행 중이면 끝날 때까지 기다립니다. 넣을까요?")) }, "콤마3에 넣기");
+function delivery(j) {
+  const out = j.out, c = j.car, at = c ? new Date(c.time * 1000).toTimeString().slice(0, 5) : "";
+  const box = el("div", { class: "delivery " + j.step }, el("b", {}, { waiting: "콤마3에 넣는 중", removing: "차에서 빼는 중", in_car: "✓ 콤마3에 들어갔습니다", removed: "✓ 차에서 뺐습니다", blocked: "콤마3에 넣지 못했습니다" }[j.step]),
+    el("div", {}, c ? `${c.text} (${at} 확인)` + (c.detail ? ` ${c.detail}` : "") : "콤마3에 연결하는 중 …"), ...(j.commit ? [el("small", {}, `${out ? "빼는 커밋" : "커밋"} ${j.commit.slice(0, 9)}` + (LIVE.includes(j.step) ? ". 재생기를 켜 두면 45초마다 다시 확인합니다." : ""))] : []));
+  const row = el("div", { class: "row" });
+  if (j.step === "blocked") row.append(el("button", { onclick: act(j, "to_car") }, "다시 시도"));
+  if (j.commit && !out && !j.by_hand) row.append(el("button", { onclick: act(j, "take_out", "이 수정을 되돌리는 커밋을 만들어 푸시하고 콤마3에서 뺍니다. 뺄까요?") }, "차에서 빼기"));
+  if (row.children.length) box.append(row);
   return box;
 }
 

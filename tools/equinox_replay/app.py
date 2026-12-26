@@ -5,7 +5,7 @@
   python app.py --no-window [--port 8765]
 
 Serves only to this PC (127.0.0.1). Reads the logs, writes only to the replay cache. The one exception is an AI fix the owner applies
-(fix.py): it changes car code in the working folder.
+(fix.py): it changes car code in the working folder, and goes on to GitHub and the comma 3 when the owner wants that (ship.py).
 """
 import argparse
 import asyncio
@@ -329,7 +329,7 @@ async def video_times(request):
 # *** problems and the AI fix ***
 
 async def problem_list(_):
-  return packed({"version": work.version, "problems": problems.collect(work.results, work.atc), "ai": await asyncio.to_thread(fix.ai_state)})
+  return packed({"version": work.version, "problems": problems.mark(problems.collect(work.results, work.atc), jobs.marks()), "ai": await asyncio.to_thread(fix.ai_state)})
 
 
 async def chosen(request):
@@ -358,7 +358,7 @@ async def fix_start(request):
   if work.state["busy"]:
     return refused("새 로그를 읽는 중입니다. 끝난 뒤 다시 눌러 주세요.")
   try:
-    job = await asyncio.to_thread(jobs.start, moments, note)
+    job = await asyncio.to_thread(jobs.start, moments, note, (await request.json()).get("auto") is True)
   except fix.FixError as e:
     return refused(e)
   return web.json_response({"id": job.id})
@@ -386,7 +386,8 @@ async def fix_do(request):
     await asyncio.to_thread(getattr(job, what))
   except fix.FixError as e:
     return refused(e)
-  if what in ("apply", "undo"):
+  jobs.wake.set()
+  if what in ("apply", "undo", "to_car", "take_out"):
     work.start()                          # the working folder changed: its verdicts are made again
   return web.json_response({"ok": True})
 
@@ -456,7 +457,7 @@ def application():
     web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/problems", problem_list), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
-    web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard}", fix_do),
+    web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),
     web.get("/api/own", get_own), web.post("/api/own/{route}", set_own),
   ])
   return app
@@ -501,6 +502,8 @@ def main():
   if not os.path.exists(score.BASELINE):
     sys.exit("baseline.npz is missing: run  python score.py --baseline")
   jobs.load()
+  jobs.changed = work.start
+  jobs.watch()
   try:
     asyncio.run(serve(args))
   except KeyboardInterrupt:
