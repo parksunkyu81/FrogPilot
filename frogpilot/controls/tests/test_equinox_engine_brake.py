@@ -119,8 +119,8 @@ def test_gas_against_engine_braking_teaches_nothing():
 
   def votes(eased):
     level = lvl.EquinoxPedalLevel(log=False)
-    for i in range(600):
-      level.update(DT, 3, V, i >= 590, False, True, True, 0. if eased else 0.5, False, 0., 0., False)
+    for i in range(600):                                               # a press only votes near the level's own ceiling
+      level.update(DT, 3, V, i >= 590, False, True, True, 0. if eased else level.max_accel, False, 0., 0., False)
     return level.auto.counts["more"]
   assert votes(False) == 1 and votes(True) == 0
 
