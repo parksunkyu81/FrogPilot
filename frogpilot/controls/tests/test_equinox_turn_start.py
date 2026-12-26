@@ -174,7 +174,83 @@ def test_cancelled_turn_stays_off_otherwise(side):
   assert not cancelled(side).drive(2., 14., wheel=30., blinker=False)
 
 
+# ── the navigation moved on before the cancelled turn was made ──
+
+def cancelled_then_moved_on(side):
+  """Cancelled, stopped at the light with the blinker on, and the navigation no longer shows the turn (00000048 737-780 s)."""
+  car = cancelled(side)
+  car.atc = "none"
+  assert not car.drive(5., 0.)
+  assert car.dh.turn_cancel_lock
+  return car
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("v_kph", [4., 15.])
+def test_cancelled_turn_made_by_hand_after_the_navigation_moved_on(side, v_kph):
+  car = cancelled_then_moved_on(side)
+  assert not car.drive(0.2, v_kph, wheel=60., torque=1.5)      # a moment is not enough
+  assert car.drive(0.1, v_kph, wheel=60., torque=1.5)
+  assert car.dh.turn_by_driver and not car.dh.turn_cancel_lock
+  car.drive(1., 8., wheel=150., torque=1.5)
+  car.drive(1., 12., wheel=150.)
+  assert car.dh.turn_latched == car.turn                       # held as steering comes on
+  car.drive(0.6, 12., wheel=150., blinker=False)
+  assert car.dh.turn_latched == ed.TURN_NONE and car.dh.turn_end_reason == "blinker off"
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_cancelled_turn_stays_off_after_the_navigation_moved_on_otherwise(side):
+  for v_kph, kw in ((15., {}),                                                # straight on
+                    (15., {"wheel": 30., "torque": 1.5}),                     # not a turn yet
+                    (15., {"wheel": 60.}),                                    # the driver does not turn it
+                    (15., {"wheel": 60., "torque": -1.5}),                    # pushing back
+                    (30., {"wheel": 60., "torque": 1.5}),                     # too fast for an intersection
+                    (1., {"wheel": 60., "torque": 1.5}),                      # as good as standing
+                    (8., {"wheel": 60., "torque": 1.5, "engaged": False}),    # steering off
+                    (15., {"wheel": 60., "torque": 1.5, "blinker": False})):
+    assert not cancelled_then_moved_on(side).drive(1., v_kph, **kw), (v_kph, kw)
+
+
 # ── right after a finished turn ──
+
+def cancelled_by_the_other_blinker(side):
+  """The lever goes straight over to the other side: the blinker is never seen off. The car is now asked for the other turn."""
+  car = Car(side, 15.)
+  assert car.drive(0.5, 15.)
+  car.side, dist = -side, car.dist
+  car.atc = "none"
+  car.drive(DT_MDL, 15.)
+  assert car.dh.turn_latched == ed.TURN_NONE and car.dh.turn_cancel_lock
+  car.dist = dist
+  return car
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_lock_of_one_side_does_not_hold_the_turn_the_other_way(side):
+  car = cancelled_by_the_other_blinker(side)
+  car.atc, car.dist = "atc", 95.
+  car.drive(0.2, 30.)
+  assert not car.dh.turn_cancel_lock
+  car.atc, car.dist = "turn", 30.
+  assert car.drive(3., 30.)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_lock_stays_while_the_cancelled_turn_is_ahead(side):
+  car = cancelled_by_the_other_blinker(side)
+  # the navigation still shows the cancelled turn, on the side the blinker has left
+  for _ in range(40):
+    CS = SimpleNamespace(vEgo=4., aEgo=0., leftBlinker=side < 0, rightBlinker=side > 0, steeringPressed=False, steeringTorque=0.,
+                         steeringAngleDeg=0., leftBlindspot=False, rightBlindspot=False)
+    car.dist -= 4. * DT_MDL
+    car.dh.update_frogpilot(CS, True, 1., model(), TOGGLES, "turn left" if side > 0 else "turn right", max(car.dist, 1.), lat_engaged=True)
+    assert car.dh.turn_cancel_lock and car.dh.turn_latched == ed.TURN_NONE
+  # neither a plain road nor a turn "in preparation" ends it
+  for kind in ("none", f"turn {'right' if side > 0 else 'left'} prepare"):
+    car.dh.update_frogpilot(CS, True, 1., model(), TOGGLES, kind, 300., lat_engaged=True)
+    assert car.dh.turn_cancel_lock
+
 
 def finished(side):
   car = Car(side, 20.)
