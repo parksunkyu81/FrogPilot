@@ -21,6 +21,7 @@ import time
 
 import carcode
 import cases
+import causes
 import drivecode
 import judge
 import rerun
@@ -43,7 +44,7 @@ RUNNING = ("copy", "base", "ai", "verify", "push")
 ON_THE_WAY = ("waiting", "removing")          # the comma 3 is asked again and again
 SHIPPED = ("waiting", "in_car", "blocked")
 FIXED = ("applied", "push", *SHIPPED)          # the working folder has the fix
-WORDS = ("fixed", "limit", "unknown")          # what the AI may say of a moment it did not fix itself (cases.py)
+WORDS = ("fixed", "unknown", "limit", *causes.WHY)      # what the AI may say of a moment it did not fix itself (cases.py)
 AGAIN = "장면만 된다. rerun으로 그 장면을 고친 코드로 다시 달려 문제가 없어지는지 본다. 앞차와 모델의 계획은 로그 그대로라, 마지막 확인은 실제 주행이다."
 JOB_RE = re.compile(r"\d{8}-\d{6}")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -108,7 +109,8 @@ def brief(moments, note, base=None):
     lines += [f"### {title} ({area}), {len(mine)}번", f"문제로 본 기준: {RULES[k]}.", "볼 만한 파일: " + ", ".join(files),
               "재생으로 확인: " + ("된다. 고친 코드로 다시 계산할 수 있다." if replay else AGAIN if k in rerun.JUDGED else "안 된다. 로그 분석과 시험까지만 할 수 있고, 효과는 실제 주행으로만 알 수 있다.")]
     lines += [f"- 주행 {m['route'][:8]}, 시각 {m['t']:.1f}, 그 주행의 코드 {m['git']}: {m['text']}" + (" (심함)" if m.get("level", 1) > 1 else "") +
-              (f" (수정 {m['fix']['commit'][:9]}이 들어간 코드인데 비슷한 장면이 또 났다)" if m.get("case") == "again" and m.get("fix") else "") for m in mine[:MAX_MOMENTS]]
+              (f" (수정 {m['fix']['commit'][:9]}이 들어간 코드인데 비슷한 장면이 또 났다)" if m.get("case") == "again" and m.get("fix") else "") +
+              (" (전에는 조향 힘이 최대였는데, 지금 코드로 다시 돌리면 힘에 여유가 있는데도 남는다)" if m.get("driven") == "eased" else "") for m in mine[:MAX_MOMENTS]]
     if len(mine) > MAX_MOMENTS:
       lines.append(f"- 이 밖에 {len(mine) - MAX_MOMENTS}번 더: " + ", ".join(f"{m['route'][:8]} {m['t']:.1f}" for m in mine[MAX_MOMENTS:MAX_MOMENTS + 40]))
     lines.append("")
@@ -132,14 +134,16 @@ def brief(moments, note, base=None):
     "4. test를 돌리고, " + ("check로 다른 회전이 나빠지지 않았는지 확인한다. 나빠진 회전이 있으면 다시 고친다." if replayed else "재생으로 확인할 수 없는 부분을 마지막 글에 분명히 적는다.") + (" 조향과 가감속 장면은 rerun으로 없어졌는지 확인한다." if any(k in rerun.JUDGED for k in kinds) else ""), "",
     "## 지킬 것", "- 바꿔도 되는 곳: " + ", ".join(CAR_CODE) + ". 판다 안전 코드(opendbc/safety, panda)는 건드리지 않는다.",
     "- 페달 최대 0.85, 1km/h 미만 페달 금지, 브레이크와 MAIN 일시정지 규칙은 바꾸지 않는다. 페달을 갑자기 완전히 떼는 방식은 쓰지 않는다. 항상 D로 달린다.",
+    *(["- 조향 힘(최대 1)이 이미 최대인 장면은 조향 코드로 고치려 하지 않는다. 재생기가 그런 장면을 따로 빼 두지만, 남아 있으면 `force`로 적는다."] if any(k in causes.FORCE for k in kinds) else []),
     "- .claude/skills/equinox-auto-analyze/requirements.md에 사용자의 요구가 있다. 먼저 읽는다.",
     "- 커밋, 푸시, git pull, 콤마3 접속은 하지 않는다." + ("" if base else " CLAUDE.md의 세션 시작 절차도 따르지 않는다."),
     "- 근거가 부족하거나 고치면 다른 곳이 나빠지면 코드를 바꾸지 말고 이유를 적는다. 억지로 고치지 않는다.",
     "- 코드와 주석은 이 저장소의 방식대로 쓴다(들여쓰기 2칸, 영어 주석, 상수 옆에 근거가 된 주행과 시각).", "",
-    "## 마지막 글", ("" if base else "맨 끝에 아래 줄들을 이 형식 그대로 쓴다. 먼저 look으로 확인한 장면마다 한 줄씩 `CAUSE: 주행 시각 = 구분 | 한 줄 이유`를 쓴다. 구분은 넷 중 하나다. "
-                      "`now`: 이번 변경으로 나아진다. `fixed 커밋`: 위 목록의 그 커밋이 같은 원인을 이미 고쳤다. `limit`: 차 코드가 원인이 아니거나 코드로 더 할 수 없다(조향 힘이 이미 최대, 운전자의 조작, 틀린 내비 안내, 노면). 로그의 값으로 확인했을 때만 쓴다. "
+    "## 마지막 글", ("" if base else "맨 끝에 아래 줄들을 이 형식 그대로 쓴다. 먼저 look으로 확인한 장면마다 한 줄씩 `CAUSE: 주행 시각 = 구분 | 한 줄 이유`를 쓴다. 구분은 다음 중 하나다. "
+                      "`now`: 이번 변경으로 나아진다. `fixed 커밋`: 위 목록의 그 커밋이 같은 원인을 이미 고쳤다. 차 코드가 원인이 아니거나 코드로 더 할 수 없으면 이유에 따라 넷 중 하나를 쓴다. `force`: 조향 힘이 이미 최대다. `slow`: 회전하려고 설정대로 줄이는 중에 운전자가 더 빨리 가려고 했다. "
+                      "`driver`: 운전자가 계획과 다르게 가려고 했다(추월, 비켜 가기, 안내와 다른 길). `other`: 틀린 내비 안내, 노면, 잘못 기록된 값. 넷은 로그의 값으로 확인했을 때만 쓴다. "
                       "`unknown`: 원인을 모르거나, 코드가 원인인데 이번에 고치지 못했다. 확실하지 않으면 unknown으로 쓴다. 이유는 쉬운 한국어로 60자 이내로 쓴다. "
-                      "예: `CAUSE: 00000044 286.5 = fixed 24c7ca53 | 10km/h 아래에서 조향을 늦게 끔`, `CAUSE: 0000004f 235.5 = limit | 조향 힘이 이미 최대`. 보지 못한 장면은 쓰지 않는다. "
+                      "예: `CAUSE: 00000044 286.5 = fixed 24c7ca53 | 10km/h 아래에서 조향을 늦게 끔`, `CAUSE: 0000004f 235.5 = force | 조향 힘이 3초 전부터 최대`. 보지 못한 장면은 쓰지 않는다. "
                       "그다음 두 줄을 쓴다. `FIXED: ` 뒤에는 이번 변경으로 실제로 나아지는 장면만 `주행 시각`으로 쉼표로 나눠 쓰고(예: `FIXED: 0000004c 1030.1, 00000048 498.8`, 없으면 `FIXED: none`), "
                       "`COMMIT: ` 뒤에는 영어 커밋 제목(70자 이내, 명령문)을 쓴다. ") + "그 앞은 한국어로 쉽고 짧게 쓴다. 제목 없이 다음 순서로: 원인, 바꾼 것, 확인한 결과(숫자), 확인하지 못한 것과 실제 주행에서 볼 점."]
   return "\n".join(lines)
@@ -296,9 +300,9 @@ class Job:
         with open(os.path.join(self.dir, "ai.err"), encoding="utf8", errors="replace") as f:
           why = f.read()[-300:].strip() or tail[-300:]
       raise FixError(f"AI가 끝까지 일하지 못했습니다: {why}")
-    answer, title, fixed, causes = split_answer(str(result.get("result") or ""))
+    answer, title, fixed, said = split_answer(str(result.get("result") or ""))
     keys = {(m["route"][:8], round(m["t"], 1)): m["key"] for m in self.data["moments"]}
-    self.save(answer=answer[:8000], title=title, causes={keys[k]: c for k, c in causes.items() if k in keys}, addressed=None if fixed is None else [m["key"] for m in self.data["moments"] if (m["route"][:8], round(m["t"], 1)) in fixed])
+    self.save(answer=answer[:8000], title=title, causes={keys[k]: c for k, c in said.items() if k in keys}, addressed=None if fixed is None else [m["key"] for m in self.data["moments"] if (m["route"][:8], round(m["t"], 1)) in fixed])
 
   def changes(self):
     """[[A, M or D, path]] of what the AI changed in the copy."""
@@ -610,13 +614,14 @@ def same(a, b):
 
 def split_answer(text):
   """(the text for the owner, commit title or None, {(drive, time)} the AI says it fixed or None when it did not say,
-  {(drive, time): {word, commit, why}} of the moments it did not fix)"""
-  title, fixed, causes, lines = None, None, {}, []
+  {(drive, time): {word, commit, why}} of the moments it did not fix, with a reason of causes.WHY for the word limit)"""
+  title, fixed, said, lines = None, None, {}, []
   for line in text.strip().splitlines():
     if m := re.fullmatch(r"\W*CAUSE:\W*([0-9a-f]{8})\s+(\d+(?:\.\d+)?)\s*=\s*`?(\w+)`?\s*`?([0-9a-f]{7,40})?\b`?\s*(?:\|\s*)?(.*?)[`*\s]*", line):
       route, t, word, commit, why = m.groups()
       if word in WORDS and (commit or word != "fixed"):
-        causes[route, round(float(t), 1)] = {"word": word, "commit": commit if word == "fixed" else None, "why": why.strip()[:120]}
+        reason = {"word": "limit", "reason": word} if word in causes.WHY else {"word": word}
+        said[route, round(float(t), 1)] = {**reason, "commit": commit if word == "fixed" else None, "why": why.strip()[:120]}
     elif m := re.fullmatch(r"\W*(COMMIT|FIXED):\W*?\s*(.*?)[`*\s]*", line):
       if m.group(1) == "COMMIT":
         title = m.group(2)[:72] or None
@@ -624,7 +629,7 @@ def split_answer(text):
         fixed = {(a, float(b)) for a, b in re.findall(r"([0-9a-f]{8})\s+(\d+(?:\.\d+)?)", m.group(2))}
     else:
       lines.append(line)
-  return "\n".join(lines).strip(), title, fixed, causes
+  return "\n".join(lines).strip(), title, fixed, said
 
 
 def blob(name):
@@ -710,9 +715,9 @@ class Jobs:
       d = job.data
       if d["step"] not in ("none", *FIXED) or d.get("out"):
         continue
-      states, addressed, causes = {x["key"]: x["state"] for x in d.get("targets") or []}, d.get("addressed"), d.get("causes") or {}
+      states, addressed, why = {x["key"]: x["state"] for x in d.get("targets") or []}, d.get("addressed"), d.get("causes") or {}
       for m in d["moments"]:
-        state, said = states.get(m["key"]), causes.get(m["key"])
+        state, said = states.get(m["key"]), why.get(m["key"])
         more = {"moment": m, "job": job.id, "time": d.get("ended") or d["began"], "own": False, "sure": False, "commit": None, "why": ""}
         if d["step"] in FIXED and (state == "fixed" or state in ("drive", "unknown") and (addressed is None or m["key"] in addressed)):
           out.append({**more, "word": "fixed", "commit": d.get("commit"), "own": True, "sure": state == "fixed"})

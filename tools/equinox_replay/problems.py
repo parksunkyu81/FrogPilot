@@ -71,7 +71,7 @@ def collect(results, atc, every=False):
       found["ghost"]["fixed"] += max(0, len(check["ghosts"]["car"] or []) - len(ghosts or []))
     for e in r.get("events") or []:
       late = e["kind"] == "help" and any(abs(t - e["t"]) < 1. for t in solved)
-      add(e["kind"], r, e["t"], (e["from"], e["to"]), e["text"] + (" (그때는 신호가 늦었고, 신호는 지금 코드에서 해결됨)" if late else ""), e["level"], **{k: e.get(k) for k in ("kph", "turn", "way")})
+      add(e["kind"], r, e["t"], (e["from"], e["to"]), e["text"] + (" (그때는 신호가 늦었고, 신호는 지금 코드에서 해결됨)" if late else ""), e["level"], **{k: e.get(k) for k in ("kph", "turn", "way", "cause", "at")})
   out = []
   for p in found.values():
     if not p["moments"] and not p["fixed"] and not every:

@@ -4,17 +4,21 @@
   again     a similar moment, or this one, in a drive that already had the fix
   checking  driven before the fix, and too few drives since to be sure
   solved    fixed, and it did not come back in SURE_DRIVES drives and SURE_KM; or the replay confirms it
-  limit     the car's code is not the cause (the steering force is at its maximum, the driver, the navigation, the road)
+  limit     the car's code is not the cause: moment["reason"] is one of causes.WHY
 
 The AI says for each moment it looked at what the cause is (fix.py). What it says about a fix is not taken on trust: the commit has to be in the
-code of now, change the car's code and be missing in the drive. The owner can put a moment back among the problems.
+code of now, change the car's code and be missing in the drive. Of a moment it did not look at, the log tells the reason where it can (causes.py).
+The owner can put a moment back among the problems. A moment at the limit of the steering force does not stay there for good: when the car's code
+changes it is driven again (limits.py), and leaves that place when the new code makes a difference.
 """
 import functools
 import json
+import math
 import os
 import subprocess
 import time
 
+import causes
 import events
 from config import CACHE, REPO
 
@@ -24,6 +28,7 @@ SURE_DRIVES, SURE_KM, MIN_KM = 3, 30., 1.          # a drive shorter than MIN_KM
 LIKE_KPH, LIKE_SHARE = 4., .15                     # moments of one kind this close in speed are alike
 SAME_S = 5.                                        # [s] an event found by other limits since then can start a little earlier or later
 COUNTED = ("again", "open")
+PLACE_M = 40.                                      # [m] moments this close happened at the same place
 ORDER = {"again": 0, "open": 1, "checking": 2, "solved": 3, "limit": 4}
 
 
@@ -114,8 +119,19 @@ def alike(a, b):
   return abs(a["kph"] - b["kph"]) <= max(LIKE_KPH, LIKE_SHARE * a["kph"]) and a.get("turn") == b.get("turn") and a.get("way") == b.get("way")
 
 
-def sort(found, opinions, back, drives, now=None):
+def _same_place(moments):
+  """m["place"]: how many drives had it here, for the moments a slower entry could help."""
+  at = [m for m in moments if m.get("at")]
+  for m in at:
+    lat, lon = m["at"]
+    near = {x["route"] for x in at if math.hypot((x["at"][0] - lat) * 111320., (x["at"][1] - lon) * 111320. * math.cos(math.radians(lat))) < PLACE_M}
+    if len(near) > 1:
+      m["place"] = len(near)
+
+
+def sort(found, opinions, back, drives, now=None, driven=None):
   """Gives every moment of problems.collect() its case. opinions: fix.Jobs.opinions(). back: put_back(). drives: [{route, git, km}].
+  driven: limits.read(), what the code of now does in the moments at the limit of the steering force.
   p["moments"] keeps what is a problem, p["aside"] has the rest."""
   now = now or head()
   by_kind = {p["id"]: p["moments"] for p in found}
@@ -145,11 +161,15 @@ def sort(found, opinions, back, drives, now=None):
       m["case"], m["why"] = "open", (o or {}).get("why") or ""
       if m["key"] in owner and o is None:
         m["back"] = True
+      if m.get("cause") and m["key"] not in owner and (o is None or o["word"] == "unknown" and not o["why"]):      # the AI said nothing of this one
+        m["case"], (m["reason"], m["why"]), m["by"] = "limit", m["cause"], "log"
+        continue
       if o is None:
         continue
       m["job"] = o["job"]
       if o["word"] == "limit":
-        m["case"] = "limit"
+        m["case"], m["by"] = "limit", "ai"
+        m["reason"] = o.get("reason") or (m["cause"][0] if m.get("cause") else causes.of_words(p["id"], m["why"]))
       elif o["word"] == "unknown":
         m["looked"] = True
       elif p["replay"]:                            # what the replay says counts more than any word
@@ -171,12 +191,25 @@ def sort(found, opinions, back, drives, now=None):
           m["case"], m["fix"] = "checking", fix
           fixes[m["key"]] = fix
 
+  # the code of now makes a difference to a moment that was at the limit
+  _same_place([m for p in found for m in p["moments"] if m.get("reason") == "force"])
+  for p in found:
+    for m in p["moments"]:
+      r = (driven or {}).get(m["key"]) if m.get("reason") == "force" else None
+      if r is None or r["since"] <= said.get(m["key"], {}).get("time", 0.):
+        continue
+      m["driven"] = r["state"]
+      if r["state"] == "gone":
+        m["case"], m["note"] = "checking", f"조향 힘 한계였는데 지금 코드로 다시 돌리면 없어집니다. 실제 주행에서 확인해야 합니다. {r['text']}"
+      elif r["state"] == "eased":
+        m["case"], m["note"] = "open", f"조향 힘 한계였는데 지금 코드로 다시 돌리면 힘에 여유가 있습니다. 그래도 문제가 남아 목록으로 되돌렸습니다. {r['text']}"
+
   # 2. a moment nobody has looked at, like a fixed one, in a drive that had the fix
   came_back = {}
   for p in found:
     fixed = [m for m in p["moments"] if m["key"] in fixes]
     for m in p["moments"]:
-      if m["case"] != "open" or m["key"] in said or m.get("back"):
+      if m["case"] != "open" or m["key"] in said or m.get("back") or m.get("driven"):
         continue
       for f in fixed:
         if alike(f, m) and has(m["git"], fixes[f["key"]]["commit"]):

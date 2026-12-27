@@ -7,8 +7,10 @@ The result is kept with the score: after a change here, raise VERSION in score.p
 """
 import numpy as np
 
+import causes
 from ingest import DT
 
+GPS_S = 3.                                         # [s] a position this fresh is the place of the moment
 FAULT_MOVING = 2.              # [m/s]
 FAULT_START = 10. / 3.6 + .3   # [m/s] the EPS reports a fault from the ignition until the car first does about 10 km/h: normal
 FAULT_JOIN, FAULT_LONG = 15., 5.                   # [s]
@@ -28,7 +30,8 @@ GAS_S, GAS_MORE, GAS_WORSE = 1., .5, 1.5           # [s], [m/s²] more than the 
 GAS_SET = 3.                                       # [km/h] this close to the set speed the driver only wants to go faster than that
 BRAKE_CMD, BRAKE_A, BRAKE_WORSE = .2, -.7, -1.5    # [m/s²] the car still wanted to speed up; the driver really braked
 HELP_AUTO, HELP_WORSE = .8, .5                     # share of the turn the car made by itself
-STEER_MIN = 10. / 3.6                              # [m/s] the EPS takes no steering below it
+STEER_MIN = causes.STEER_MIN
+SANE_C = .25                                       # [1/m] a turn of 4 m: this car's tightest is 5.7 m, more is a wrong value (-3.22 at the start of 00000032)
 
 RULES = {
   "fault": f"달리는 중 조향 장치(EPS)가 오류를 알림. 시동 뒤 처음 10km/h까지 나오는 정상 신호는 빼고, {FAULT_JOIN:.0f}초 안에 이어진 것은 1번",
@@ -103,19 +106,20 @@ def _side(x):
 
 
 def detect(d, turns):
-  """Every problem of a drive but the ATC verdicts (judge.py): [{kind, t, from, to, level, text}], level 2 = clearly past the limit.
+  """Every problem of a drive but the ATC verdicts (judge.py): [{kind, t, from, to, level, text, cause}], level 2 = clearly past the limit.
+  cause: [id, words] of causes.py where the log shows that the car's code cannot help it, else None.
   from, to: where the fault itself begins and ends. That is what the window plays."""
   t, v, n = d.t, d["v"], len(d.t)
   a, cmd, c, dc = mean(d["a"], .3), d["accel_cmd"], d["c"], d["dc"]
   lat, long, pressed, brake, gas = (d[k] > 0 for k in ("lat", "long", "pressed", "brake", "gas"))
-  clean, blinker = ~around(d.gap, 1.), (d["lb"] > 0) | (d["rb"] > 0)
+  clean, blinker = ~around(d.gap | (np.abs(c) > SANE_C), 1.), (d["lb"] > 0) | (d["rb"] > 0)
   kph = lambda i: f"{v[i] * 3.6:.0f}km/h"
   out = []
 
-  def add(kind, i, span, worse, text, way=0):
-    """kph, turn and way (jerk: up or down) tell which moments are alike (cases.py)."""
+  def add(kind, i, span, worse, text, way=0, side=0):
+    """kph, turn and way (jerk: up or down) tell which moments are alike (cases.py). side: 1 right, -1 left, for causes.py."""
     out.append({"kind": kind, "t": round(float(t[i]), 2), "from": round(float(t[max(span[0], 0)]), 2), "to": round(float(t[min(span[1], n) - 1]), 2),
-                "level": 2 if worse else 1, "text": text, "kph": round(float(v[i] * 3.6), 1), "turn": bool(in_turn[i]), "way": way})
+                "level": 2 if worse else 1, "text": text, "kph": round(float(v[i] * 3.6), 1), "turn": bool(in_turn[i]), "way": way, "side": int(side)})
 
   in_turn = np.zeros(n, bool)
   for q in turns:
@@ -177,7 +181,7 @@ def detect(d, turns):
   for p, q in joined(over, 2.):
     if max(y - x for x, y in runs(over[p:q])) * DT > TRACK_S:
       i = p + int(np.argmax(np.abs(off_plan[p:q]) * over[p:q]))
-      add("track", i, (p, q), abs(off_plan[i]) > TRACK_WORSE, f"{where(i)}계획보다 {_side(off_plan[i])}으로 {abs(off_plan[i]):.1f}m/s², {over[p:q].sum() * DT:.1f}초 동안, {kph(i)}")
+      add("track", i, (p, q), abs(off_plan[i]) > TRACK_WORSE, f"{where(i)}계획보다 {_side(off_plan[i])}으로 {abs(off_plan[i]):.1f}m/s², {over[p:q].sum() * DT:.1f}초 동안, {kph(i)}", side=np.sign(off_plan[i]))
   straight = hands_off & (np.abs(c) < 1 / 400) & (v > 6.) & ~around(d["lc_state"] != 0, 3.) & ~around(blinker, 3.)
   width = mean(d["ly2"] - d["ly1"], .3)
   lane = (d["lp1"] > .6) & (d["lp2"] > .6) & (width > LANE_W[0]) & (width < LANE_W[1]) & (np.abs(width - mean(width, LANE_S)) < LANE_STEADY)
@@ -206,7 +210,7 @@ def detect(d, turns):
       continue
     i = p + int(np.argmax(np.abs(turned[p:q])))
     if abs(turned[i]) > STEER_DEV:
-      add("steer", p, (p, q), abs(turned[i]) > STEER_WORSE, f"{(q - p) * DT:.1f}초 잡고 계획보다 {_side(turned[i])}으로 {abs(turned[i]):.1f}m/s², {kph(p)}")
+      add("steer", p, (p, q), abs(turned[i]) > STEER_WORSE, f"{(q - p) * DT:.1f}초 잡고 계획보다 {_side(turned[i])}으로 {abs(turned[i]):.1f}m/s², {kph(p)}", side=np.sign(turned[i]))
 
   # *** turns ***
   for q in turns:
@@ -219,5 +223,9 @@ def detect(d, turns):
       continue
     auto = float(way[able & lat[s] & ~pressed[s]].sum() / way[able].sum())
     if auto < HELP_AUTO:
-      add("help", s.start, (s.start, s.stop), auto < HELP_WORSE, f"{'좌회전' if q['side'] == 'left' else '우회전'} {q['angle']}°: 차가 스스로 돈 몫 {auto * 100:.0f}%, {kph(s.start)}로 진입")
+      add("help", s.start, (s.start, s.stop), auto < HELP_WORSE, f"{'좌회전' if q['side'] == 'left' else '우회전'} {q['angle']}°: 차가 스스로 돈 몫 {auto * 100:.0f}%, {kph(s.start)}로 진입", side=-1 if q["side"] == "left" else 1)
+  at = d.gps[np.clip(np.searchsorted(d.gps[:, 0], [e["t"] for e in out]), 0, len(d.gps) - 1)] if len(d.gps) else None
+  for k, e in enumerate(out):
+    e["cause"] = causes.tell(d, e, turns)
+    e["at"] = [round(float(x), 5) for x in at[k, 1:]] if at is not None and abs(at[k, 0] - e["t"]) < GPS_S else None
   return sorted(out, key=lambda e: e["t"])

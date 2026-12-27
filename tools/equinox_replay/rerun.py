@@ -33,7 +33,7 @@ from config import CACHE, local_rlogs
 from drive import COL, Drive, available
 from score import find_turns
 
-VERSION = 2                                   # raise it when a result changes: the kept ones are made again
+VERSION = 3                                   # raise it when a result changes: the kept ones are made again
 DIR = os.path.join(CACHE, "rerun")
 PROCESSES = 4
 MAX_SCENES = 24                               # at once: 10 to 15 s each on one core
@@ -393,7 +393,7 @@ def found(route, r, new):
   all_, turns = whole(route)
   d = copy.copy(all_)
   a, b = np.searchsorted(d.t, (r.t[0], r.t[-1]))
-  d.t, d.m, d.gap, d.dt = d.t[a:b], d.m[a:b].copy(), d.gap[a:b], d.dt[a:b]
+  d.t, d.m, d.gap, d.dt, d.dist = d.t[a:b], d.m[a:b].copy(), d.gap[a:b], d.dt[a:b], d.dist[a:b]
   if new:
     i = np.searchsorted(r.t, d.t, side="right") - 1
     on = i >= r.start
@@ -440,7 +440,8 @@ def enough(m, code, full):
 
 
 def scene(m, root, full):
-  """The scene driven by the code in the folder root: {variants: {name: [text of the problem or None, [[kind, text] of others]]}, log, numbers, series}.
+  """The scene driven by the code in the folder root: {variants: {name: [text of the problem or None, [[kind, text] of others]]}, log, cause, numbers, series}.
+  cause: why the code cannot help it (causes.py), by what this code did in the scene.
   full: also with a car that answers weaker and stronger than measured."""
   data = messages(m["route"], m["from"] - START_S - WARM_S, m["to"] + AFTER_S)
   begin, out = m["from"] - START_S, {"variants": {}, "away": dict.fromkeys(AWAY, 0.)}
@@ -448,6 +449,8 @@ def scene(m, root, full):
   def seen(r, new):
     all_ = [e for e in found(m["route"], r, new) if e["kind"] in KINDS]
     near = [e for e in all_ if e["kind"] == m["kind"] and e["from"] < m["to"] + NEAR_S and e["to"] > m["from"] - NEAR_S]
+    if new and name == "nominal":
+      out["cause"] = near[0]["cause"] if near else None
     return near[0]["text"] if near else None, [[e["kind"], e["text"]] for e in all_ if e["kind"] in JUDGED and e not in near and e["from"] >= begin]
 
   for name in VARIANTS if full and m["kind"] in JUDGED else ("nominal",):

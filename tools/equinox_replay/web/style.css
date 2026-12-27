@@ -200,6 +200,14 @@ button.main:hover:enabled { background: #2a74cc; }
 .case-badge.again { background: #5a1c1d; color: #ffb3b3; }
 .case-badge.checking { background: #4a3a10; color: #ffd98a; }
 .case-badge.solved { background: #14432a; color: #8fe3ae; }
+.case-badge.force { background: #3b2a55; color: #d3bcff; }
+.case-badge.slow { background: #153a5c; color: #a9d2ff; }
+#reasons .case-badge { margin-left: 0; }
+#reasons td, #reasons th { padding: 5px 14px 5px 0; }
+#reasons td:not(:last-child), #reasons th { white-space: nowrap; }
+#reasons .why { display: block; }
+#limits-state { margin: 6px 0 0; }
+#limits-state:empty { display: none; }
 .problem.quiet > .head .num, .problem.quiet > .head .name { color: var(--ink-2); }
 .aside { padding: 0 12px 8px 44px; }
 .aside-head { border: 0; background: none; padding: 4px 0; text-align: left; font-weight: 600; color: var(--ink-2); }

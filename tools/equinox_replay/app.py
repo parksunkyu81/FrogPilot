@@ -25,9 +25,11 @@ from aiohttp import web
 import atc_inputs
 import carcode
 import cases
+import causes
 import fix
 import ingest
 import judge
+import limits
 import mapdata
 import problems
 import rerun
@@ -151,6 +153,7 @@ class Work:
       self.state["error"] = repr(e)[:300]
     finally:
       self.state.update(busy=False, step="완료")
+      watch.wake.set()              # the code of the working folder may be another one
 
   def update(self):
     self.results = score.score_all()
@@ -280,7 +283,7 @@ async def places(request):
 
 
 async def state(_):
-  return web.json_response({"version": work.version, "state": work.state, "sync": comma.state})
+  return web.json_response({"version": work.version, "state": work.state, "sync": comma.state, "limits": watch.state})
 
 
 async def sync_do(request):
@@ -373,13 +376,18 @@ async def video_times(request):
 
 def listed():
   """The problem list with the case of every moment."""
-  found = cases.sort(problems.collect(work.results, work.atc, every=True), jobs.opinions(), cases.put_back(), [{"route": r["route"], "git": r.get("git"), "km": r["km"]} for r in work.results])
-  return [p for p in found if p["moments"] or p["aside"] or p["fixed"]]
+  return [p for p in sorted_out() if p["moments"] or p["aside"] or p["fixed"]]
+
+
+def sorted_out():
+  drives_ = [{"route": r["route"], "git": r.get("git"), "km": r["km"]} for r in work.results]
+  return cases.sort(problems.collect(work.results, work.atc, every=True), jobs.opinions(), cases.put_back(), drives_, driven=limits.read())
 
 
 async def problem_list(_):
   found, ai = await asyncio.gather(asyncio.to_thread(listed), asyncio.to_thread(fix.ai_state))
-  return packed({"version": work.version, "problems": found, "ai": ai})
+  return packed({"version": work.version, "problems": found, "ai": ai, "limits": watch.state,
+                 "reasons": [{"id": k, "name": name, "what": what, "todo": todo} for k, (name, what, todo) in causes.WHY.items()]})
 
 
 async def problem_back(request):
@@ -449,6 +457,13 @@ class Again:
 
 
 again = Again()
+
+
+def list_changed():
+  work.version += 1
+
+
+watch = limits.Limits(lambda: limits.watched(sorted_out()), lambda: work.state["busy"] or again.state["busy"] or jobs.running() is not None, list_changed)
 
 
 async def again_state(_):
@@ -623,6 +638,7 @@ async def serve(args):
   await site.start()
   url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
   print(f"Equinox 재생기: {url}  (끝내기: 창을 닫거나 Ctrl+C)", flush=True)
+  watch.start()
   work.start()
   threading.Thread(target=look_out, daemon=True).start()
   window = None if args.no_window else open_window(url)
