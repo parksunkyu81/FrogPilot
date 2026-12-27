@@ -65,8 +65,9 @@ static constexpr int DEVICE_STRIP_W = 2 * CELL_W;   // 278
 static constexpr int DEVICE_STRIP_H = 92;
 static constexpr int DEVICE_STRIP_HEAD = 33;
 static constexpr int DEVICE_STRIP_GAP = 12;
-// Tire pressures right of the strip, level with its bottom, out to the panel's
-// right edge. Below TIRE_LOW_PSI orange, below TIRE_DANGER_PSI red.
+// Tire pressures on top of the route map's place, at its left edge. Below
+// TIRE_LOW_PSI orange, below TIRE_DANGER_PSI red.
+static constexpr int TIRE_BOX_W = 202;
 static constexpr int TIRE_BOX_H = 126;
 static constexpr int TIRE_LOW_PSI = 30;
 static constexpr int TIRE_DANGER_PSI = 26;
@@ -373,6 +374,7 @@ void EquinoxHud::draw(QPainter &p, const QRect &surface_rect) {
     drawRoadName(p);
     pp::sub_mark(pp::H_ROAD_NAME);
     drawRouteMap(p);
+    drawTirePressure(p);
     pp::sub_mark(pp::H_ROUTE_MAP);
     // Last, over everything: under the turn box and the map the glow barely showed
     drawBlindSpot(p);
@@ -887,7 +889,17 @@ static void drawTireBox(QPainter &p, const QRectF &box, const int (&psi)[4]) {
   p.drawRoundedRect(QRectF(c.x() - 19, c.y() - 28, 38, 19), 5, 5);
   p.drawRoundedRect(QRectF(c.x() - 19, c.y() + 23, 38, 12), 5, 5);
 
-  configFont(p, "Open Sans", 48, "Bold");
+  // Numbers as large as fits between the box's edge and the wheels
+  constexpr qreal WHEEL_OUT = BODY_W / 2 + 4 + WHEEL_W / 2;
+  constexpr int TEXT_PAD = 4;
+  static int text_size = 0;
+  if (text_size == 0) {
+    for (text_size = 48; text_size > 12; text_size--) {
+      configFont(p, "Open Sans", text_size, "Bold");
+      if (QFontMetricsF(p.font()).horizontalAdvance("88") <= box.width() / 2 - WHEEL_OUT - 2 * TEXT_PAD) break;
+    }
+  }
+  configFont(p, "Open Sans", text_size, "Bold");
   static const QRect ink = QFontMetrics(p.font()).tightBoundingRect("8");
   for (int i = 0; i < 4; i++) {
     const int side = i % 2 == 0 ? -1 : 1, end = i < 2 ? -1 : 1;
@@ -902,10 +914,13 @@ static void drawTireBox(QPainter &p, const QRectF &box, const int (&psi)[4]) {
     p.setPen(Qt::NoPen);
     p.setBrush(wheel_color);
     p.drawRoundedRect(QRectF(c.x() + side * (BODY_W / 2 + 4) - WHEEL_W / 2, c.y() + end * 29 - WHEEL_H / 2, WHEEL_W, WHEEL_H), 4, 4);
-    const qreal text_x = c.x() + side * (box.width() / 2 + BODY_W / 2 + WHEEL_W) / 2;
+    const qreal text_x = c.x() + side * (box.width() / 2 + WHEEL_OUT) / 2;
     const qreal text_mid = c.y() + end * box.height() * 0.22;
-    drawTextWithColor(p, static_cast<int>(std::lround(text_x)), static_cast<int>(std::lround(text_mid - ink.top() - ink.height() / 2.0)),
-                      psi[i] > 0 ? QString::number(psi[i]) : QString("--"), text_color);
+    // Centred by its ink: the room is too tight for the side bearings
+    const QString text = psi[i] > 0 ? QString::number(psi[i]) : QString("--");
+    const QRectF text_ink = QFontMetricsF(p.font()).tightBoundingRect(text);
+    p.setPen(text_color);
+    p.drawText(QPointF(text_x - text_ink.center().x(), text_mid - ink.top() - ink.height() / 2.0), text);
   }
   p.setPen(Qt::NoPen);
 }
@@ -1388,9 +1403,6 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     };
     drawStrip(QRect(TILE_LEFT, strip_top, DEVICE_STRIP_W, DEVICE_STRIP_H), device_cols, 3);
 
-    const int tire_left = TILE_LEFT + DEVICE_STRIP_W + DEVICE_STRIP_GAP;
-    drawTireBox(p, QRectF(tire_left, tp_top - DEVICE_STRIP_GAP - TIRE_BOX_H, tp_left + n_cols * CELL_W - tire_left, TIRE_BOX_H),
-                data_.tire_psi);
   }
 
   // Where the tappable tiles are, in widget pixels, for FrogPilotAnnotatedCameraWidget::mousePressEvent
@@ -1796,6 +1808,14 @@ QRect EquinoxHud::routeMapBox() const {
 void EquinoxHud::drawRouteMap(QPainter &p) {
   if (!data_.nda_fresh || fpsm_ == nullptr) return;
   route_map_.draw(p, routeMapBox(), (*fpsm_)["equinoxNavi"].getEquinoxNavi(), data_.lc_state, data_.lc_dir);
+}
+
+// Stays there without a map too. Hidden beside an open sidebar, where the map
+// reaches up to the buttons.
+void EquinoxHud::drawTirePressure(QPainter &p) {
+  if (!deviceColumnShown()) return;
+  const QRect map = routeMapBox();
+  drawTireBox(p, QRectF(map.left(), map.top() - ROUTE_MAP_BOX_GAP - TIRE_BOX_H, TIRE_BOX_W, TIRE_BOX_H), data_.tire_psi);
 }
 
 // 0.8.14 drawBlindSpot: Side Blind Zone Alert (carState.left/rightBlindspot)
