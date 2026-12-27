@@ -65,6 +65,11 @@ static constexpr int DEVICE_STRIP_W = 2 * CELL_W;   // 278
 static constexpr int DEVICE_STRIP_H = 92;
 static constexpr int DEVICE_STRIP_HEAD = 33;
 static constexpr int DEVICE_STRIP_GAP = 12;
+// Tire pressures right of the strip, level with its bottom, out to the panel's
+// right edge. Below TIRE_LOW_PSI orange, below TIRE_DANGER_PSI red.
+static constexpr int TIRE_BOX_H = 126;
+static constexpr int TIRE_LOW_PSI = 30;
+static constexpr int TIRE_DANGER_PSI = 26;
 // Narrower than this a sidebar is open (full screen 2141, with it 1835)
 static constexpr int DEVICE_COL_MIN_WIDTH = 2000;
 // The one green and the one red of every tile and the device strip
@@ -866,6 +871,45 @@ static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColo
   p.restore();
 }
 
+// The car from above with each wheel's pressure beside it, whole psi, no title.
+// Wheels green, numbers white; both orange, then red, when low; grey "--" unknown.
+static void drawTireBox(QPainter &p, const QRectF &box, const int (&psi)[4]) {
+  constexpr qreal BODY_W = 52, BODY_H = 104, WHEEL_W = 13, WHEEL_H = 29;
+  const QPointF c = box.center();
+
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0, 0, 0, 200));
+  p.drawRoundedRect(box, 12, 12);
+
+  p.setBrush(QColor(201, 206, 211));
+  p.drawRoundedRect(QRectF(c.x() - BODY_W / 2, c.y() - BODY_H / 2, BODY_W, BODY_H), 18, 18);
+  p.setBrush(QColor(44, 58, 70));   // windscreen and rear window
+  p.drawRoundedRect(QRectF(c.x() - 19, c.y() - 28, 38, 19), 5, 5);
+  p.drawRoundedRect(QRectF(c.x() - 19, c.y() + 23, 38, 12), 5, 5);
+
+  configFont(p, "Open Sans", 48, "Bold");
+  static const QRect ink = QFontMetrics(p.font()).tightBoundingRect("8");
+  for (int i = 0; i < 4; i++) {
+    const int side = i % 2 == 0 ? -1 : 1, end = i < 2 ? -1 : 1;
+    QColor wheel_color = TILE_GREEN, text_color(255, 255, 255, 245);
+    if (psi[i] <= 0) {
+      wheel_color = text_color = QColor(150, 150, 150);
+    } else if (psi[i] < TIRE_DANGER_PSI) {
+      wheel_color = text_color = TILE_RED;
+    } else if (psi[i] < TIRE_LOW_PSI) {
+      wheel_color = text_color = QColor(255, 150, 30);
+    }
+    p.setPen(Qt::NoPen);
+    p.setBrush(wheel_color);
+    p.drawRoundedRect(QRectF(c.x() + side * (BODY_W / 2 + 4) - WHEEL_W / 2, c.y() + end * 29 - WHEEL_H / 2, WHEEL_W, WHEEL_H), 4, 4);
+    const qreal text_x = c.x() + side * (box.width() / 2 + BODY_W / 2 + WHEEL_W) / 2;
+    const qreal text_mid = c.y() + end * box.height() * 0.22;
+    drawTextWithColor(p, static_cast<int>(std::lround(text_x)), static_cast<int>(std::lround(text_mid - ink.top() - ink.height() / 2.0)),
+                      psi[i] > 0 ? QString::number(psi[i]) : QString("--"), text_color);
+  }
+  p.setPen(Qt::NoPen);
+}
+
 // Hidden beside an open sidebar, which shows the same three values.
 bool EquinoxHud::deviceColumnShown() const {
   return data_.device_seen && width() >= DEVICE_COL_MIN_WIDTH;
@@ -1344,6 +1388,9 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     };
     drawStrip(QRect(TILE_LEFT, strip_top, DEVICE_STRIP_W, DEVICE_STRIP_H), device_cols, 3);
 
+    const int tire_left = TILE_LEFT + DEVICE_STRIP_W + DEVICE_STRIP_GAP;
+    drawTireBox(p, QRectF(tire_left, tp_top - DEVICE_STRIP_GAP - TIRE_BOX_H, tp_left + n_cols * CELL_W - tire_left, TIRE_BOX_H),
+                data_.tire_psi);
   }
 
   // Where the tappable tiles are, in widget pixels, for FrogPilotAnnotatedCameraWidget::mousePressEvent

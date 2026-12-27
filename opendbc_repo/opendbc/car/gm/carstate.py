@@ -11,6 +11,9 @@ NetworkLocation = structs.CarParams.NetworkLocation
 
 STANDSTILL_THRESHOLD = 10 * 0.0311
 
+# Equinox custom: EquinoxTirePressure comes about once a second; older than this it is unknown
+TIRE_PRESSURE_TIMEOUT_NS = 10_000_000_000
+
 BUTTONS_DICT = {CruiseButtons.RES_ACCEL: ButtonType.accelCruise, CruiseButtons.DECEL_SET: ButtonType.decelCruise,
                 CruiseButtons.MAIN: ButtonType.mainCruise, CruiseButtons.CANCEL: ButtonType.cancel}
 
@@ -225,6 +228,16 @@ class CarState(CarStateBase):
       self.fp_ret.equinoxEngineRpm = float(pt_cp.vl["ECMEngineStatus"]["EngineRPM"])
       self.fp_ret.equinoxParkBrake = pt_cp.vl["BCMGeneralPlatformStatus"]["ParkBrakeSwActive"] == 1
 
+      # Tire pressures for the HUD, kPa. The wheel speeds' time stands for now; 0 and 0xFF are not pressures.
+      tires = pt_cp.vl["EquinoxTirePressure"]
+      tires_ts = pt_cp.ts_nanos["EquinoxTirePressure"]["LFPressure"]
+      now_ts = pt_cp.ts_nanos["EBCMWheelSpdRear"]["RLWheelSpd"]
+      tires_fresh = tires_ts > 0 and now_ts - tires_ts < TIRE_PRESSURE_TIMEOUT_NS
+      for wheel in ("LF", "RF", "LR", "RR"):
+        pressure = tires[f"{wheel}Pressure"]
+        known = tires_fresh and tires[f"{wheel}PressureInvalid"] == 0 and 0 < pressure < 1020
+        setattr(self.fp_ret, f"equinoxTirePressure{wheel}", pressure if known else 0.)
+
     return ret
 
   @staticmethod
@@ -245,6 +258,12 @@ class CarState(CarStateBase):
     pt_messages += [
       ("SportMode", float('nan')),
     ]
+
+    # Equinox custom: only for the HUD, so its absence must never make the CAN invalid
+    if CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC:
+      pt_messages += [
+        ("EquinoxTirePressure", float('nan')),
+      ]
 
     loopback_messages = [
       ("ASCMLKASteeringCmd", float('nan')),

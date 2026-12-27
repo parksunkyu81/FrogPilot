@@ -65,6 +65,9 @@ struct EquinoxHudData {
   int gear_target = 0;
   int engine_rpm = 0;
 
+  // Tire pressures, whole psi, left front / right front / left rear / right rear; 0 unknown
+  int tire_psi[4] = {0, 0, 0, 0};
+
   // Wheel
   float steering_angle = 0.0f;
   bool steering_pressed = false;

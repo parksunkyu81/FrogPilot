@@ -98,6 +98,14 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.park_brake = fp_car_state.getEquinoxParkBrake();
   d.engine_rpm = static_cast<int>(std::lround(fp_car_state.getEquinoxEngineRpm()));
 
+  // Tire box
+  constexpr float KPA_PER_PSI = 6.89476f;
+  const float tire_kpa[4] = {fp_car_state.getEquinoxTirePressureLF(), fp_car_state.getEquinoxTirePressureRF(),
+                             fp_car_state.getEquinoxTirePressureLR(), fp_car_state.getEquinoxTirePressureRR()};
+  for (int i = 0; i < 4; i++) {
+    d.tire_psi[i] = d.gear_seen ? static_cast<int>(std::lround(tire_kpa[i] / KPA_PER_PSI)) : 0;
+  }
+
   // ACC tile: on while openpilot is engaged and MAIN has not paused the pedal, as 0.8.14 showed it.
   // Not carControl.longActive: that drops for every brake press, while openpilot stays engaged (TASK-269).
   d.long_active = d.engaged && !fp_car_state.getPauseLongitudinal();

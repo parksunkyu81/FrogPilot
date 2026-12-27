@@ -58,6 +58,10 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   equinoxAiGapDEPRECATED @28 :Bool;  # Equinox custom: removed 2026-12-23, never reuse
   equinoxParkBrake @29 :Bool;  # Equinox custom: the park brake bit as the car sends it, Auto Hold included (carState.parkingBrake leaves that out)
   equinoxEbHolding @30 :Bool;  # Equinox custom: engine braking holds the comma pedal under the request, not just switched on (carcontroller)
+  equinoxTirePressureLF @31 :Float32;  # Equinox custom: tire pressure in kPa (EquinoxTirePressure, about 1 Hz), 0 unknown
+  equinoxTirePressureRF @32 :Float32;
+  equinoxTirePressureLR @33 :Float32;
+  equinoxTirePressureRR @34 :Float32;
 
   enum DoorLockStatus {
     unavailable @0;

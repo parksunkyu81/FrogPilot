@@ -278,6 +278,16 @@ BO_ 1296 ASCM_510: 4 K124_ASCM
 BO_ 1300 VIN_Part1: 8 K20_ECM
  SG_ VINPart1 : 7|64@0+ (1,0) [0|0] ""  NEO
 
+BO_ 1322 EquinoxTirePressure: 6 K9_BCM
+ SG_ LFPressureInvalid : 0|1@0+ (1,0) [0|1] ""  NEO
+ SG_ RFPressureInvalid : 1|1@0+ (1,0) [0|1] ""  NEO
+ SG_ LRPressureInvalid : 8|1@0+ (1,0) [0|1] ""  NEO
+ SG_ RRPressureInvalid : 9|1@0+ (1,0) [0|1] ""  NEO
+ SG_ LFPressure : 23|8@0+ (4,0) [0|1020] "kPa"  NEO
+ SG_ LRPressure : 31|8@0+ (4,0) [0|1020] "kPa"  NEO
+ SG_ RFPressure : 39|8@0+ (4,0) [0|1020] "kPa"  NEO
+ SG_ RRPressure : 47|8@0+ (4,0) [0|1020] "kPa"  NEO
+
 BO_ 1912 PSCM_778: 8 K43_PSCM
 
 BO_ 1930 ASCM_78A: 7 K124_ASCM
@@ -311,6 +321,7 @@ CM_ SG_ 562 FrictionBrakeUnavailable "1 when ACC brake control is unavailable. S
 CM_ SG_ 497 SystemPowerMode "Describes ignition";
 CM_ SG_ 497 SystemBackUpPowerMode "Describes ignition + preconditioning mode, noisy";
 CM_ SG_ 501 EquinoxGear "Equinox custom: the gear the transmission is in (1..), found from engine RPM / speed in 2026-12-15 logs";
+CM_ BO_ 1322 "Equinox custom: layout taken from Tire_Pressure_Sensors_LS in gm_global_a_lowspeed_1818125.dbc, which the logs fit; wheel order not yet compared with the cluster";
 CM_ SG_ 501 EquinoxGearTarget "Equinox custom: likely the gear being shifted to; equals EquinoxGear outside a shift";
 CM_ SG_ 501 PRNDL2 "When ManualMode is Active, Value is 13=L1 12=L2 11=L3 ... 5=Full 70kW Paddle Regen Unlocked for Gen2 Bolts 4=L10";
 CM_ SG_ 532 UserBrakePressure "can be lower than other brake position signals when the brakes are pre-filled from ACC braking and the user presses on the brakes. user-only pressure?";
