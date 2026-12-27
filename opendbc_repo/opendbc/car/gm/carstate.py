@@ -13,6 +13,10 @@ STANDSTILL_THRESHOLD = 10 * 0.0311
 
 # Equinox custom: EquinoxTirePressure comes about once a second; older than this it is unknown
 TIRE_PRESSURE_TIMEOUT_NS = 10_000_000_000
+# Equinox custom: AcceleratorPedal (0x1A1) comes at 40 Hz
+DPF_REGEN_TIMEOUT_NS = 1_000_000_000
+# Equinox custom: a 4 byte answer to "read 0x336A", the soot in the particulate filter
+DPF_SOOT_HEADER = 0x0462336A
 
 BUTTONS_DICT = {CruiseButtons.RES_ACCEL: ButtonType.accelCruise, CruiseButtons.DECEL_SET: ButtonType.decelCruise,
                 CruiseButtons.MAIN: ButtonType.mainCruise, CruiseButtons.CANCEL: ButtonType.cancel}
@@ -241,6 +245,15 @@ class CarState(CarStateBase):
       self.fp_ret.equinoxFuelCounter = int(pt_cp.vl["EquinoxFuelUsed"]["FuelCounter"])
       self.fp_ret.equinoxFuelLevel = pt_cp.vl["EquinoxFuelLevel"]["FuelLevel"]
 
+      # Particulate filter, as the CAN has it now: 0 not seen, 1 off, 2 regenerating, and the soot if an OBD device
+      # just asked for it (0 none, an empty filter 1). FrogPilotCard debounces and keeps them (equinox_dpf.EquinoxDpf).
+      dpf_ts = pt_cp.ts_nanos["AcceleratorPedal"]["EquinoxDpfRegen"]
+      dpf_fresh = dpf_ts > 0 and now_ts - dpf_ts < DPF_REGEN_TIMEOUT_NS
+      self.fp_ret.equinoxDpfRegen = 1 + int(pt_cp.vl["AcceleratorPedal"]["EquinoxDpfRegen"]) if dpf_fresh else 0
+      answers = pt_cp.vl_all["EquinoxEngineDiag"]
+      soot = [value for header, value in zip(answers["Header"], answers["Value"], strict=True) if header == DPF_SOOT_HEADER]
+      self.fp_ret.equinoxDpfSoot = max(int(soot[-1]), 1) if soot else 0
+
     return ret
 
   @staticmethod
@@ -268,6 +281,8 @@ class CarState(CarStateBase):
         ("EquinoxTirePressure", float('nan')),
         ("EquinoxFuelUsed", float('nan')),
         ("EquinoxFuelLevel", float('nan')),
+        ("AcceleratorPedal", float('nan')),
+        ("EquinoxEngineDiag", float('nan')),
       ]
 
     loopback_messages = [

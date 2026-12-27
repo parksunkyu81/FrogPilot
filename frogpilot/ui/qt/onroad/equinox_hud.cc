@@ -12,6 +12,8 @@
 #include <QLinearGradient>
 #include <QLocale>
 #include <QPainterPath>
+#include <QPixmap>
+#include <QPolygonF>
 #include <QTransform>
 
 #include "common/timing.h"
@@ -73,6 +75,11 @@ static constexpr int TIRE_BOX_W = 202;
 static constexpr int TIRE_BOX_H = DEVICE_STRIP_H;
 static constexpr int TIRE_LOW_PSI = 30;
 static constexpr int TIRE_DANGER_PSI = 26;
+// Particulate filter right of the tires, up to the tile panel's right edge. From DPF_HIGH_PCT its gauge is yellow.
+static constexpr int DPF_BOX_X = TILE_LEFT + DEVICE_STRIP_W + DEVICE_STRIP_GAP + TIRE_BOX_W + DEVICE_STRIP_GAP;
+static constexpr int DPF_BOX_W = TILE_LEFT + 5 * CELL_W - DPF_BOX_X;
+static constexpr int DPF_BOX_H = DEVICE_STRIP_H;
+static constexpr int DPF_HIGH_PCT = 80;
 // Narrower than this a sidebar is open (full screen 2141, with it 1835)
 static constexpr int DEVICE_COL_MIN_WIDTH = 2000;
 // The one green and the one red of every tile and the device strip
@@ -931,6 +938,99 @@ static void drawTireBox(QPainter &p, const QRectF &box, const int (&psi)[4]) {
   p.setPen(Qt::NoPen);
 }
 
+// The exhaust filter's can with its honeycomb filled up to soot %, green, yellow from DPF_HIGH_PCT, empty while unknown.
+// Regenerating: the whole can glows orange. In a 191 x 104 box, without the text.
+static void paintDpfCan(QPainter &p, const QRectF &box, bool regen, int soot) {
+  p.translate(box.topLeft());
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0, 0, 0, 200));
+  p.drawRoundedRect(QRectF(0, 0, box.width(), box.height()), 12, 12);
+
+  const qreal w = box.width();
+  const QPolygonF can({{0, 28}, {18, 28}, {38, 5}, {149, 5}, {169, 28}, {w, 28}, {w, 46}, {169, 46}, {149, 69}, {38, 69}, {18, 46}, {0, 46}});
+  QPainterPath inside;
+  inside.addRoundedRect(QRectF(0, 0, box.width(), box.height()), 12, 12);
+  p.setClipPath(inside);
+  if (regen) {
+    // Glow: ever wider, ever fainter outlines
+    p.setBrush(Qt::NoBrush);
+    for (int i = 1; i <= 6; i++) {
+      p.setPen(QPen(QColor(255, 110, 20, 34), 5 * i, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolygon(can);
+    }
+    p.setPen(Qt::NoPen);
+  }
+  QLinearGradient metal(0, 0, 0, box.height());
+  metal.setColorAt(0, regen ? QColor(255, 196, 80) : QColor(196, 202, 208));
+  metal.setColorAt(1, regen ? QColor(232, 84, 24) : QColor(96, 102, 110));
+  p.setBrush(metal);
+  p.drawPolygon(can);
+
+  p.setBrush(regen ? QColor(74, 22, 6) : QColor(24, 28, 32));
+  p.drawRoundedRect(QRectF(44, 10, 99, 54), 6, 6);
+
+  constexpr qreal CELL_R = 5.5, CELL_DX = 10.9, CELL_DY = 9.45;
+  const QRectF window(47, 10, 93, 54);
+  auto cells = [&](const QRectF &area, bool full) {
+    p.setClipRect(area);
+    for (int row = 0; row < 7; row++) {
+      for (int k = -1; k < 9; k++) {
+        const QPointF c(50.5 + k * CELL_DX + (row % 2 ? CELL_DX / 2 : 0), 9.5 + row * CELL_DY);
+        QPolygonF hexagon;
+        for (int i = 0; i < 6; i++) {
+          const qreal a = (60 * i + 30) * M_PI / 180;
+          hexagon << c + CELL_R * QPointF(std::cos(a), std::sin(a));
+        }
+        p.setBrush(!full ? QColor(66, 73, 80)
+                   : regen ? ((row + k) % 3 == 0 ? QColor(255, 232, 140) : QColor(255, 190, 70))
+                   : soot >= DPF_HIGH_PCT ? QColor(255, 200, 0) : QColor(97, 208, 103));
+        p.drawPolygon(hexagon);
+      }
+    }
+  };
+  cells(window, regen);
+  if (!regen && soot > 0) {
+    const qreal h = window.height() * std::min(soot, 100) / 100.0;
+    cells(QRectF(window.left(), window.bottom() - h, window.width(), h), true);
+  }
+}
+
+// "DPF 45%", or "DPF 재생 3분" for the minutes since the regeneration began
+static void drawDpfBox(QPainter &p, const QRectF &box, bool regen, int minutes, int soot) {
+  // The can only changes with these: painted once into a pixmap of the screen's own pixels
+  static QPixmap can;
+  static int can_key = -1;
+  static qreal can_scale = 0;
+  const qreal scale = p.worldTransform().m11() * p.device()->devicePixelRatioF();
+  const int key = regen ? 1000 : soot;
+  if (key != can_key || scale != can_scale) {
+    can = QPixmap(QSize(std::ceil(box.width() * scale), std::ceil(box.height() * scale)));
+    can.fill(Qt::transparent);
+    QPainter cp(&can);
+    cp.setRenderHint(QPainter::Antialiasing);
+    cp.scale(can.width() / box.width(), can.height() / box.height());
+    paintDpfCan(cp, QRectF(QPointF(0, 0), box.size()), regen, soot);
+    can_key = key;
+    can_scale = scale;
+  }
+  p.drawPixmap(box, can, QRectF(can.rect()));
+
+  const int y = box.top() + 95;
+  const int x = box.left();
+  if (regen) {
+    configFont(p, "Noto Sans KR", 25, "Bold");
+    drawTextWithColor(p, box.center().x(), y, minutes > 0 ? QString("DPF 재생 %1분").arg(minutes) : QString("DPF 재생 중"),
+                      QColor(255, 150, 30));
+  } else {
+    configFont(p, "Noto Sans KR", 25, "Bold");
+    drawTextWithColor(p, x + 62, y, "DPF", QColor(170, 176, 183));
+    configFont(p, "Open Sans", 29, "Bold");
+    drawTextWithColor(p, x + 126, y, soot > 0 ? QString("%1%").arg(soot) : QString("--"),
+                      soot <= 0 ? QColor(150, 150, 150) : soot >= DPF_HIGH_PCT ? QColor(255, 200, 0) : TILE_GREEN);
+  }
+  p.setPen(Qt::NoPen);
+}
+
 // Hidden beside an open sidebar, which shows the same three values.
 bool EquinoxHud::deviceColumnShown() const {
   return data_.device_seen && width() >= DEVICE_COL_MIN_WIDTH;
@@ -1410,6 +1510,8 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
     drawTireBox(p, QRectF(TILE_LEFT + DEVICE_STRIP_W + DEVICE_STRIP_GAP, tp_top - DEVICE_STRIP_GAP - TIRE_BOX_H, TIRE_BOX_W, TIRE_BOX_H),
                 data_.tire_psi);
+    drawDpfBox(p, QRectF(DPF_BOX_X, tp_top - DEVICE_STRIP_GAP - DPF_BOX_H, DPF_BOX_W, DPF_BOX_H),
+               data_.dpf_regen, data_.dpf_minutes, data_.dpf_soot);
   }
 
   // Where the tappable tiles are, in widget pixels, for FrogPilotAnnotatedCameraWidget::mousePressEvent

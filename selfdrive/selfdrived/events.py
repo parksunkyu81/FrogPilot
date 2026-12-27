@@ -1443,6 +1443,23 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, FrogPilotAudibleAlert.equinoxGreenLight, 3.),
   },
 
+  # Equinox custom: the diesel particulate filter regeneration began / is over, spoken in any gear (equinox_dpf.py)
+  FrogPilotEventName.equinoxDpfStart: {
+    ET.PERMANENT: Alert(
+      "DPF 재생 시작",
+      "",
+      AlertStatus.userPrompt, AlertSize.small,
+      Priority.LOW, VisualAlert.none, FrogPilotAudibleAlert.equinoxDpfStart, 3.),
+  },
+
+  FrogPilotEventName.equinoxDpfEnd: {
+    ET.PERMANENT: Alert(
+      "DPF 재생 종료",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, FrogPilotAudibleAlert.equinoxDpfEnd, 3.),
+  },
+
   # Equinox custom: the 10 km/h steering cutoff is coming with the wheel turned (equinox_corner.py).
   # PERMANENT: most of these corners are driven with steering only. Text only: the owner had the voice removed on 2026-12-22.
   FrogPilotEventName.equinoxHoldWheel: {

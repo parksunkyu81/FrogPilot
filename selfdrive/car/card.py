@@ -26,6 +26,7 @@ from openpilot.selfdrive.car.car_specific import MockCarState
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.frogpilot_card import FrogPilotCard
+from openpilot.frogpilot.controls.lib import equinox_dpf
 from openpilot.system import sentry
 
 REPLAY = "REPLAY" in os.environ
@@ -91,6 +92,7 @@ class Car:
     self.can_callbacks = can_comm_callbacks(self.can_sock, self.pm.sock['sendcan'])
 
     is_release = False
+    equinox_dpf_soot = 0  # Equinox custom
 
     if CI is None:
       # wait for one pandaState and one CAN packet
@@ -113,6 +115,12 @@ class Car:
                         frogpilot_variables.get_frogpilot_toggles(), frogpilot_utilities.block_user(), frogpilot_utilities.disable_openpilot_long)
       self.RI = interfaces[self.CI.CP.carFingerprint].RadarInterface(self.CI.CP)
       self.CP = self.CI.CP
+
+      # Equinox custom: how full the particulate filter is. Only here the panda lets an OBD question through; after a
+      # restart of this process on the road FirmwareQueryDone is already set, and nothing is asked.
+      if self.CP.carFingerprint == GM_CAR.CHEVROLET_EQUINOX_CC and not REPLAY and not self.params.get_bool("FirmwareQueryDone"):
+        equinox_dpf_soot = equinox_dpf.query_soot(*self.can_callbacks)
+        cloudlog.warning(f"Equinox DPF at start-up: {equinox_dpf_soot} %")
 
       # continue onto next fingerprinting step in pandad
       self.params.put_bool("FirmwareQueryDone", True)
@@ -178,6 +186,8 @@ class Car:
     self.frogpilot_toggles = frogpilot_variables.get_frogpilot_toggles()
 
     self.frogpilot_card = FrogPilotCard(self.CP, self.FPCP, self.frogpilot_toggles)
+    if self.frogpilot_card.equinox_dpf is not None:
+      self.frogpilot_card.equinox_dpf.soot = equinox_dpf_soot
 
     # Equinox custom: on the pedal Equinox a brake press pauses longitudinal instead of disengaging
     if not self.CP.passive and self.CP.carFingerprint == GM_CAR.CHEVROLET_EQUINOX_CC and self.CP.flags & GMFlags.PEDAL_LONG:

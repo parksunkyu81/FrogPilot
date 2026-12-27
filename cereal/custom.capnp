@@ -67,6 +67,9 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   equinoxTripDistance @37 :Float32;  # Equinox custom: this drive, m
   equinoxTripFuel @38 :Float32;  # Equinox custom: this drive, L, 0 unknown
   equinoxFuelLevel @39 :Float32;  # Equinox custom: tank level, %, 0 not seen
+  equinoxDpfRegen @40 :UInt8;  # Equinox custom: particulate filter regeneration, 0 not seen, 1 off, 2 on (equinox_dpf.py)
+  equinoxDpfRegenTime @41 :Float32;  # Equinox custom: s since this regeneration began
+  equinoxDpfSoot @42 :UInt8;  # Equinox custom: % of the level that starts a regeneration, 0 unknown
 
   enum DoorLockStatus {
     unavailable @0;
@@ -192,6 +195,9 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     equinoxHoldWheel @48;
     # Equinox custom: greenLight with a voice (출발하세요) in place of the chime
     equinoxGreenLight @49;
+    # Equinox custom: the diesel particulate filter regeneration began / is over (equinox_dpf.py)
+    equinoxDpfStart @50;
+    equinoxDpfEnd @51;
   }
 }
 
@@ -414,6 +420,8 @@ struct FrogPilotSelfdriveState @0xf416ec09499d9d19 {
     equinoxAtcLaneRight @35;  # 우측 차선으로 이동
     equinoxLeadDeparted @36;  # 앞차가 출발했습니다 (TASK-372)
     equinoxGreenLight @37;  # 출발하세요
+    equinoxDpfStart @38;  # DPF 재생 시작
+    equinoxDpfEnd @39;  # DPF 재생 종료
   }
 }
 

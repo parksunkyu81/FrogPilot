@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Equinox custom: the diesel particulate filter for the HUD and its two voices.
+
+Whether the engine is burning the filter clean is on the CAN (0x1A1, EquinoxDpfRegen, 40 Hz; seen on the three
+regenerations of 2026-12-21, 24 and 25). How full the filter is, is not: the engine only tells it when asked over OBD
+(service 0x22, 0x336A, % of the level that starts a regeneration). So it is asked once at start-up, and later answers
+are the ones an OBD device in the car asks for. While driving nothing is sent.
+"""
+from opendbc.car.carlog import carlog
+from opendbc.car.isotp_parallel_query import IsoTpParallelQuery
+
+ECM_ADDR = 0x7E0
+SOOT_REQUEST = b"\x22\x33\x6a"
+SOOT_RESPONSE = b"\x62\x33\x6a"
+SOOT_ATTEMPTS = 3
+SOOT_TIMEOUT = 0.2  # s for each attempt
+
+# equinoxDpfRegen
+UNKNOWN, OFF, REGENERATING = range(3)
+
+DEBOUNCE = 1.  # s the bit has to hold its new value
+LOST_TIME = 10.  # s without the bit before the state is unknown
+# The engine keeps saying about 90 % for exactly 3 min after a regeneration, then the new value (2 of 2 seen)
+SOOT_SETTLE_TIME = 185.
+
+
+def query_soot(can_recv, can_send) -> int:
+  """Ask the engine once at start-up, while the panda still allows OBD questions. %, 0 when there is no answer."""
+  try:
+    for _ in range(SOOT_ATTEMPTS):
+      query = IsoTpParallelQuery(can_send, can_recv, 0, [ECM_ADDR], [SOOT_REQUEST], [SOOT_RESPONSE],
+                                 response_pending_timeout=SOOT_TIMEOUT)
+      answer = query.get_data(SOOT_TIMEOUT, total_timeout=2 * SOOT_TIMEOUT).get((ECM_ADDR, None))
+      if answer:
+        return valid_soot(answer[0])
+  except Exception:
+    carlog.exception("Equinox DPF: the start-up question failed")
+  return 0
+
+
+def valid_soot(value) -> int:
+  # 0 stands for unknown everywhere, so an empty filter counts as 1 %
+  return max(int(value), 1) if 0 <= value <= 100 else 0
+
+
+class EquinoxDpf:
+  def __init__(self):
+    self.state = UNKNOWN
+    self.soot = 0
+    self.regen_time = 0.
+
+    self.changed_at = None
+    self.regen_start = 0.
+    self.seen_at = None
+    self.settled_at = None
+
+  def update(self, now, regen, soot):
+    """regen: UNKNOWN / OFF / REGENERATING as on the CAN now, soot: % just heard, 0 none"""
+    if regen == UNKNOWN:
+      self.changed_at = None
+      if self.seen_at is not None and now - self.seen_at > LOST_TIME:
+        self.state = UNKNOWN
+    else:
+      self.seen_at = now
+      if regen == self.state:
+        self.changed_at = None
+      else:
+        if self.changed_at is None:
+          self.changed_at = now
+        if now - self.changed_at >= DEBOUNCE:
+          if regen == REGENERATING:
+            self.regen_start = self.changed_at
+          elif self.state == REGENERATING:
+            self.settled_at = now + SOOT_SETTLE_TIME
+          self.state = regen
+          self.changed_at = None
+
+    if self.state == REGENERATING:
+      # The value from before means nothing any more
+      self.soot = 0
+      self.regen_time = now - self.regen_start
+    else:
+      self.regen_time = 0.
+      if 0 < soot <= 100 and (self.settled_at is None or now >= self.settled_at):
+        self.soot = soot

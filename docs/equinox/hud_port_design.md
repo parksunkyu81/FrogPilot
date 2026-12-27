@@ -65,6 +65,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | 페달 신호 | carControl.actuatorsOutput.gas(0~0.85) | carOutput.actuatorsOutput.gas | §1-3 수정 필요 |
 | 페달 상태(화살표) | carState gas/brake, 명령 증감 | carState, carOutput, frogpilotCarState.equinoxParkBrake | 파킹(ParkBrakeSwActive)이 걸리고 페달을 안 밟으면 D에서는 오토홀드 (A)(미인게이지면 회색). 기어 P에서는 제목이 연료 잔량으로 바뀌고 남은 리터(가득까지 부족한 리터)가 나옴: 12(40)L, 가득 52 L(frogpilotCarState.equinoxFuelLevel, CAN 0x4D1, 2026-12-27; 그전에는 운행시간) |
 | 타이어 공기압(온도·CPU·메모리 칸 오른쪽) | 없음(새로 추가, 2026-12-27) | frogpilotCarState.equinoxTirePressureLF/RF/LR/RR (kPa, CAN 0x52A 약 1Hz) | 차 그림과 네 바퀴 psi, 제목 없음. 30 미만 주황, 26 미만 빨강, 값이 없거나 10초 넘게 끊기면 회색 `--`. 바퀴 순서는 GM 저속 CAN 정의를 따른 것으로 계기판과 비교 전 |
+| DPF 게이지(타이어 공기압 오른쪽, 모든 기어) | 없음(새로 추가, 2026-12-27) | frogpilotCarState.equinoxDpfRegen/RegenTime/Soot | `equinox_dpf.py`. 필터 그림의 벌집이 %만큼 차오름: 80 미만 초록, 80부터 노랑, 모르면 회색 `--`. 재생 중에는 주황 그림과 `DPF 재생 N분`. 재생 여부는 CAN 0x1A1(2번 바이트 비트 3, 40Hz, 재생 3회 로그로 확인). %는 재생이 시작되는 수준을 100으로 본 값(엔진 0x22 336A)이고 CAN에 늘 나오지 않아, 시동 때 한 번 묻고(card.py, FirmwareQueryDone 전에만) 주행 중에는 OBD 기기가 읽는 답을 엿듣기만 한다. 엔진은 재생이 끝난 뒤 3분 동안 옛값(약 90)을 답하므로 185초 동안 쓰지 않는다. 시동 때 묻기는 차에서 확인 전 |
 | 운행 요약 팝업(기어 P, 화면 맨 아래 회전 안내 자리) | 없음(새로 추가, 2026-12-27) | frogpilotCarState.equinoxTripMovingTime/Distance/Fuel, deviceState.startedMonoTime, 설정 EquinoxFuelPrice | `equinox_trip_summary.cc`. 총 운행·정지·운행 시간, 주행 거리, 연비, 연료비. P 1초 뒤 표시, 다른 기어·경고 알림·누르기로 숨김, 시동을 끈 뒤 30초 유지. 떠 있는 동안 회전 안내(ATC) 상자와 도로명은 그리지 않는다. 연료는 CAN 0x3F9 누적값이고 리터 환산(2^-23 L)은 추정이라 계기판과 비교 전 |
 | 조향 신호 | actuatorsOutput.steer ×300 | carOutput.actuatorsOutput.torque ×300(STEER_MAX 300) | |
 | ACC / LKAS | carControl.enabled/longActive, latActive | 같음(carControl) | |
@@ -178,6 +179,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | atc_turn_left_ko / atc_turn_right_ko | 좌회전 / 우회전 깜빡이 변경 | 회전 안내가 뜰 때(약 55m 전) 1번 | ATC(N1) |
 | atc_slow_left / right / fork / rotary / toll / uturn / arrive _ko | 좌회전·우회전·갈림길·회전교차로·톨게이트·유턴·목적지 도착 감속 | ATC가 그 안내로 감속을 시작할 때 안내마다 1번 | ATC(N1) |
 | steer_required_ko | 핸들을 잡아주세요 (조향제어 일시적으로 사용불가) | 조향 일시 불가 | FrogPilot 같은 이벤트에 연결만 |
+| equinox_dpf_start_ko / equinox_dpf_end_ko (0.8.14에 없음, 2026-12-27) | DPF 재생 시작 / DPF 재생 종료 | 재생이 시작될 때·끝날 때 1번, 모든 기어. 처음 볼 때 이미 재생 중이거나 엔진이 꺼져서 멈춘 때는 말하지 않음 | 없음 |
 | prompt.wav(0.8.14 파일) | 띵 | 차선 이동 안내가 뜰 때 1번(둘째 줄만 바뀌면 다시 안 울림) | ATC(N1) |
 
 - 옮기지 않음: corner_entry_ko(사용자 결정, 0.8.14 코너 판단 로직이 FrogPilot에 없음), 0.8.14에서도 쓰지 않던 brake_ready_ko, lane_lost_ko, slowing_down_speed(이벤트가 없거나 주석 처리됨, 확인).

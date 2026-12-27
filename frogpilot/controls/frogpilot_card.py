@@ -10,6 +10,7 @@ from openpilot.selfdrive.car.cruise import CRUISE_LONG_PRESS, ButtonType
 
 from openpilot.frogpilot.common import frogpilot_variables
 from openpilot.frogpilot.controls.lib.always_on_lateral import AlwaysOnLateral
+from openpilot.frogpilot.controls.lib.equinox_dpf import EquinoxDpf
 from openpilot.frogpilot.controls.lib.equinox_trip import EquinoxTrip
 
 class FrogPilotCard:
@@ -30,6 +31,7 @@ class FrogPilotCard:
     self.equinox_pedal = CP.openpilotLongitudinalControl and CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and CP.enableGasInterceptorDEPRECATED
     self.traffic_mode_enabled = bool(self.equinox_pedal and self.params.get_bool("EquinoxTrafficMode"))
     self.equinox_trip = EquinoxTrip() if CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC else None
+    self.equinox_dpf = EquinoxDpf() if CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC else None
 
     self.accel_press_count = 0
     self.decel_press_count = 0
@@ -139,5 +141,12 @@ class FrogPilotCard:
       frogpilotCarState.equinoxTripMovingTime = self.equinox_trip.moving_time
       frogpilotCarState.equinoxTripDistance = self.equinox_trip.distance
       frogpilotCarState.equinoxTripFuel = self.equinox_trip.fuel
+
+    # Equinox custom: the car state has what the CAN says now, the HUD and the voices need it debounced and timed
+    if self.equinox_dpf is not None:
+      self.equinox_dpf.update(time.monotonic(), frogpilotCarState.equinoxDpfRegen, frogpilotCarState.equinoxDpfSoot)
+      frogpilotCarState.equinoxDpfRegen = self.equinox_dpf.state
+      frogpilotCarState.equinoxDpfRegenTime = self.equinox_dpf.regen_time
+      frogpilotCarState.equinoxDpfSoot = self.equinox_dpf.soot
 
     return frogpilotCarState

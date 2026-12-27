@@ -132,6 +132,7 @@ BO_ 388 PSCMStatus: 8 K43_PSCM
  SG_ PSCMStatusChecksum : 33|10@0+ (1,0) [0|1023] "" XXX
 
 BO_ 417 AcceleratorPedal: 7 XXX
+ SG_ EquinoxDpfRegen : 19|1@0+ (1,0) [0|1] ""  NEO
  SG_ AcceleratorPedal : 55|8@0+ (1,0) [0|0] ""  NEO
 
 BO_ 451 GasAndAcc: 8 XXX
@@ -298,6 +299,10 @@ BO_ 1912 PSCM_778: 8 K43_PSCM
 
 BO_ 1930 ASCM_78A: 7 K124_ASCM
 
+BO_ 2024 EquinoxEngineDiag: 8 K20_ECM
+ SG_ Header : 7|32@0+ (1,0) [0|4294967295] ""  NEO
+ SG_ Value : 39|8@0+ (1,0) [0|255] ""  NEO
+
 BO_TX_BU_ 384 : K124_ASCM,NEO;
 BO_TX_BU_ 880 : NEO,K124_ASCM;
 BO_TX_BU_ 1033 : K124_ASCM,NEO;
@@ -321,6 +326,7 @@ CM_ SG_ 190 GasPedalAndAcc "ACC baseline is 62";
 CM_ SG_ 322 LeftBSM "For some cars, this can only be when the blinker is also active";
 CM_ SG_ 322 RightBSM "For some cars, this can only be when the blinker is also active";
 CM_ SG_ 352 ImmobilizerInfo "Non-zero when ignition or accessory mode";
+CM_ SG_ 417 EquinoxDpfRegen "Equinox custom: 1 while the diesel particulate filter regenerates; equals bit 0 of OBD PID 0x8B in the logs of three regenerations";
 CM_ SG_ 451 GasPedalAndAcc2 "ACC baseline is 62";
 CM_ SG_ 481 ACCAlwaysOne "Usually 1 if the car is equipped with ACC";
 CM_ SG_ 562 FrictionBrakeUnavailable "1 when ACC brake control is unavailable. Stays high if brake command messages are blocked for a period of time";
@@ -330,6 +336,7 @@ CM_ SG_ 501 EquinoxGear "Equinox custom: the gear the transmission is in (1..), 
 CM_ BO_ 1017 "Equinox custom: fuel used since some start, wraps about every 2 L; found by matching OBD PID 0x9D in the logs, see equinox_trip.py for the scale";
 CM_ BO_ 1233 "Equinox custom: tank level, found by its steady fall over the logs of 14 drives (50 % to 33 %); a full tank not yet seen";
 CM_ BO_ 1322 "Equinox custom: layout taken from Tire_Pressure_Sensors_LS in gm_global_a_lowspeed_1818125.dbc, which the logs fit; wheel order not yet compared with the cluster";
+CM_ BO_ 2024 "Equinox custom: the engine's OBD answers, only there when something asks. Header 0x0462336A: Value is the soot in the particulate filter, % of the level that starts a regeneration";
 CM_ SG_ 501 EquinoxGearTarget "Equinox custom: likely the gear being shifted to; equals EquinoxGear outside a shift";
 CM_ SG_ 501 PRNDL2 "When ManualMode is Active, Value is 13=L1 12=L2 11=L3 ... 5=Full 70kW Paddle Regen Unlocked for Gen2 Bolts 4=L10";
 CM_ SG_ 532 UserBrakePressure "can be lower than other brake position signals when the brakes are pre-filled from ACC braking and the user presses on the brakes. user-only pressure?";

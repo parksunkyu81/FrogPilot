@@ -49,6 +49,8 @@ EQUINOX_VOICES = {
   FrogPilotAudibleAlert.equinoxAtcLaneLeft, FrogPilotAudibleAlert.equinoxAtcLaneRight,
   FrogPilotAudibleAlert.equinoxLeadDeparted,
   FrogPilotAudibleAlert.equinoxGreenLight,
+  FrogPilotAudibleAlert.equinoxDpfStart,
+  FrogPilotAudibleAlert.equinoxDpfEnd,
 }
 
 
@@ -98,6 +100,8 @@ sound_list: dict[int, tuple[str, int | None, float]] = {
   FrogPilotAudibleAlert.equinoxAtcLaneRight: ("equinox_atc_lane_right_ko.wav", 1, MAX_VOLUME),
   FrogPilotAudibleAlert.equinoxLeadDeparted: ("equinox_lead_departed_ko.wav", 1, MAX_VOLUME),
   FrogPilotAudibleAlert.equinoxGreenLight: ("equinox_green_light_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxDpfStart: ("equinox_dpf_start_ko.wav", 1, MAX_VOLUME),
+  FrogPilotAudibleAlert.equinoxDpfEnd: ("equinox_dpf_end_ko.wav", 1, MAX_VOLUME),
 }
 if HARDWARE.get_device_type() in ("tici", "tizi"):
   sound_list.update({

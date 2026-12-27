@@ -9,6 +9,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import TurnDirection
 from openpilot.selfdrive.selfdrived.events import ET, EVENT_NAME, FROGPILOT_EVENT_NAME, AlertSize, EventName, FrogPilotEventName, Events
 
 from openpilot.frogpilot.common import frogpilot_paths, frogpilot_variables
+from openpilot.frogpilot.controls.lib import equinox_dpf
 from openpilot.frogpilot.controls.lib.equinox_corner import EquinoxCornerWarning
 from openpilot.frogpilot.controls.lib.equinox_launch import EquinoxLeadDepart
 
@@ -51,6 +52,7 @@ class FrogPilotEvents:
     self.tracked_lead_distance = 0
     self.equinox_corner_warning = EquinoxCornerWarning()  # Equinox custom
     self.equinox_lead_depart = EquinoxLeadDepart()  # Equinox custom
+    self.equinox_dpf_regen = equinox_dpf.UNKNOWN  # Equinox custom
 
     self.played_events = set()
 
@@ -238,6 +240,15 @@ class FrogPilotEvents:
         self.events.add(FrogPilotEventName.trafficModeActive)
 
       self.previous_traffic_mode = sm["frogpilotCarState"].trafficModeEnabled
+
+    # Equinox custom: "DPF 재생 시작" / "DPF 재생 종료", in any gear. Nothing for a regeneration already on when first
+    # seen, nor for one that only stops because the engine does.
+    dpf_regen = sm["frogpilotCarState"].equinoxDpfRegen
+    if self.equinox_dpf_regen == equinox_dpf.OFF and dpf_regen == equinox_dpf.REGENERATING:
+      self.events.add(FrogPilotEventName.equinoxDpfStart)
+    elif self.equinox_dpf_regen == equinox_dpf.REGENERATING and dpf_regen == equinox_dpf.OFF and sm["frogpilotCarState"].equinoxEngineRpm > 0:
+      self.events.add(FrogPilotEventName.equinoxDpfEnd)
+    self.equinox_dpf_regen = dpf_regen
 
     turn_direction = sm["frogpilotModelV2"].turnDirection
     if frogpilot_toggles.equinox_lane_change and turn_direction in (TurnDirection.turnLeft, TurnDirection.turnRight):

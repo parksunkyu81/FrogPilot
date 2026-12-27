@@ -69,6 +69,11 @@ struct EquinoxHudData {
   // Tire pressures, whole psi, left front / right front / left rear / right rear; 0 unknown
   int tire_psi[4] = {0, 0, 0, 0};
 
+  // Particulate filter: regenerating and for how many whole minutes, else how full in % (0 unknown)
+  bool dpf_regen = false;
+  int dpf_minutes = 0;
+  int dpf_soot = 0;
+
   // Wheel
   float steering_angle = 0.0f;
   bool steering_pressed = false;

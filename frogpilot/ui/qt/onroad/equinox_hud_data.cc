@@ -103,6 +103,11 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
     d.tire_psi[i] = d.gear_seen ? static_cast<int>(std::lround(tire_kpa[i] / KPA_PER_PSI)) : 0;
   }
 
+  // Particulate filter box
+  d.dpf_regen = d.gear_seen && fp_car_state.getEquinoxDpfRegen() == 2;
+  d.dpf_minutes = static_cast<int>(fp_car_state.getEquinoxDpfRegenTime() / 60.0f);
+  d.dpf_soot = d.gear_seen ? fp_car_state.getEquinoxDpfSoot() : 0;
+
   // ACC tile: on while openpilot is engaged and MAIN has not paused the pedal, as 0.8.14 showed it.
   // Not carControl.longActive: that drops for every brake press, while openpilot stays engaged (TASK-269).
   d.long_active = d.engaged && !fp_car_state.getPauseLongitudinal();
