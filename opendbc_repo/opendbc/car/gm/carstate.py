@@ -238,6 +238,9 @@ class CarState(CarStateBase):
         known = tires_fresh and tires[f"{wheel}PressureInvalid"] == 0 and 0 < pressure < 1020
         setattr(self.fp_ret, f"equinoxTirePressure{wheel}", pressure if known else 0.)
 
+      self.fp_ret.equinoxFuelCounter = int(pt_cp.vl["EquinoxFuelUsed"]["FuelCounter"])
+      self.fp_ret.equinoxFuelLevel = pt_cp.vl["EquinoxFuelLevel"]["FuelLevel"]
+
     return ret
 
   @staticmethod
@@ -263,6 +266,8 @@ class CarState(CarStateBase):
     if CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC:
       pt_messages += [
         ("EquinoxTirePressure", float('nan')),
+        ("EquinoxFuelUsed", float('nan')),
+        ("EquinoxFuelLevel", float('nan')),
       ]
 
     loopback_messages = [

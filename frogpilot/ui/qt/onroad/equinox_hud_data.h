@@ -49,13 +49,14 @@ struct EquinoxHudData {
   // Device column right of the tiles (deviceState, the sidebar's TEMP / CPU /
   // MEMORY). Levels: 0 normal, 1 warning, 2 danger, as the sidebar colours them.
   bool device_seen = false;
-  int drive_time_s = 0;         // since the ignition came on, stops included
   int temp_c = 0;
   int cpu_pct = 0;
   int memory_pct = 0;
   int temp_level = 0;
   int cpu_level = 0;
   int memory_level = 0;
+
+  float fuel_level_pct = 0.0f;  // the tank, 0 unknown (연료 잔량, the 페달 상태 tile in P)
 
   // Gear / RPM tile column after 페달 상태 / 페달 강도 (TASK-250, TASK-275): frogpilotCarState's
   // Equinox gear (0 unknown), the gear being shifted to, and the engine speed

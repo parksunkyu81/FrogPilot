@@ -191,6 +191,7 @@ FrogPilotVehiclesPanel::FrogPilotVehiclesPanel(FrogPilotSettingsWindow *parent, 
 
     {"GMToggles", tr("General Motors Settings"), tr("<b>Settings that only work on Buick, Cadillac, Chevrolet, GMC, and Holden cars, covering pedal response on hills and how openpilot stops and starts.</b>"), ""},
     {"LongPitch", tr("Smooth Pedal Response on Hills"), tr("<b>Add gas going uphill and ease off going downhill, so openpilot holds a steady pace on hills instead of correcting after the car has already slowed down or sped up.</b><br><br>Slopes gentler than about 1% are ignored. The brakes get the same adjustment above about 22 mph, and it fades out as you slow to about 11 mph so stops feel the same as on flat ground."), ""},
+    {"EquinoxFuelPrice", tr("Fuel Price Per Liter"), tr("<b>What you pay for a liter of fuel, in won.</b><br><br>The summary shown when you shift into park uses it to work out what the drive cost. Leave it at 0 to show no cost."), ""},
     {"VoltSNG", tr("Stop-and-Go Hack"), tr("<b>Make the car pull away by itself after a full stop on a Chevrolet Volt, which does not do this from the factory.</b><br><br>Without it you have to press the gas or the resume button every time traffic moves off. Keep your foot near the brake the first few times so you can see how it behaves."), ""},
 
     {"HKGToggles", tr("Hyundai/Kia/Genesis Settings"), tr("<b>Settings that only work on Genesis, Hyundai, and Kia cars, covering a steering torque hack.</b><br><br>The steering hack only appears on cars using CAN-FD."), ""},
@@ -254,6 +255,25 @@ FrogPilotVehiclesPanel::FrogPilotVehiclesPanel(FrogPilotSettingsWindow *parent, 
         vehiclesLayout->setCurrentWidget(toyotaPanel);
       });
       vehicleToggle = toyotaButton;
+    } else if (param == "EquinoxFuelPrice") {
+      ButtonControl *fuelPriceButton = new ButtonControl(title, tr("ENTER"), desc);
+      QObject::connect(fuelPriceButton, &ButtonControl::clicked, [this]() {
+        const int current = params.getInt("EquinoxFuelPrice");
+        QString text = InputDialog::getText(tr("Enter the price of a liter of fuel in won"), this, "", false, 1, current > 0 ? QString::number(current) : "", 6).trimmed();
+        if (text.isEmpty()) {
+          return;
+        }
+
+        bool ok = false;
+        const int price = text.remove(",").toInt(&ok);
+        if (ok && price >= 0 && price < 10000) {
+          params.putInt("EquinoxFuelPrice", price);
+          updateFuelPrice();
+        } else {
+          ConfirmationDialog::alert(tr("Enter a number from 0 to 9999."), this);
+        }
+      });
+      vehicleToggle = fuelPriceButton;
     } else if (param == "ToyotaDoors") {
       std::vector<QString> lockToggles{"LockDoors", "UnlockDoors"};
       std::vector<QString> lockToggleNames{tr("Lock"), tr("Unlock")};
@@ -307,7 +327,8 @@ FrogPilotVehiclesPanel::FrogPilotVehiclesPanel(FrogPilotSettingsWindow *parent, 
       parentKeys.insert(param);
     }
 
-    if (ButtonControl *buttonControl = qobject_cast<ButtonControl*>(vehicleToggle)) {
+    ButtonControl *buttonControl = qobject_cast<ButtonControl*>(vehicleToggle);
+    if (buttonControl != nullptr && param != "EquinoxFuelPrice") {
       QObject::connect(buttonControl, &ButtonControl::clicked, [this]() {
         emit openSubPanel();
         openDescriptions(forceOpenDescriptions, toggles);
@@ -355,8 +376,14 @@ FrogPilotVehiclesPanel::FrogPilotVehiclesPanel(FrogPilotSettingsWindow *parent, 
   });
 }
 
+void FrogPilotVehiclesPanel::updateFuelPrice() {
+  const int price = params.getInt("EquinoxFuelPrice");
+  toggles["EquinoxFuelPrice"]->setValue(price > 0 ? tr("%1 won").arg(QLocale(QLocale::English).toString(price)) : tr("Not Set"));
+}
+
 void FrogPilotVehiclesPanel::showEvent(QShowEvent *event) {
   updateCarLabels();
+  updateFuelPrice();
 
   if (forceOpenDescriptions) {
     disableOpenpilotLong->showDescription();
@@ -430,7 +457,11 @@ void FrogPilotVehiclesPanel::updateToggles() {
       setVisible &= parent->hasOpenpilotLongitudinal;
     }
 
-    if (key == "HondaLowSpeedPedal") {
+    if (key == "EquinoxFuelPrice") {
+      setVisible &= parent->carFingerprint == "CHEVROLET_EQUINOX_CC";
+    }
+
+    else if (key == "HondaLowSpeedPedal") {
       setVisible &= parent->hasPedal;
     }
 

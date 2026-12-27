@@ -63,8 +63,9 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | BAT / CPU / AMB 온도 | batteryPercent, cpuTempC, ambientTempC | 없음 | D2 결정: 온도 칸 전체 삭제(drawThermal 옮기지 않음) |
 | 신호등 | controlsState.trafficState | 없음 | 삭제(TASK-088): redLight는 실제 빨간불이 아니라 '앞차 없이 모델이 멈추려 함'이고 실험 모드 칸 신호등 아이콘과 같은 값 |
 | 페달 신호 | carControl.actuatorsOutput.gas(0~0.85) | carOutput.actuatorsOutput.gas | §1-3 수정 필요 |
-| 페달 상태(화살표) | carState gas/brake, 명령 증감 | carState, carOutput, frogpilotCarState.equinoxParkBrake | 파킹(ParkBrakeSwActive)이 걸리고 페달을 안 밟으면 D에서는 오토홀드 (A)(미인게이지면 회색). 기어 P에서는 제목이 운행시간으로 바뀌고 시동 후 시간(47분, 1:23)이 나옴(deviceState.startedMonoTime, 2026-12-25) |
-| 타이어 공기압(경로 지도 바로 위, 왼쪽 끝 맞춤) | 없음(새로 추가, 2026-12-27) | frogpilotCarState.equinoxTirePressureLF/RF/LR/RR (kPa, CAN 0x52A 약 1Hz) | 차 그림과 네 바퀴 psi, 제목 없음. 30 미만 주황, 26 미만 빨강, 값이 없거나 10초 넘게 끊기면 회색 `--`. 바퀴 순서는 GM 저속 CAN 정의를 따른 것으로 계기판과 비교 전 |
+| 페달 상태(화살표) | carState gas/brake, 명령 증감 | carState, carOutput, frogpilotCarState.equinoxParkBrake | 파킹(ParkBrakeSwActive)이 걸리고 페달을 안 밟으면 D에서는 오토홀드 (A)(미인게이지면 회색). 기어 P에서는 제목이 연료 잔량으로 바뀌고 남은 리터(가득까지 부족한 리터)가 나옴: 12(40)L, 가득 52 L(frogpilotCarState.equinoxFuelLevel, CAN 0x4D1, 2026-12-27; 그전에는 운행시간) |
+| 타이어 공기압(온도·CPU·메모리 칸 오른쪽) | 없음(새로 추가, 2026-12-27) | frogpilotCarState.equinoxTirePressureLF/RF/LR/RR (kPa, CAN 0x52A 약 1Hz) | 차 그림과 네 바퀴 psi, 제목 없음. 30 미만 주황, 26 미만 빨강, 값이 없거나 10초 넘게 끊기면 회색 `--`. 바퀴 순서는 GM 저속 CAN 정의를 따른 것으로 계기판과 비교 전 |
+| 운행 요약 팝업(기어 P, 화면 맨 아래 회전 안내 자리) | 없음(새로 추가, 2026-12-27) | frogpilotCarState.equinoxTripMovingTime/Distance/Fuel, deviceState.startedMonoTime, 설정 EquinoxFuelPrice | `equinox_trip_summary.cc`. 총 운행·정지·운행 시간, 주행 거리, 연비, 연료비. P 1초 뒤 표시, 다른 기어·경고 알림·누르기로 숨김, 시동을 끈 뒤 30초 유지. 떠 있는 동안 회전 안내(ATC) 상자와 도로명은 그리지 않는다. 연료는 CAN 0x3F9 누적값이고 리터 환산(2^-23 L)은 추정이라 계기판과 비교 전 |
 | 조향 신호 | actuatorsOutput.steer ×300 | carOutput.actuatorsOutput.torque ×300(STEER_MAX 300) | |
 | ACC / LKAS | carControl.enabled/longActive, latActive | 같음(carControl) | |
 | TR 값 (제목 = 주행 성향) | controlsState.dynamicTRValue, FollowGapLevel | frogpilotPlan.tFollow, LongitudinalPersonality, frogpilotCarState.trafficModeEnabled | 탭: Traffic→Standard→Relaxed 순환. 세 단계 모두 저장(Traffic은 EquinoxTrafficMode) |

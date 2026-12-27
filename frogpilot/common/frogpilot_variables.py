@@ -883,6 +883,7 @@ SETTING_LABELS = {
   "DynamicPathWidth": {"name": "Dynamic Path Width"},
   "DynamicPedalsOnUI": {"name": "Gas / Brake Pedal Indicators (Dynamic)"},
   "EngageVolume": {"name": "Engage Volume", "unit": "%", "values": {0: "Muted", 101: "Auto"}},
+  "EquinoxFuelPrice": {"name": "Fuel Price Per Liter", "unit": " won", "values": {0: "Not Set"}},
   "EquinoxHud": {"name": "0.8.14 Driving Screen"},
   "EquinoxLaneChange": {"name": "Smart Lane Changes and Turns"},
   "EquinoxLaneChangeLowSpeed": {"name": "Nudge-Only Lane Changes Below", "unit": " km/h"},

@@ -9,6 +9,7 @@
 #include "selfdrive/ui/qt/util.h"
 #include "selfdrive/ui/qt/widgets/prime.h"
 
+#include "frogpilot/ui/qt/onroad/equinox_trip_summary.h"
 #include "frogpilot/ui/qt/widgets/drive_stats.h"
 #include "frogpilot/ui/qt/widgets/drive_summary.h"
 #include "frogpilot/ui/qt/widgets/model_review.h"
@@ -51,6 +52,9 @@ HomeWindow::HomeWindow(QWidget* parent) : QWidget(parent) {
   developer_sidebar = new DeveloperSidebar(this);
   main_layout->addWidget(developer_sidebar);
   developer_sidebar->setVisible(false);
+
+  // Equinox custom: floats over the driving screen and, after the ignition goes off, over home
+  equinox_trip_summary = new EquinoxTripSummary(this, sidebar);
 
   QObject::connect(frogpilotUIState(), &FrogPilotUIState::togglesUpdated, this, [this]() {
     if (uiState()->scene.started && frogpilotUIState()->frogpilot_scene.frogpilot_toggles.value(QLatin1String("debug_mode")).toBool()) {

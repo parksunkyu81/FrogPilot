@@ -262,6 +262,9 @@ BO_ 1001 ECMVehicleSpeed: 8 K20_ECM
  SG_ VehicleSpeed : 7|16@0+ (0.01,0) [0|0] "mph"  NEO
  SG_ VehicleSpeedLeft : 39|16@0+ (0.01,0) [0|0] "mph" NEO
 
+BO_ 1017 EquinoxFuelUsed: 8 K20_ECM
+ SG_ FuelCounter : 15|24@0+ (1,0) [0|16777215] ""  NEO
+
 BO_ 1033 ASCMKeepAlive: 7 NEO
  SG_ ASCMKeepAliveAllZero : 7|56@0+ (1,0) [0|0] ""  NEO
 
@@ -269,6 +272,9 @@ BO_ 1034 ASCM_40A: 7 K124_ASCM
 
 BO_ 1217 ECMEngineCoolantTemp: 8 K20_ECM
  SG_ EngineCoolantTemp : 23|8@0+ (1,-40) [0|0] "C"  NEO
+
+BO_ 1233 EquinoxFuelLevel: 8 K20_ECM
+ SG_ FuelLevel : 47|8@0+ (0.392157,0) [0|100] "%"  NEO
 
 BO_ 1249 VIN_Part2: 8 K20_ECM
  SG_ VINPart2 : 7|64@0+ (1,0) [0|0] ""  NEO
@@ -321,6 +327,8 @@ CM_ SG_ 562 FrictionBrakeUnavailable "1 when ACC brake control is unavailable. S
 CM_ SG_ 497 SystemPowerMode "Describes ignition";
 CM_ SG_ 497 SystemBackUpPowerMode "Describes ignition + preconditioning mode, noisy";
 CM_ SG_ 501 EquinoxGear "Equinox custom: the gear the transmission is in (1..), found from engine RPM / speed in 2026-12-15 logs";
+CM_ BO_ 1017 "Equinox custom: fuel used since some start, wraps about every 2 L; found by matching OBD PID 0x9D in the logs, see equinox_trip.py for the scale";
+CM_ BO_ 1233 "Equinox custom: tank level, found by its steady fall over the logs of 14 drives (50 % to 33 %); a full tank not yet seen";
 CM_ BO_ 1322 "Equinox custom: layout taken from Tire_Pressure_Sensors_LS in gm_global_a_lowspeed_1818125.dbc, which the logs fit; wheel order not yet compared with the cluster";
 CM_ SG_ 501 EquinoxGearTarget "Equinox custom: likely the gear being shifted to; equals EquinoxGear outside a shift";
 CM_ SG_ 501 PRNDL2 "When ManualMode is Active, Value is 13=L1 12=L2 11=L3 ... 5=Full 70kW Paddle Regen Unlocked for Gen2 Bolts 4=L10";

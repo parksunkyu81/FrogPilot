@@ -18,6 +18,8 @@
 
 #include "frogpilot/ui/qt/widgets/developer_sidebar.h"
 
+class EquinoxTripSummary;
+
 class OffroadHome : public QFrame {
   Q_OBJECT
 
@@ -78,6 +80,7 @@ private:
 
   // FrogPilot variables
   DeveloperSidebar *developer_sidebar;
+  EquinoxTripSummary *equinox_trip_summary;
 
   Params params;
 

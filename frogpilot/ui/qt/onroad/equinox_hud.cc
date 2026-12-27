@@ -16,6 +16,7 @@
 
 #include "common/timing.h"
 #include "frogpilot/ui/qt/onroad/equinox_paint_profile.h"
+#include "frogpilot/ui/qt/onroad/equinox_trip_summary.h"
 
 // Ported from the 0.8.14 EON fork's selfdrive/ui/qt/onroad.cc (NvgWindow::
 // drawHud, drawSpeed, drawSpeedLimit, drawBottomIcons, drawLead). The layout
@@ -62,13 +63,14 @@ static constexpr int TILE_LEFT = 30;
 static constexpr int CELL_W = 139;
 static constexpr int CELL_H = 136;
 static constexpr int DEVICE_STRIP_W = 2 * CELL_W;   // 278
-static constexpr int DEVICE_STRIP_H = 92;
+static constexpr int DEVICE_STRIP_H = 104;
 static constexpr int DEVICE_STRIP_HEAD = 33;
+static constexpr int DEVICE_TEMP_W = 100;           // TEMP's column, wider for its °C; CPU and MEM share the rest
+static constexpr int DEVICE_PCT_W = (DEVICE_STRIP_W - DEVICE_TEMP_W) / 2;
 static constexpr int DEVICE_STRIP_GAP = 12;
-// Tire pressures on top of the route map's place, at its left edge. Below
-// TIRE_LOW_PSI orange, below TIRE_DANGER_PSI red.
+// Tire pressures right of the strip, as tall as it and as the car drawn in it. Below TIRE_LOW_PSI orange, below TIRE_DANGER_PSI red.
 static constexpr int TIRE_BOX_W = 202;
-static constexpr int TIRE_BOX_H = 126;
+static constexpr int TIRE_BOX_H = DEVICE_STRIP_H;
 static constexpr int TIRE_LOW_PSI = 30;
 static constexpr int TIRE_DANGER_PSI = 26;
 // Narrower than this a sidebar is open (full screen 2141, with it 1835)
@@ -370,11 +372,15 @@ void EquinoxHud::draw(QPainter &p, const QRect &surface_rect) {
     drawBottomIcons(p);
     pp::sub_mark(pp::H_BOTTOM_ICONS);
     drawTurnInfo(p);   // after the CEM box is placed: turnBoxCentred keeps right of it
+    if (frogpilot_nvg != nullptr) {
+      const QRect box = turnBox();
+      EquinoxTripSummary::setBottomCentre(frogpilot_nvg->mapToGlobal(
+        origin_ + QPoint(std::lround((box.left() + box.width() / 2.0) * scale_), std::lround((box.top() + box.height()) * scale_))));
+    }
     pp::sub_mark(pp::H_TURN_INFO);
     drawRoadName(p);
     pp::sub_mark(pp::H_ROAD_NAME);
     drawRouteMap(p);
-    drawTirePressure(p);
     pp::sub_mark(pp::H_ROUTE_MAP);
     // Last, over everything: under the turn box and the map the glow barely showed
     drawBlindSpot(p);
@@ -876,7 +882,7 @@ static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColo
 // The car from above with each wheel's pressure beside it, whole psi, no title.
 // Wheels green, numbers white; both orange, then red, when low; grey "--" unknown.
 static void drawTireBox(QPainter &p, const QRectF &box, const int (&psi)[4]) {
-  constexpr qreal BODY_W = 52, BODY_H = 104, WHEEL_W = 13, WHEEL_H = 29;
+  constexpr qreal BODY_W = 52, BODY_H = TIRE_BOX_H, WHEEL_W = 13, WHEEL_H = 29;
   const QPointF c = box.center();
 
   p.setPen(Qt::NoPen);
@@ -1244,14 +1250,14 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
   const QRect c_state = cell(1, 0);
   if (data_.gear_shifter == static_cast<int>(cereal::CarState::GearShifter::PARK)) {
-    // The pedals do nothing in P: how long this drive has taken, "47분" or "1:23"
-    const int minutes = data_.drive_time_s / 60;
-    cellTitle(c_state, "운행시간");
-    if (minutes < 60) {
-      cellValue(c_state, QString("%1분").arg(minutes), QColor(255, 255, 255, 245), "88분");
+    // The pedals do nothing in P: litres left in the tank and, in brackets, litres missing to a full one
+    constexpr int TANK_LITERS = 52;
+    cellTitle(c_state, "연료 잔량");
+    if (data_.fuel_level_pct > 0.0f) {
+      const int left = std::clamp(static_cast<int>(std::lround(data_.fuel_level_pct / 100.0f * TANK_LITERS)), 0, TANK_LITERS);
+      cellValue(c_state, QString("%1(%2)L").arg(left).arg(TANK_LITERS - left), QColor(255, 255, 255, 245), "88(88)L");
     } else {
-      cellValue(c_state, QString("%1:%2").arg(minutes / 60).arg(minutes % 60, 2, 10, QChar('0')), QColor(255, 255, 255, 245),
-                minutes < 600 ? "8:88" : "88:88");
+      cellValue(c_state, "--", QColor(150, 150, 150), "88(88)L");
     }
   } else {
     cellTitle(c_state, "페달 상태");
@@ -1348,18 +1354,18 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
   // The strip above the tiles: TEMP / CPU / MEM.
   if (deviceColumnShown()) {
-    struct StripCol { const char *name; QString value; QColor color; };
-    constexpr int COL_PAD = 5;
+    struct StripCol { const char *name; QString value; QColor color; int w; };
+    constexpr int COL_PAD = 3;
     const int strip_top = tp_top - DEVICE_STRIP_GAP - DEVICE_STRIP_H;
-    // Name and value fitted to one of its three columns
-    const int temp_text_w = DEVICE_STRIP_W / 3 - 2 * COL_PAD;
+    // One name size and one value size for all three columns
+    const int temp_text_w = DEVICE_TEMP_W - 2 * COL_PAD;
     int name_pt = 21;
     for (; name_pt > 12; name_pt--) {
       configFont(p, TITLE_FONT, name_pt, "Bold");
       if (QFontMetrics(p.font()).horizontalAdvance("TEMP") <= temp_text_w) break;
     }
     // Sized for two digits; a rare 100 °C+ shrinks only its own column
-    const int value_pt = fitPt("88°C", 36, temp_text_w);
+    const int value_pt = std::min(fitPt("88°C", 41, temp_text_w), fitPt("88%", 41, DEVICE_PCT_W - 2 * COL_PAD));
     configFont(p, TITLE_FONT, name_pt, "Bold");
     const QRect name_ink = QFontMetrics(p.font()).tightBoundingRect("TEMP");
     configFont(p, "Open Sans", value_pt, "Bold");
@@ -1375,18 +1381,17 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
       p.setBrush(TITLE_BAND);
       p.drawRoundedRect(QRect(strip.left(), strip.top(), strip.width(), DEVICE_STRIP_HEAD), PANEL_R, PANEL_R);
       p.drawRect(QRect(strip.left(), strip.top() + PANEL_R, strip.width(), DEVICE_STRIP_HEAD - PANEL_R));
-      const int col_w = strip.width() / n;
-      const int text_w = col_w - 2 * COL_PAD;
-      for (int i = 0; i < n; i++) {
-        const int cx = strip.left() + col_w * i + col_w / 2;
+      int left = strip.left();
+      for (int i = 0; i < n; left += cols[i++].w) {
+        const int cx = left + cols[i].w / 2;
         if (i > 0) {
-          p.fillRect(QRect(strip.left() + col_w * i - 1, strip.top() + DEVICE_STRIP_HEAD + 8, 2,
+          p.fillRect(QRect(left - 1, strip.top() + DEVICE_STRIP_HEAD + 8, 2,
                            DEVICE_STRIP_H - DEVICE_STRIP_HEAD - 16), QColor(255, 255, 255, 50));
         }
         configFont(p, TITLE_FONT, name_pt, "Bold");
         p.setPen(TITLE_COLOR);
         p.drawText(QPointF(cx - QFontMetricsF(p.font()).horizontalAdvance(cols[i].name) / 2, name_base), cols[i].name);
-        configFont(p, "Open Sans", fitPt(cols[i].value, value_pt, text_w), "Bold");
+        configFont(p, "Open Sans", fitPt(cols[i].value, value_pt, cols[i].w - 2 * COL_PAD), "Bold");
         p.setPen(cols[i].color);
         p.drawText(QPointF(cx - QFontMetricsF(p.font()).horizontalAdvance(cols[i].value) / 2, value_base), cols[i].value);
       }
@@ -1397,12 +1402,14 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     // the left, in the tiles' look: a blue title band, the value below in the
     // status colour (green, yellow at 70 %, red at 85 % or hot).
     const StripCol device_cols[] = {
-      {"TEMP", QString::number(data_.temp_c) + "°C", LEVEL_COLORS[std::clamp(data_.temp_level, 0, 2)]},
-      {"CPU", QString::number(data_.cpu_pct) + "%", LEVEL_COLORS[std::clamp(data_.cpu_level, 0, 2)]},
-      {"MEM", QString::number(data_.memory_pct) + "%", LEVEL_COLORS[std::clamp(data_.memory_level, 0, 2)]},
+      {"TEMP", QString::number(data_.temp_c) + "°C", LEVEL_COLORS[std::clamp(data_.temp_level, 0, 2)], DEVICE_TEMP_W},
+      {"CPU", QString::number(data_.cpu_pct) + "%", LEVEL_COLORS[std::clamp(data_.cpu_level, 0, 2)], DEVICE_PCT_W},
+      {"MEM", QString::number(data_.memory_pct) + "%", LEVEL_COLORS[std::clamp(data_.memory_level, 0, 2)], DEVICE_PCT_W},
     };
     drawStrip(QRect(TILE_LEFT, strip_top, DEVICE_STRIP_W, DEVICE_STRIP_H), device_cols, 3);
 
+    drawTireBox(p, QRectF(TILE_LEFT + DEVICE_STRIP_W + DEVICE_STRIP_GAP, tp_top - DEVICE_STRIP_GAP - TIRE_BOX_H, TIRE_BOX_W, TIRE_BOX_H),
+                data_.tire_psi);
   }
 
   // Where the tappable tiles are, in widget pixels, for FrogPilotAnnotatedCameraWidget::mousePressEvent
@@ -1437,6 +1444,7 @@ void EquinoxHud::drawRoadName(QPainter &p) {
 
   frogpilot_nvg->equinoxRoadNameInHud = true;
   if (!frogpilot_nvg->frogpilot_toggles.value(QLatin1String("road_name_ui")).toBool()) return;
+  if (EquinoxTripSummary::onScreen()) return;   // in P it covers this
   if (frogpilot_nvg->roadName.isEmpty() || (turnInfoShown() && !turnBoxCentred())) return;
 
   p.setFont(InterFont(44, QFont::DemiBold));
@@ -1519,9 +1527,9 @@ QRect EquinoxHud::turnBox() const {
   return QRect((cem_right_ + right_box.left() - RIGHT_COLUMN_W) / 2, speed_panel_bottom_ - TURN_BOX_H, RIGHT_COLUMN_W, TURN_BOX_H);
 }
 
-// Only while a route is guided
+// Only while a route is guided. In P the trip summary takes its place.
 bool EquinoxHud::turnInfoShown() const {
-  return data_.nda_fresh && data_.go_pos_dist > 0 && data_.go_pos_time > 0 && width() >= 1200;
+  return !EquinoxTripSummary::onScreen() && data_.nda_fresh && data_.go_pos_dist > 0 && data_.go_pos_time > 0 && width() >= 1200;
 }
 
 // 0.8.14 drawTurnSignals: the blinker's lane-change stage as a label in a dark
@@ -1808,14 +1816,6 @@ QRect EquinoxHud::routeMapBox() const {
 void EquinoxHud::drawRouteMap(QPainter &p) {
   if (!data_.nda_fresh || fpsm_ == nullptr) return;
   route_map_.draw(p, routeMapBox(), (*fpsm_)["equinoxNavi"].getEquinoxNavi(), data_.lc_state, data_.lc_dir);
-}
-
-// Stays there without a map too. Hidden beside an open sidebar, where the map
-// reaches up to the buttons.
-void EquinoxHud::drawTirePressure(QPainter &p) {
-  if (!deviceColumnShown()) return;
-  const QRect map = routeMapBox();
-  drawTireBox(p, QRectF(map.left(), map.top() - ROUTE_MAP_BOX_GAP - TIRE_BOX_H, TIRE_BOX_W, TIRE_BOX_H), data_.tire_psi);
 }
 
 // 0.8.14 drawBlindSpot: Side Blind Zone Alert (carState.left/rightBlindspot)

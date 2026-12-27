@@ -71,10 +71,6 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   // Device column: the sidebar's values and limits (Sidebar::updateState)
   const auto &device_state = sm["deviceState"].getDeviceState();
   d.device_seen = sm.rcv_frame("deviceState") > 0;
-  // startedMonoTime is hardwared's time.monotonic(), 0 while offroad
-  const uint64_t started_ns = device_state.getStartedMonoTime();
-  const uint64_t now_ns = nanos_monotonic();
-  d.drive_time_s = started_ns > 0 && now_ns > started_ns ? static_cast<int>((now_ns - started_ns) / 1000000000ULL) : 0;
   d.temp_c = static_cast<int>(std::lround(device_state.getMaxTempC()));
   const auto cpu_loads = device_state.getCpuUsagePercent();
   int cpu_sum = 0;
@@ -95,6 +91,7 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.gear_shifter = static_cast<int>(car_state.getGearShifter());
   d.gear = fp_car_state.getEquinoxGear();
   d.gear_target = fp_car_state.getEquinoxGearTarget();
+  d.fuel_level_pct = d.gear_seen ? fp_car_state.getEquinoxFuelLevel() : 0.0f;
   d.park_brake = fp_car_state.getEquinoxParkBrake();
   d.engine_rpm = static_cast<int>(std::lround(fp_car_state.getEquinoxEngineRpm()));
 

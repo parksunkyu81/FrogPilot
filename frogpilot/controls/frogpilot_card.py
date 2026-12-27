@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import time
+
 import cereal.messaging as messaging
 
 from opendbc.car import create_button_events, structs
@@ -8,6 +10,7 @@ from openpilot.selfdrive.car.cruise import CRUISE_LONG_PRESS, ButtonType
 
 from openpilot.frogpilot.common import frogpilot_variables
 from openpilot.frogpilot.controls.lib.always_on_lateral import AlwaysOnLateral
+from openpilot.frogpilot.controls.lib.equinox_trip import EquinoxTrip
 
 class FrogPilotCard:
   def __init__(self, CP, FPCP, frogpilot_toggles):
@@ -26,6 +29,7 @@ class FrogPilotCard:
     # Equinox custom: Traffic is one of the four profiles of the HUD's TR tile, so it is kept like the others
     self.equinox_pedal = CP.openpilotLongitudinalControl and CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and CP.enableGasInterceptorDEPRECATED
     self.traffic_mode_enabled = bool(self.equinox_pedal and self.params.get_bool("EquinoxTrafficMode"))
+    self.equinox_trip = EquinoxTrip() if CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC else None
 
     self.accel_press_count = 0
     self.decel_press_count = 0
@@ -128,5 +132,12 @@ class FrogPilotCard:
     frogpilotCarState.pauseLongitudinal = self.pause_longitudinal or frogpilotCarState.pauseLongitudinal
     frogpilotCarState.trafficModeEnabled = self.traffic_mode_enabled
     frogpilotCarState.vEgo = carState.vEgo
+
+    # Equinox custom: totals of this drive for the summary shown in P
+    if self.equinox_trip is not None:
+      self.equinox_trip.update(time.monotonic(), carState.vEgo, carState.standstill, carState.canValid, frogpilotCarState.equinoxFuelCounter)
+      frogpilotCarState.equinoxTripMovingTime = self.equinox_trip.moving_time
+      frogpilotCarState.equinoxTripDistance = self.equinox_trip.distance
+      frogpilotCarState.equinoxTripFuel = self.equinox_trip.fuel
 
     return frogpilotCarState

@@ -62,6 +62,11 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   equinoxTirePressureRF @32 :Float32;
   equinoxTirePressureLR @33 :Float32;
   equinoxTirePressureRR @34 :Float32;
+  equinoxFuelCounter @35 :UInt32;  # Equinox custom: EquinoxFuelUsed as the car sends it, 24 bits, 0 not seen
+  equinoxTripMovingTime @36 :Float32;  # Equinox custom: this drive, s not at a standstill (equinox_trip.py)
+  equinoxTripDistance @37 :Float32;  # Equinox custom: this drive, m
+  equinoxTripFuel @38 :Float32;  # Equinox custom: this drive, L, 0 unknown
+  equinoxFuelLevel @39 :Float32;  # Equinox custom: tank level, %, 0 not seen
 
   enum DoorLockStatus {
     unavailable @0;

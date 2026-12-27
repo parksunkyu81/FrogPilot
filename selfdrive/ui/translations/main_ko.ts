@@ -5161,6 +5161,34 @@ Retry to avoid duplicates.</source>
         <source>&lt;b&gt;Extra hardware openpilot has found fitted to your car, such as a comma pedal, an SDSU, or a ZSS.&lt;/b&gt;&lt;br&gt;&lt;br&gt;openpilot works these out from your car's wiring on its own. "None" is not proof nothing is fitted. A comma pedal is only reported on cars that support one.</source>
         <translation>&lt;b&gt;openpilot이 차량에서 감지한 comma pedal, SDSU, ZSS 등의 추가 하드웨어를 표시합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;openpilot이 차량 배선을 통해 자동으로 판별합니다. "없음"이 실제로 아무 하드웨어도 장착되지 않았다는 증거는 아닙니다. comma pedal은 이를 지원하는 차량에서만 보고됩니다.</translation>
     </message>
+    <message>
+        <source>Fuel Price Per Liter</source>
+        <translation>연료 가격 (1리터당)</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;What you pay for a liter of fuel, in won.&lt;/b&gt;&lt;br&gt;&lt;br&gt;The summary shown when you shift into park uses it to work out what the drive cost. Leave it at 0 to show no cost.</source>
+        <translation>&lt;b&gt;연료 1리터의 가격(원)입니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;기어를 P에 넣으면 나오는 운행 요약에서 연료비를 계산할 때 씁니다. 0으로 두면 연료비를 표시하지 않습니다.</translation>
+    </message>
+    <message>
+        <source>ENTER</source>
+        <translation>입력</translation>
+    </message>
+    <message>
+        <source>Enter the price of a liter of fuel in won</source>
+        <translation>연료 1리터의 가격을 원 단위로 입력하세요</translation>
+    </message>
+    <message>
+        <source>Enter a number from 0 to 9999.</source>
+        <translation>0부터 9999까지의 숫자를 입력하세요.</translation>
+    </message>
+    <message>
+        <source>%1 won</source>
+        <translation>%1원</translation>
+    </message>
+    <message>
+        <source>Not Set</source>
+        <translation>입력 안 함</translation>
+    </message>
 </context>
 <context>
     <name>FrogPilotVisualsPanel</name>

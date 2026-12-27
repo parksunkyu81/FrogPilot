@@ -1,0 +1,53 @@
+#pragma once
+
+#include <QPoint>
+#include <QStringList>
+#include <QWidget>
+
+#include "common/params.h"
+
+// Equinox custom: this drive's times, distance, fuel economy and fuel cost, at the
+// bottom in place of the HUD's turn-info box and road name while the car is in P, and for 30 s after the ignition goes
+// off (the car is usually switched off within ten seconds of P). Gone at once in any
+// other gear, under an alert, or with a tap until the next P. The totals are
+// frogpilotCarState.equinoxTrip* (frogpilot/controls/lib/equinox_trip.py).
+class EquinoxTripSummary : public QWidget {
+public:
+  EquinoxTripSummary(QWidget *parent, QWidget *sidebar);
+
+  struct Trip {
+    int total_s = 0;        // since the ignition came on
+    float moving_s = 0.0f;
+    float distance_m = 0.0f;
+    float fuel_l = 0.0f;    // 0 unknown
+  };
+  static QStringList valuesOf(const Trip &trip, int won_per_liter);
+
+  // Between this and EquinoxHud, which leaves out what stood here while this is up
+  static bool onScreen() { return on_screen_; }
+  static void setBottomCentre(const QPoint &global) { bottom_centre_ = global; }
+
+protected:
+  void mousePressEvent(QMouseEvent *event) override;
+  void paintEvent(QPaintEvent *event) override;
+
+private:
+  void updateState();
+  void present();
+
+  static bool on_screen_;
+  static QPoint bottom_centre_;   // global, null until the HUD has been drawn
+
+  QWidget *sidebar_;
+  Params params_;
+
+  Trip trip_;
+  QStringList values_;
+  int won_per_liter_ = 0;
+  bool was_started_ = false;
+  bool equinox_ = false;
+  bool parked_ = false;
+  bool dismissed_ = false;
+  double park_since_ = 0.0;
+  double off_since_ = -1.0;
+};
