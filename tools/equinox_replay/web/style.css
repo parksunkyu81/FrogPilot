@@ -138,6 +138,9 @@ summary { cursor: pointer; font-size: 12px; color: var(--ink-2); }
 #problems h2 { font-size: 17px; }
 #problems-filter { margin-top: 8px; flex-wrap: wrap; }
 #problems-filter button { padding: 3px 10px; font-size: 13px; }
+#problems-day { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+#problems-day.on { border-color: var(--s1); font-weight: 600; }
+.moment-day { border-top: 1px solid var(--line); padding: 8px 0 3px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .problem { background: var(--surface); border-radius: 8px; margin-bottom: 6px; }
 .problem > .head { display: grid; grid-template-columns: 22px minmax(0, 1fr) 90px 90px 90px 28px; gap: 10px; align-items: center; padding: 9px 12px; }
 .problem.on { box-shadow: inset 3px 0 0 var(--s1); }

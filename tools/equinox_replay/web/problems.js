@@ -1,6 +1,6 @@
 "use strict";
 // Problems of every drive in one list, and the AI fix: choose, run, read the result, apply or throw away.
-let P = null, picked = new Set(), openKinds = new Set(), openCases = new Set(), area = "전체", recent = 10, job = null, jobTimer = 0;
+let P = null, picked = new Set(), openKinds = new Set(), openCases = new Set(), area = "전체", recent = 10, onDay = "", byDate = localStorage.getItem("problems-order") === "date", job = null, jobTimer = 0;
 const RUN = ["copy", "base", "ai", "verify", "push"], RUN_NAMES = ["코드 복사", "고치기 전 검사", "AI가 원인 분석과 수정", "고친 뒤 검사", "커밋과 푸시"], LIVE = [...RUN, "waiting", "removing"];
 const post = async (url, data) => {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data || {}) });
@@ -30,12 +30,24 @@ async function loadProblems() {
   drawProblems();
 }
 
-// the drives being looked at: the newest n, or all
+// a moment belongs to the day its drive began, as in the list of drives
+const NO_DAY = "날짜 모름";
+const dayOf = (x) => x.start ? x.label.slice(0, 10) : NO_DAY;
+const dayName = (d) => d === NO_DAY ? d : `${d} (${"일월화수목금토"[new Date(d + "T00:00").getDay()]})`;
+const newest = (a, b) => (b.start || 0) - (a.start || 0) || b.route.localeCompare(a.route) || b.t - a.t;
+const inOrder = (moments, usual) => byDate ? [...moments].sort(newest) : usual ? [...moments].sort(usual) : moments;
+// the rows of moments, with a line for every day when they are in the order of time
+function dayRows(moments, row) {
+  let last = null;
+  return moments.flatMap((m) => { const d = dayOf(m), head = byDate && !onDay && d !== last ? [el("div", { class: "moment-day" }, `${dayName(d)} · ${moments.filter((x) => dayOf(x) === d).length}번`)] : []; last = d; return [...head, row(m)]; });
+}
+
+// the drives being looked at: those of one day, the newest n, or all
 function shown() {
-  const routes = [...app.drives].filter((r) => r.start).sort((a, b) => b.start - a.start).map((r) => r.route), keep = recent ? new Set(routes.slice(0, recent)) : null;
+  const routes = [...app.drives].filter((r) => r.start).sort((a, b) => b.start - a.start).map((r) => r.route), few = recent ? new Set(routes.slice(0, recent)) : null;
+  const keep = onDay ? (m) => dayOf(m) === onDay : few ? (m) => few.has(m.route) : () => true;
   return P.problems.filter((p) => area === "전체" || p.area === area).map((p) => {
-    const moments = keep ? p.moments.filter((m) => keep.has(m.route)) : p.moments;
-    const aside = p.aside.filter((m) => !keep || keep.has(m.route)), again = moments.filter((m) => m.case === "again").length;
+    const moments = inOrder(p.moments.filter(keep)), aside = p.aside.filter(keep), again = moments.filter((m) => m.case === "again").length;
     return { ...p, moments, aside, again, worst: moments.filter((m) => m.level > 1).length, drives: new Set(moments.map((m) => m.route)).size };
   }).filter((p) => p.moments.length || p.aside.length).sort((a, b) => (b.again > 0) - (a.again > 0) || b.worst - a.worst || b.moments.length - a.moments.length);
 }
@@ -45,11 +57,12 @@ function drawProblems() {
   const list = shown(), fixed = P.problems.reduce((s, p) => s + p.fixed, 0), areas = ["전체", ...new Set(P.problems.map((p) => p.area))];
   $("problems-note").replaceChildren(el("small", {}, `정해진 기준값을 넘은 장면만 종류별로 모았습니다. 기준은 제목 아래에 있고, 많이 넘은 장면은 '심함'입니다. 종합 점수의 감점 장면과는 다릅니다. ATC 회전은 지금 코드로 다시 판정한 결과입니다. 이미 고친 장면과 코드로 고칠 수 없는 장면은 발생 횟수에서 뺐고, 문제를 펼치면 아래에 원인별로 보입니다.` + (fixed ? ` 차에서는 불합격이었지만 지금 코드에서 해결된 항목 ${fixed}개는 뺐습니다.` : "")));
   const button = (name, on, go) => el("button", { "aria-pressed": on, onclick: () => { go(); drawProblems(); } }, name);
-  $("problems-filter").replaceChildren(...[[5, "최근 주행 5개"], [10, "최근 주행 10개"], [0, "모든 주행"]].map(([n, name]) => button(name, recent === n, () => { recent = n; dropHidden(); })),
-    el("span", {}, " "), ...areas.map((a) => button(a, area === a, () => { area = a; dropHidden(); })));
+  $("problems-filter").replaceChildren(...[[5, "최근 주행 5개"], [10, "최근 주행 10개"], [0, "모든 주행"]].map(([n, name]) => button(name, !onDay && recent === n, () => { recent = n; onDay = ""; dropHidden(); })), dayPicker(),
+    el("span", {}, " "), ...areas.map((a) => button(a, area === a, () => { area = a; dropHidden(); })),
+    el("span", {}, " "), ...[[false, "심한 순"], [true, "날짜순"]].map(([x, name]) => button(name, byDate === x, () => { byDate = x; localStorage.setItem("problems-order", x ? "date" : "worst"); })));
   const top = $("problems-list");
   top.replaceChildren(...list.map(drawProblem));
-  if (!list.length) top.append(el("p", {}, "해당하는 문제가 없습니다."));
+  if (!list.length) top.append(el("p", {}, onDay ? "고른 날짜에는 해당하는 문제가 없습니다." : "해당하는 문제가 없습니다."));
   drawReasons(list);
   drawBar(list);
 }
@@ -69,6 +82,16 @@ function showLimits(s) {
   limitsState = s;
   const line = $("limits-state");
   if (line) line.textContent = s.busy ? `차 코드가 바뀌어 조향 힘 한계 장면을 다시 확인하는 중 ${s.done}/${s.total}` : s.error ? `다시 확인하지 못했습니다: ${s.error}` : "";
+}
+function dayPicker() {
+  const count = new Map(app.drives.map((r) => [dayOf(r), 0]));
+  for (const p of P.problems) if (area === "전체" || p.area === area) for (const m of p.moments) count.set(dayOf(m), (count.get(dayOf(m)) || 0) + 1);
+  if (onDay && !count.has(onDay)) count.set(onDay, 0);
+  const days = [...count.keys()].sort((a, b) => (a === NO_DAY) - (b === NO_DAY) || (a < b ? 1 : -1));
+  const box = el("select", { id: "problems-day", "aria-label": "날짜 고르기", class: onDay ? "on" : "", onchange: (e) => { onDay = e.target.value; dropHidden(); drawProblems(); $("problems-day").focus(); } },
+    el("option", { value: "" }, "날짜 고르기"), ...days.map((d) => el("option", { value: d }, `${dayName(d)} · ${count.get(d)}번`)));
+  box.value = onDay;
+  return box;
 }
 // what cannot be seen is not sent to the AI
 function dropHidden() { const seen = new Set(shown().flatMap((p) => p.moments.map((m) => m.key))); picked = new Set([...picked].filter((k) => seen.has(k))); }
@@ -98,7 +121,7 @@ function drawProblem(p) {
   const back = (m, on, name) => el("button", { onclick: async (e) => { say(""); e.target.disabled = true; try { await post("/api/problems/back", { key: m.key, on }); } catch (x) { say(x); } loadProblems(); } }, name);
   const again = (m) => canRedo(p.id) ? [el("button", { title: "작업 폴더의 지금 코드로 이 장면을 다시 달려 봅니다", onclick: () => startRedo([m.key]) }, "다시 돌리기")] : [];
   const small = (...parts) => { const text = parts.filter(Boolean).join(" · "); return text ? [el("small", { class: "why" }, text)] : []; };
-  if (p.moments.length) box.append(el("div", { class: "moments" }, ...p.moments.map((m) => {
+  if (p.moments.length) box.append(el("div", { class: "moments" }, ...dayRows(p.moments, (m) => {
     const c = el("input", { type: "checkbox", "aria-label": "이 장면 고르기", onchange: (e) => { e.target.checked ? picked.add(m.key) : picked.delete(m.key); drawProblems(); } });
     c.checked = picked.has(m.key);
     return el("div", { class: "moment" }, c, stamp(m), el("span", {}, m.text, ...(m.case === "again" ? [chip("again", "다시 발생")] : m.driven === "eased" ? [chip("checking", "코드가 바뀌어 되돌림")] : []),
@@ -106,10 +129,10 @@ function drawProblem(p) {
       el("span", { class: "num" + (m.level > 1 ? " worst" : "") }, m.level > 1 ? "심함" : ""), el("span", { class: "acts" }, ...(m.back ? [back(m, false, "되돌리기 취소")] : []), ...again(m), look(m)));
   })));
   for (const [id, name, about, mine] of asides()) {
-    const those = p.aside.filter(mine).sort((a, b) => (b.place || 0) - (a.place || 0)), key = p.id + id, on = openCases.has(key);
+    const those = inOrder(p.aside.filter(mine), (a, b) => (b.place || 0) - (a.place || 0)), key = p.id + id, on = openCases.has(key);
     if (!those.length) continue;
     box.append(el("div", { class: "aside" }, el("button", { class: "aside-head", "aria-expanded": on, onclick: () => { on ? openCases.delete(key) : openCases.add(key); drawProblems(); } }, `${on ? "▲" : "▼"} ${name} ${those.length}번`, el("small", {}, " " + about)),
-      ...(on ? those.map((m) => el("div", { class: "moment aside-row" }, el("span", { class: "tick" }, id === "solved" ? "✓" : ""), stamp(m), el("span", {}, m.text, ...small(m.why && m.by === "ai" ? "AI: " + m.why : m.why, fixText(m), m.note, m.place && `같은 곳에서 주행 ${m.place}개에 나옴`)),
+      ...(on ? dayRows(those, (m) => el("div", { class: "moment aside-row" }, el("span", { class: "tick" }, id === "solved" ? "✓" : ""), stamp(m), el("span", {}, m.text, ...small(m.why && m.by === "ai" ? "AI: " + m.why : m.why, fixText(m), m.note, m.place && `같은 곳에서 주행 ${m.place}개에 나옴`)),
         el("span", {}), el("span", { class: "acts" }, ...(m.sure ? [] : [back(m, true, "다시 문제로 보기")]), ...(p.replay ? [] : again(m)), look(m)))) : [])));
   }
   return box;
