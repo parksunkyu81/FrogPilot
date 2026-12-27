@@ -152,7 +152,7 @@ void AnnotatedCameraWidget::paintGL() {
   model.frogpilot_toggles = frogpilot_toggles;
 
   // Equinox custom: the 0.8.14 HUD (frogpilot/ui/qt/onroad/equinox_hud.cc) in place of the stock one.
-  // Updated before the model draws, which takes its lead box from it.
+  // Updated before the model draws, which takes its lead readout from it.
   const bool equinox_hud_on = frogpilot_toggles.value(QLatin1String("equinox_hud")).toBool();
   equinox_hud.frogpilot_nvg = frogpilot_nvg;
   model.equinox_hud = equinox_hud_on ? &equinox_hud : nullptr;

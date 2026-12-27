@@ -50,18 +50,20 @@ void ModelRenderer::draw(QPainter &painter, const QRect &surface_rect) {
     // FrogPilot variables
     frogpilot_nvg->leadTextRects.clear();
 
-    if (lead_one.getStatus() && equinox_hud != nullptr) {
-      drawEquinoxLead(painter, lead_one, lead_vertices[0], surface_rect, true);
-    } else if (lead_one.getStatus()) {
+    if (lead_one.getStatus()) {
       // FrogPilot variables
       QColor lead_color = lead_one.getModelProb() >= frogpilot_toggles.value(QLatin1String("lead_detection_probability")).toDouble() ? QColor(frogpilot_toggles.value(QLatin1String("lead_marker_color")).toString()) : frogpilot_nvg->whiteColor();
+      if (equinox_hud != nullptr) {
+        lead_color = equinox_hud->leadColor(true);
+      }
 
-      drawLead(painter, lead_one.getDRel(), lead_one.getVRel(), lead_one.getVLead(), lead_vertices[0], surface_rect, lead_color);
+      const QRectF marker = drawLead(painter, lead_one.getDRel(), lead_one.getVRel(), lead_one.getVLead(), lead_vertices[0], surface_rect, lead_color);
+      if (equinox_hud != nullptr) {
+        equinox_hud->drawLeadInfo(painter, marker, surface_rect);
+      }
     }
-    if (lead_two.getStatus() && (std::abs(lead_one.getDRel() - lead_two.getDRel()) > 3.0) && equinox_hud != nullptr) {
-      drawEquinoxLead(painter, lead_two, lead_vertices[1], surface_rect, false);
-    } else if (lead_two.getStatus() && (std::abs(lead_one.getDRel() - lead_two.getDRel()) > 3.0)) {
-      drawLead(painter, lead_two.getDRel(), lead_two.getVRel(), lead_two.getVLead(), lead_vertices[1], surface_rect, QColor(frogpilot_toggles.value(QLatin1String("lead_marker_color")).toString()));
+    if (lead_two.getStatus() && (std::abs(lead_one.getDRel() - lead_two.getDRel()) > 3.0)) {
+      drawLead(painter, lead_two.getDRel(), lead_two.getVRel(), lead_two.getVLead(), lead_vertices[1], surface_rect, equinox_hud != nullptr ? equinox_hud->leadColor(false) : QColor(frogpilot_toggles.value(QLatin1String("lead_marker_color")).toString()));
     }
 
     // FrogPilot variables
@@ -302,8 +304,8 @@ QColor ModelRenderer::blendColors(const QColor &start, const QColor &end, float 
       (1 - t) * start.alphaF() + t * end.alphaF());
 }
 
-void ModelRenderer::drawLead(QPainter &painter, float d_rel, float v_rel, float v_lead,
-                             const QPointF &vd, const QRect &surface_rect, QColor marker_color, bool adjacent) {
+QRectF ModelRenderer::drawLead(QPainter &painter, float d_rel, float v_rel, float v_lead,
+                               const QPointF &vd, const QRect &surface_rect, QColor marker_color, bool adjacent) {
   const float speedBuff = 10.;
   const float leadBuff = 40.;
 
@@ -324,31 +326,29 @@ void ModelRenderer::drawLead(QPainter &painter, float d_rel, float v_rel, float 
   float g_yo = sz / 10;
 
   QPointF glow[] = {{x + (sz * 1.35) + g_xo, y + sz + g_yo}, {x, y - g_yo}, {x - (sz * 1.35) - g_xo, y + sz + g_yo}};
-  painter.setBrush(QColor(218, 202, 37, 255));
+  // Equinox custom: with the HUD on, one plain colour with a dark outline; the theme's green ran into the path
+  const bool equinox_lead = equinox_hud != nullptr && !adjacent;
+  if (equinox_lead) {
+    painter.setPen(QPen(QColor(17, 17, 17), 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  }
+  painter.setBrush(equinox_lead ? marker_color : QColor(218, 202, 37, 255));
   painter.drawPolygon(glow, std::size(glow));
+  painter.setPen(Qt::NoPen);
 
   // chevron
   QPointF chevron[] = {{x + (sz * 1.25), y + sz}, {x, y}, {x - (sz * 1.25), y + sz}};
-  painter.setBrush(QColor(marker_color.red(), marker_color.green(), marker_color.blue(), fillAlpha));
-  painter.drawPolygon(chevron, std::size(chevron));
+  if (!equinox_lead) {
+    painter.setBrush(QColor(marker_color.red(), marker_color.green(), marker_color.blue(), fillAlpha));
+    painter.drawPolygon(chevron, std::size(chevron));
+  }
 
   // FrogPilot variables
-  if (frogpilot_toggles.value(QLatin1String("lead_info")).toBool()) {
+  // Equinox custom: with the HUD on, its pill under the lead's marker has these numbers
+  if ((adjacent || equinox_hud == nullptr) && frogpilot_toggles.value(QLatin1String("lead_info")).toBool()) {
     frogpilot_nvg->paintLeadMetrics(painter, adjacent, chevron, d_rel, v_lead);
   }
-}
 
-// Equinox custom: the 0.8.14 lead box (EquinoxHud::drawLeadBox), sized from this
-// projection's pixels per metre at the lead's distance.
-void ModelRenderer::drawEquinoxLead(QPainter &painter, const cereal::RadarState::LeadData::Reader &lead, const QPointF &vd,
-                                    const QRect &surface_rect, bool primary) {
-  const float d = std::max(lead.getDRel(), 1.0f);
-  const float y = -lead.getYRel();
-  QPointF left, right;
-  mapToScreen(d, y - 1.0f, path_offset_z, &left);
-  mapToScreen(d, y + 1.0f, path_offset_z, &right);
-  const float px_per_m = std::abs(right.x() - left.x()) / 2.0f;
-  equinox_hud->drawLeadBox(painter, vd, px_per_m, surface_rect, primary);
+  return QPolygonF({glow[0], glow[1], glow[2]}).boundingRect();
 }
 
 // Projects a point in car to space to the corresponding point in full frame image space.

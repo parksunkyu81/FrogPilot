@@ -73,7 +73,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | 속도 패널 100/58/80 | cruiseMaxSpeed / vEgo / applyMaxSpeed | carState.vCruiseCluster / vEgoCluster / frogpilotPlan.vCruise | 맨 아래 = 실제 목표(SLC·CSC·P2 감속 반영) |
 | 제한속도 표지 + 거리 | camLimitSpeed, camLimitSpeedLeftDist, section*, roadLimitSpeed | equinoxNavi. NDA가 없으면 frogpilotPlan.slcSpeedLimit | 표지는 하나만 그림 |
 | 핸들 아이콘 + 각도 | steeringAngleDeg | carState.steeringAngleDeg | 쉐보레 로고 이미지 복사 |
-| 앞차 박스 "32 meters / 53 km/h / 1.99 s" | radarState.leadOne, modelV2.leadsV3 | 같음 | FrogPilot 앞차 정보는 숨김 |
+| 앞차 정보 "32 미터 (목표: 30) / 53 km / 1.99 s" | radarState.leadOne | 같음, 목표 거리는 frogpilotPlan.desiredFollowDistance | 기본 쉐브론(간격에 따라 노랑·주황·빨강) 아래 검정 알약(색 상자는 2026-12-27 제거). FrogPilot 앞차 정보 글자는 숨김 |
 | 차선·경로 | drawLaneLines | **FrogPilot model.cc 유지** | 결정 D1 |
 | 조향 바(가로) / 신뢰도 공(세로) | drawSteerGauge, drawConfidenceGauge(lateralPlan.dProb) | 없음 | 2026-12-23 복원했다가 2026-12-24 요청으로 설정까지 삭제. 그 자리(실험 모드 칸과 오른쪽 열 사이)는 회전 안내 박스가 쓰고 경로 지도는 오른쪽 맨 아래. FrogPilot 도로명(mapdOut, 콤마 지도·GPS)은 길 안내가 없으면 같은 자리, 길 안내 중에는 박스 바로 위(사이드바를 열면 숨김). 박스 3행의 도로명은 티맵 값. 사이드바를 열면 자리가 좁아 박스는 오른쪽 아래, 지도는 그 위 |
 | 경로 지도(오른쪽 위) + "왼쪽 차로로" | route_map.cc, route_zoom.h | /dev/shm/route_map.bin, equinoxNavi, 차선변경 상태 = modelV2.meta.laneChangeState/Direction + frogpilotModelV2.equinox* | lateralPlan 대신 |
@@ -103,7 +103,7 @@ TmapNDA --HTTP 7713 POST(카카오 경로 좌표)--> equinox_nda --/dev/shm/rout
 | 순정 MAX·현재 속도(hud.cc) | 속도 패널과 중복 | 경고 배너(OnroadAlerts) |
 | FrogPilot 제한속도 표지·출처·대기 제한속도 | 표지 하나만 | 실험 모드 버튼, 화면 녹화·즉시 리플레이 버튼 |
 | 도로 이름 | 회전 박스에 있음 | 경로·차선 그리기(model.cc) |
-| 앞차 정보·쉐브론 | 앞차 박스와 중복 | 사각지대 경로 색(model.cc) |
+| 앞차 정보 글자(쉐브론은 표시) | 앞차 알약과 중복 | 사각지대 경로 색(model.cc) |
 | 개구리 깜빡이, 깜빡이·사각지대·조향 토크 테두리 | 0.8.14 깜빡이 띠 사용(U2: 조향 토크 테두리, U3: 나머지) | 정지 지점·CSC 표시(결정 D4) |
 | 페달 아이콘, 나침반, 날씨, 일시정지 아이콘, 정차 타이머, 성향 버튼 | 타일과 자리·뜻 중복 | |
 

@@ -21,7 +21,7 @@
 // constants therefore hold unchanged.
 //
 // U2: the left side (clock and info line, status tiles, speed panel, speed
-// limit board, NDA badge, wheel) and the lead box. The CEM and CSC boxes stay
+// limit board, NDA badge, wheel) and the lead readout. The CEM and CSC boxes stay
 // FrogPilot's, placed right of the wheel (CSC on top of CEM) through
 // equinoxCemPosition / equinoxCscPosition.
 // U3: the right side (route map, turn-info box), the blinker's lane-change
@@ -32,9 +32,9 @@ public:
   EquinoxHud();
   void updateState(const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles);
   void draw(QPainter &p, const QRect &surface_rect);
-  // ModelRenderer, in widget pixels: the 0.8.14 lead box around the lead at
-  // vd (its rear on the road), px_per_m wide per metre at that distance.
-  void drawLeadBox(QPainter &p, const QPointF &vd, float px_per_m, const QRect &surface_rect, bool primary) const;
+  // ModelRenderer, in widget pixels: the lead's numbers under its chevron
+  void drawLeadInfo(QPainter &p, const QRectF &marker, const QRect &surface_rect);
+  QColor leadColor(bool primary) const;
 
   FrogPilotAnnotatedCameraWidget *frogpilot_nvg = nullptr;
 
@@ -70,11 +70,11 @@ private:
   float scale_ = 1.0f;
   QPoint origin_;   // surface_rect.topLeft(), widget pixels
 
-  // Lead box readout and colour, worked out in updateState
+  // Lead readout and danger level, worked out in updateState, and which side of the chevron the readout is on
   QString lead_info_;
   int lead_danger_ = 0;
-  int lead_shown_level_ = 0;
   double lead_hold_since_ = 0.0;
+  bool lead_info_above_ = false;
 
   // 페달 상태 icon: 가속 at once, 가속 -> 감속 after a hold
   PedalIcon pedal_state_ = PedalIcon::Decel;

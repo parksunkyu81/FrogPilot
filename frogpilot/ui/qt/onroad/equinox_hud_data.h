@@ -106,9 +106,7 @@ struct EquinoxHudData {
   bool lead_status = false;
   float lead_d = 0.0f;
   float lead_v = 0.0f;
-  bool model_lead = false;
-  float model_lead_d = 0.0f;
-  float model_lead_v = 0.0f;
+  int lead_target_d = 0;   // the planner's following distance, m; 0 without one
 };
 
 void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles);

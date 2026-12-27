@@ -19,16 +19,15 @@ public:
 
   QJsonObject frogpilot_toggles;
 
-  // Equinox custom: set while the EquinoxHud toggle is on; its lead box replaces the chevron
+  // Equinox custom: set while the EquinoxHud toggle is on; it draws the lead's numbers under the chevron
   EquinoxHud *equinox_hud = nullptr;
 
 private:
   bool mapToScreen(float in_x, float in_y, float in_z, QPointF *out);
   void mapLineToPolygon(const cereal::XYZTData::Reader &line, float y_off, float z_off,
                         QPolygonF *pvd, int max_idx, bool allow_invert = true);
-  void drawEquinoxLead(QPainter &painter, const cereal::RadarState::LeadData::Reader &lead, const QPointF &vd,
-                       const QRect &surface_rect, bool primary);
-  void drawLead(QPainter &painter, float d_rel, float v_rel, float v_lead, const QPointF &vd, const QRect &surface_rect, QColor marker_color, bool adjacent = false);
+  // Returns the marker's bounds
+  QRectF drawLead(QPainter &painter, float d_rel, float v_rel, float v_lead, const QPointF &vd, const QRect &surface_rect, QColor marker_color, bool adjacent = false);
   void update_leads(const cereal::RadarState::Reader &radar_state, const cereal::XYZTData::Reader &line);
   void update_model(const cereal::ModelDataV2::Reader &model, const cereal::RadarState::LeadData::Reader &lead, float height);
   void drawLaneLines(QPainter &painter);

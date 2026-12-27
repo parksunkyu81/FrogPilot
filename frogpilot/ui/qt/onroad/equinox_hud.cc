@@ -264,32 +264,21 @@ void EquinoxHud::updateState(const UIState &s, const FrogPilotUIState &fs, const
   if (data_.lead_status) {
     const float d_rel = std::max(data_.lead_d, 0.0f);
     const float v_lead = std::max(data_.lead_v, 0.0f);
-    if (data_.v_ego > 1.0f) {
-      lead_info_ = QString::asprintf("%.0f meters | %.0f km/h | %.2f s", d_rel, v_lead * MS_TO_KPH, d_rel / data_.v_ego);
-    } else {
-      lead_info_ = QString::asprintf("%.0f meters | %.0f km/h | -- s", d_rel, v_lead * MS_TO_KPH);
-    }
+    // "60 미터 (목표: 64) | 98 km | 1.54 s"; no target while the planner has none
+    lead_info_ = QString::asprintf("%.0f 미터", d_rel);
+    if (data_.lead_target_d > 0) lead_info_ += QString::asprintf(" (목표: %d)", data_.lead_target_d);
+    lead_info_ += QString::asprintf(" | %.0f km | ", v_lead * MS_TO_KPH);
+    lead_info_ += data_.v_ego > 1.0f ? QString::asprintf("%.2f s", d_rel / data_.v_ego) : QString("-- s");
   }
 
-  // Danger level for the lead box: 0 cyan, 1 orange, 2 red. Time gap under
+  // Danger level for the lead's colour: 0 yellow, 1 orange, 2 red. Time gap under
   // 1.2 / 0.8 s or time to collision under 4 / 2.5 s; near standstill orange
   // inside 2 m. A drop to a safer colour holds 0.5 s, a rise shows at once.
   {
     int raw = 0;
-    bool have = false;
-    float d = 0.0f, v_lead = 0.0f;
     if (data_.lead_status) {
-      d = data_.lead_d;
-      v_lead = data_.lead_v;
-      have = true;
-    } else if (data_.model_lead) {
-      d = data_.model_lead_d;
-      v_lead = data_.model_lead_v;
-      have = true;
-    }
-    if (have) {
-      d = std::max(d, 0.0f);
-      const float closing = data_.v_ego - v_lead;
+      const float d = std::max(data_.lead_d, 0.0f);
+      const float closing = data_.v_ego - data_.lead_v;
       const float ttc = closing > 0.5f ? d / closing : 1e3f;
       if (data_.v_ego > 1.0f) {
         const float gap = d / data_.v_ego;
@@ -300,11 +289,10 @@ void EquinoxHud::updateState(const UIState &s, const FrogPilotUIState &fs, const
       }
     }
     const double now = millis_since_boot();
-    if (raw >= lead_shown_level_ || now - lead_hold_since_ >= 500.0) {
-      lead_shown_level_ = raw;
+    if (raw >= lead_danger_ || now - lead_hold_since_ >= 500.0) {
+      lead_danger_ = raw;
       lead_hold_since_ = now;
     }
-    lead_danger_ = lead_shown_level_;
   }
 
   if (frogpilot_nvg != nullptr) {
@@ -1406,40 +1394,45 @@ void EquinoxHud::drawRoadName(QPainter &p) {
   p.drawText(strip, Qt::AlignCenter, name);
 }
 
-// The lead as a rectangle outline in its danger colour, with the distance /
-// speed / gap pill in the middle (0.8.14 drawLead). Widget pixels.
-void EquinoxHud::drawLeadBox(QPainter &p, const QPointF &vd, float px_per_m, const QRect &surface_rect, bool primary) const {
-  const float bw = std::clamp(px_per_m * 2.4f, 90.0f, 760.0f);
-  const float bh = std::clamp(px_per_m * 1.9f, 70.0f, 600.0f);
-  const float cx = std::clamp(static_cast<float>(vd.x()), bw / 2, std::max(bw / 2, surface_rect.width() - bw / 2));
-  // vd is the lead's rear on the road: the box's bottom edge.
-  const float bottom = std::fmin(surface_rect.height() - 8.0f, static_cast<float>(vd.y()));
-  const float top = bottom - bh;
-  const float left = cx - bw / 2;
+// The chevron's colour: the danger level for the car ahead, yellow for the one beyond it
+QColor EquinoxHud::leadColor(bool primary) const {
+  static const QColor kColors[3] = {QColor(255, 214, 10), QColor(255, 150, 0), QColor(255, 45, 45)};
+  return kColors[primary ? std::clamp(lead_danger_, 0, 2) : 0];
+}
 
-  static const QColor kColors[3] = {QColor(0, 220, 230), QColor(255, 150, 0), QColor(255, 45, 45)};
-  static const int kWidths[3] = {9, 10, 13};
-  const int danger = primary ? std::clamp(lead_danger_, 0, 2) : 0;
+// The lead's distance / speed / gap in a black pill edged in its colour, under its chevron
+// (ModelRenderer::drawLead). Where that would run into the road name or the
+// turn-info box, drawn later on top, it goes above the chevron instead.
+void EquinoxHud::drawLeadInfo(QPainter &p, const QRectF &marker, const QRect &surface_rect) {
+  if (lead_info_.isEmpty()) return;
+  constexpr int GAP = 10;
+  constexpr int ROAD_NAME_H = 72;     // drawRoadName's strip
+  constexpr int RETURN_ROOM = 30;     // back under the chevron only with this much to spare, so it does not flicker
 
   p.save();
-  p.setBrush(Qt::NoBrush);
-  p.setPen(QPen(kColors[danger], kWidths[danger], Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-  p.drawRoundedRect(QRectF(left, top, bw, bh), 6, 6);
+  configFont(p, "Open Sans", 40, "Bold");
+  const QFontMetrics metrics(p.font());
+  const int pill_w = metrics.horizontalAdvance(lead_info_) + 47;
+  const int pill_h = metrics.height() + 17;
 
-  if (primary && !lead_info_.isEmpty()) {
-    configFont(p, "Open Sans", 40, "Bold");
-    const QFontMetrics metrics(p.font());
-    const int pill_w = metrics.horizontalAdvance(lead_info_) + 47;
-    const int pill_h = metrics.height() + 17;
-    QRect pill(static_cast<int>(cx - pill_w / 2.0f), static_cast<int>((top + bottom) / 2.0f - pill_h / 2.0f), pill_w, pill_h);
-    pill.moveLeft(std::clamp(pill.left(), 12, std::max(12, surface_rect.width() - pill.width() - 12)));
-
-    p.setPen(QPen(QColor(255, 255, 255, 200), 2));
-    p.setBrush(QColor(0, 125, 60, 235));
-    p.drawRoundedRect(pill, pill_h / 2.0, pill_h / 2.0);
-    p.setPen(QColor(255, 255, 255));
-    p.drawText(pill, Qt::AlignCenter, lead_info_);
+  // Laid out by the last drawn frame
+  int limit = surface_rect.bottom() - GAP;
+  if (speed_panel_bottom_ > 0) {
+    const int strip_bottom = turnInfoShown() ? turnBox().top() - ROUTE_MAP_BOX_GAP : speed_panel_bottom_;
+    limit = std::min(limit, origin_.y() + static_cast<int>((strip_bottom - ROAD_NAME_H) * scale_) - GAP);
   }
+  const int below = static_cast<int>(marker.bottom()) + GAP;
+  lead_info_above_ = below + pill_h > limit - (lead_info_above_ ? RETURN_ROOM : 0);
+  const int top = lead_info_above_ ? std::min(static_cast<int>(marker.top()) - GAP, limit) - pill_h : below;
+
+  QRect pill(static_cast<int>(marker.center().x() - pill_w / 2.0), top, pill_w, pill_h);
+  pill.moveLeft(std::clamp(pill.left(), 12, std::max(12, surface_rect.width() - pill.width() - 12)));
+
+  p.setPen(QPen(leadColor(true), 4));
+  p.setBrush(QColor(17, 17, 17, 235));
+  p.drawRoundedRect(pill, pill_h / 2.0, pill_h / 2.0);
+  p.setPen(QColor(255, 255, 255));
+  p.drawText(pill, Qt::AlignCenter, lead_info_);
   p.restore();
 }
 

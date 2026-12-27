@@ -159,10 +159,7 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.lead_status = lead_one.getStatus();
   d.lead_d = lead_one.getDRel();
   d.lead_v = lead_one.getVLead();
-  const auto &leads = sm["modelV2"].getModelV2().getLeadsV3();
-  d.model_lead = leads.size() > 0 && leads[0].getProb() > 0.5f && leads[0].getX().size() > 0 && leads[0].getV().size() > 0;
-  d.model_lead_d = d.model_lead ? leads[0].getX()[0] : 0.0f;
-  d.model_lead_v = d.model_lead ? leads[0].getV()[0] : 0.0f;
+  d.lead_target_d = static_cast<int>(frogpilot_plan.getDesiredFollowDistance());
 }
 
 QColor equinoxLaneStageColor(int stage) {
