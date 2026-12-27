@@ -172,7 +172,9 @@ class SelfdriveD:
 
     self.frogpilot_events_prev = []
 
-    self.hidden_events = set()
+    # Equinox custom: "Steer Assist Unavailable Below 10 km/h" never shows. The owner does not need it, before setting off
+    # or on the road; equinoxHoldWheel still says when the steering is about to switch off with the wheel turned.
+    self.hidden_events = {EventName.belowSteerSpeed} if self.equinox_car else set()
     self.shown_events = set()
 
     self.has_menu = self.CP.brand == "gm" and self.CP.carFingerprint not in CC_ONLY_CAR
