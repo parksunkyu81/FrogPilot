@@ -490,14 +490,15 @@ def equinox_atc_slow_voice_alert(CP: car.CarParams, CS: car.CarState, sm: messag
 
 def equinox_navi_link_alert(state: str, atc: bool, camera: bool) -> Alert:
   # Not an event: selfdrived hands it to its alert manager, so cereal keeps its event list
-  # (equinox_navi_link.EquinoxNaviLink). One alert_type, so "back" takes the place of "lost".
-  if state == "lost":
+  # (equinox_navi_link.EquinoxNaviLink). One alert_type, so "back" takes the place of "lost", "linked" of "none".
+  if state in ("lost", "none"):
     stopped = "ATC와 카메라 감속이" if atc and camera else "ATC가" if atc else "카메라 감속이" if camera else ""
-    alert = Alert("내비 연결이 끊겼습니다", f"{stopped} 멈췄습니다" if stopped else "",
+    text1, verb = ("내비 연결이 끊겼습니다", "멈췄습니다") if state == "lost" else ("내비가 연결되지 않았습니다", "안 됩니다")
+    alert = Alert(text1, f"{stopped} {verb}" if stopped else "",
                   AlertStatus.userPrompt, AlertSize.mid if stopped else AlertSize.small,
                   Priority.LOW, VisualAlert.none, AudibleAlert.none, 5.)
   else:
-    alert = Alert("내비가 다시 연결됐습니다", "",
+    alert = Alert("내비가 다시 연결됐습니다" if state == "back" else "내비가 연결됐습니다", "",
                   AlertStatus.normal, AlertSize.small,
                   Priority.LOW, VisualAlert.none, AudibleAlert.none, 2.5)
   alert.alert_type = f"equinoxNaviLink/{ET.PERMANENT}"

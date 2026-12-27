@@ -6,7 +6,8 @@ normalize_road_limit, NaviInfo, NdaLinkLog, SectionLog) and route_map.py, copied
 TmapNDA app talks to the comma 3 exactly as it did to the EON: UDP 2843 in, the
 'EON:ROAD_LIMIT_SERVICE:v1' announcement and replies on 2899, the route POSTed to HTTP 7713.
 What changed (docs/equinox/hud_port_design.md, section 2.1):
-  - no Wi-Fi recovery (wpa_cli / svc wifi were EON-only) and no attempt to bind port 843;
+  - the EON's Wi-Fi recovery (wpa_cli / svc wifi) is equinox_navi_reconnect.py here, and there is no attempt to
+    bind port 843;
   - the phone's GPS request is answered from the comma 3 GPS (gpsLocationExternal or gpsLocation);
   - the message is equinoxNavi, not roadLimitSpeed; roadLimitSpeed stays 0 as in 0.8.14;
   - the auto turn control (AtcRunner) reads EquinoxAtc / EquinoxAtcTurnSpeed / EquinoxAtcTurnEnd /
@@ -34,6 +35,7 @@ from openpilot.common.params import Params
 
 from openpilot.frogpilot.controls.lib.equinox_auto_turn_control import AUTO_DECEL_FALLBACK, AutoTurnControl, DEFAULT_MODE, \
   DEFAULT_SPEED_TURN, DEFAULT_TURN_END, NO_LIMIT_KPH, STALE_S as ATC_STALE_S, auto_decel_rate
+from openpilot.frogpilot.system.equinox_navi_reconnect import NaviReconnect, SWEEP_PACE_S, Wifi, sweep_targets
 
 try:
   import fcntl
@@ -160,6 +162,7 @@ RX_STATS_WINDOW_S = 60.
 RX_STATS_LONG_GAP_S = 1.5   # TmapNda sends about 2 road_limit packets a second
 ANNOUNCE_MAX_NEIGHBOURS = 16
 LAST_PEER_PATH = os.getenv("NDA_LAST_PEER_PATH", os.path.join(LOG_DIR, "nda_last_peer"))
+NETWORKS_PATH = os.getenv("NDA_NETWORKS_PATH", os.path.join(LOG_DIR, "nda_networks"))
 NDA_LINK_LOG_PATH = os.getenv("NDA_LINK_LOG_PATH", os.path.join(LOG_DIR, "nda_link.jsonl"))
 NDA_LINK_LOG_MAX_BYTES = 512 * 1024
 PEERS_MAX = 4               # phones remembered, one per network in practice
@@ -415,6 +418,16 @@ class RoadLimitSpeedServer:
 
       except Exception as e:
         self.link_log.event('bcast_thread_exit', err=str(e)[:80])
+
+  def announce_all(self):
+    """The announcement to every address of our subnet (equinox_navi_reconnect: about 1 s, not from the main loop)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+      for ip in sweep_targets(self.get_iface_addr(), self.peers):
+        try:
+          sock.sendto(SERVICE_ANNOUNCEMENT, (ip, Port.BROADCAST_PORT))
+        except OSError:
+          pass
+        time.sleep(SWEEP_PACE_S)
 
   def send_sdp(self, sock):
     try:
@@ -834,7 +847,7 @@ SDP_INTERVAL_S = 1.0
 CARSTATE_STALE_S = 1.0
 
 
-def fill_navi(msg, server, turn_guide, route_map, now):
+def fill_navi(msg, server, turn_guide, route_map, now, link_retry=0):
   msg.active = _i16(server.active)
   # TmapNda's road_limit_speed is not taken (0.8.14, 2026-11-27): during route guidance TmapNda
   # can keep sending one value for kilometres. roadLimitSpeed stays 0.
@@ -848,6 +861,7 @@ def fill_navi(msg, server, turn_guide, route_map, now):
   msg.camSpeedFactor = CAMERA_SPEED_FACTOR
   msg.bumpLeftDist = max(0, _i16(server.get_limit_val("bump_dist", 0)))
   msg.lastPacketAgeS = float(min(now - server.last_rx, 1e4)) if server.last_rx > 0 else -1.
+  msg.linkRetry = link_retry
   turn_guide.fill(msg)
   if route_map is not None:
     route_map.fill(msg, now)
@@ -860,6 +874,7 @@ def main():
   turn_guide = AtcRunner()
   server.navi_ref = turn_guide.navi
   section_log = SectionLog()
+  reconnect = NaviReconnect(server.announce_all, lambda: server.last_rx, server.link_log.event, NETWORKS_PATH, Wifi(WIFI_IFACE))
   route_map = None
   if RouteMap is not None:
     try:
@@ -912,13 +927,14 @@ def main():
           frame += 1
           if frame % PUBLISH_EVERY == 0:
             dat = messaging.new_message('equinoxNavi')
-            fill_navi(dat.equinoxNavi, server, turn_guide, route_map, now)
+            fill_navi(dat.equinoxNavi, server, turn_guide, route_map, now, reconnect.state)
             pm.send('equinoxNavi', dat)
 
           if now - last_sdp_t >= SDP_INTERVAL_S:
             last_sdp_t = now
             server.send_sdp(sock)
           server.check()
+          reconnect.update(now - carstate_t <= CARSTATE_STALE_S)
         except Exception as e:
           # One bad iteration must not end the process.
           now = sec_since_boot()

@@ -594,11 +594,14 @@ class SelfdriveD:
     frogpilot_alerts = self.frogpilot_events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
                                                                                                     self.state_machine.soft_disable_timer, pers,
                                                                                                     self.frogpilot_toggles])
-    # Equinox custom: the TmapNDA phone link dropped, or is back (10 Hz)
+    # Equinox custom: the TmapNDA phone link dropped or never came, or is there (again) (10 Hz)
     if self.equinox_car and self.frogpilot_toggles.equinox_nda and self.sm.frame % 10 == 0:
-      state = self.equinox_navi_link.update(time.monotonic(), self.sm.recv_time['equinoxNavi'], self.sm['equinoxNavi'].lastPacketAgeS, CS.vEgo)
-      if state is not None:
-        frogpilot_alerts.append(equinox_navi_link_alert(state, self.frogpilot_toggles.equinox_atc > 0, self.frogpilot_toggles.equinox_camera))
+      navi = self.sm['equinoxNavi']
+      state = self.equinox_navi_link.update(time.monotonic(), self.sm.recv_time['equinoxNavi'], navi.lastPacketAgeS, CS.vEgo, navi.linkRetry)
+      atc, camera = self.frogpilot_toggles.equinox_atc > 0, self.frogpilot_toggles.equinox_camera
+      # a drive that never had the phone only matters to what needs it
+      if state in ("lost", "back") or (state is not None and (atc or camera)):
+        frogpilot_alerts.append(equinox_navi_link_alert(state, atc, camera))
     # Equinox custom: lifting the pedal is not enough for the camera ahead, the driver has to brake (10 Hz)
     if self.equinox_car and self.frogpilot_toggles.equinox_camera and self.sm.frame % 10 == 0:
       plan = self.sm['frogpilotPlan']

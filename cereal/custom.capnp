@@ -523,6 +523,7 @@ struct EquinoxNavi @0xb057204d7deadf3f {
   atcTargetTurnInfo @28 :Int16;
 
   lastPacketAgeS @29 :Float32;  # seconds since the last TmapNDA packet, -1 none since start
+  linkRetry @30 :UInt8;  # 0 linked or car off, 1 trying to get the phone back, 2 tried, still not linked
 }
 
 struct CustomReserved15 @0xbd443b539493bc68 {
