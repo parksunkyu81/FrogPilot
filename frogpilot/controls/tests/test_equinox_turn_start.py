@@ -328,6 +328,49 @@ def test_cancelled_turn_stays_off_otherwise(side):
   assert not cancelled(side).drive(2., 14., wheel=30., blinker=False)
 
 
+# ── a lane change the other way on the approach ──
+
+def moved_away(side, atc="atc"):
+  """The other blinker for 3 s, 165 m before the turn (00000056 508-514 s), then off until 45 m."""
+  car = Car(-side, 0., atc="none")
+  kind = f"{atc} {'left' if side > 0 else 'right'}"
+  for blinker in (False, True, False):
+    for _ in range(round((3. if blinker else 1.) / DT_MDL)):
+      CS = SimpleNamespace(vEgo=24. / 3.6, aEgo=0., leftBlinker=blinker and side < 0, rightBlinker=blinker and side > 0,
+                           steeringPressed=False, steeringTorque=0., steeringAngleDeg=0., leftBlindspot=False, rightBlindspot=False)
+      car.dh.update_frogpilot(CS, True, 1., model(), TOGGLES, kind, 165., lat_engaged=True)
+      assert car.dh.turn_latched == ed.TURN_NONE
+  assert car.dh.atc_active == 2
+  car.side, car.atc, car.dist = side, atc, 45.
+  return car
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_blinker_toward_the_turn_takes_back_the_cancel(side):
+  car = moved_away(side)
+  car.last_lane = True
+  assert not car.drive(1.5, 18., blinker=False)       # still cancelled without the driver's blinker
+  assert car.dh.atc_active == 2
+  assert car.drive(0.3, 18.) and not car.dh.turn_by_driver
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_blinker_after_a_cancel_waits_for_the_point_from_an_inner_lane(side):
+  car = moved_away(side)
+  car.atc = "turn"
+  near = ed.turn_start_m(18. / 3.6, right=side < 0)
+  while car.dist > near + 0.5:
+    assert not car.drive(DT_MDL, 18.)
+  assert car.drive(0.3, 18.)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_fork_stays_cancelled_after_the_other_blinker(side):
+  car = moved_away(side, atc="fork")
+  car.drive(0.5, 18.)
+  assert car.dh.atc_active == 2
+
+
 # ── the navigation moved on before the cancelled turn was made ──
 
 def cancelled_then_moved_on(side):

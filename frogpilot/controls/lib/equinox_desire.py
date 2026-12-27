@@ -768,7 +768,8 @@ class DesireHelper:
       Bluetooth requests, the lever counters and the App LANECHANGE command
       -- none exist on this car.
   A driver blinker opposite to the ATC side cancels ATC until the navigation
-  instruction changes (carrot's atc_active = 2) and hands back to the legacy path.
+  instruction changes (carrot's atc_active = 2) and hands back to the legacy path;
+  before a turn, the driver's blinker on the turn's side ends that cancel.
 
   Departure from carrot: an ATC lane change (fork / pre-turn lane) never starts
   on the navigation alone. carrot lights the lamp itself; this car cannot
@@ -1646,6 +1647,11 @@ class DesireHelper:
     self.atc_side = side
     if driver_blinker_state == BLINKER_NONE:
       self.atc_stale_blinker = BLINKER_NONE
+    # The driver's blinker on the turn's own side takes back an earlier cancel by the other one. 00000056 at 508-534 s:
+    # a move to the right 167 m before a left turn cancelled "atc left" for good, so in the replay the left
+    # blinker 44 m out gave no signal until the car was already turning. Turns only: at a fork that blinker is a lane change.
+    if self.atc_active == 2 and driver_blinker_state != BLINKER_NONE and driver_blinker_state == self._atc_turn_side(atc_type):
+      self.atc_active = 0
 
     if atc_type in ("turn left", "turn right"):
       if self.atc_active != 2:
