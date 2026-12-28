@@ -2,7 +2,8 @@
 """Equinox custom: remembers, place by place, where the driver changes lanes before a navigation turn.
 
 docs/equinox/lane_memory_design.md (2nd edition). A place is one stretch of road before one turn where the car really crossed a lane
-line toward the turn. A place where that happened often enough is "ready"; a ready place the owner approved is "on". With
+line toward the turn. A place where that happened often enough is "ready". At a ready place it writes down where it would have started, and
+every turn made shows whether that was right: RIGHT_NEEDED times in a row switch the place "on", by itself. With
 EquinoxLaneMemory On, a place that is on stands in for the driver's push there: equinoxNavi.laneMemoryGo, taken by equinox_desire.py
 with every other rule of a pushed lane change unchanged (blinker, blind spot, speed, 100 m to the turn, steering on). With Log
 (the default) it only writes what it would have done.
@@ -10,9 +11,9 @@ with every other rule of a pushed lane change unchanged (blinker, blind spot, sp
 Files in /data/log/equinox (the first two hold places the driver goes to: they stay on the device):
 
   lane_memory_visits2.jsonl  the approaches it learned from
-  lane_memory_places.json    the places approved or switched off (tools/equinox_replay/lane_memory.py writes the approvals)
+  lane_memory_places.json    the ready places: right starts in a row, switched on or off
   lane_memory.jsonl          what happened, without coordinates: "notice" (a ready place was ahead), "start" (it started, or would have), "pass" (a ready place went by with
-                             the blinker on, and why it did not), "turn" (the turn was made: was each start right), "ready", "off"
+                             the blinker on, and why it did not), "turn" (the turn was made: was each start right, and how many in a row), "ready", "approved", "off"
 
 It runs as a thread of equinox_nda, not as a process of its own: openpilot refuses to engage while a managed process that should run
 does not (processNotRunning), and this must not be able to do that. If the thread stops, laneMemoryGo stays 0.
@@ -51,6 +52,8 @@ PLACE_JOIN_M, PLACE_LENGTH_M = 25., 45.
 SIDE_M, HEADING_DEG = 15., 30.
 BEFORE_M, AFTER_M = 25., 15.       # it counts from this far before its first change to this far after its last (AFTER 25: one wrong start)
 MOVES_READY, SHARE_READY = 3, .75
+RIGHT_NEEDED = 2                   # starts in a row, only written down, that were right: the place is switched on. One that was not: from 0 again
+OWNER = "owner"                    # switched off by the owner: it stays off until the owner switches it on
 NOT_SEEN_FOR_S = 90 * 86400.       # no change there for this long: the road may have changed
 SAME_WAY_M = 1.5                   # an approach without a change that took the same way: the change is not needed there
                                    # (left by the home: 0.7..1.4 m; the right turns' other approaches: 2.6..4.2 m)
@@ -348,7 +351,8 @@ class Memory:
 
 
 class Approvals:
-  """The owner's word on each place, and what came of its starts: [{side, la, lo, h, on, off, moves, starts, done}]"""
+  """What came of the starts of each ready place: [{side, la, lo, h, on, off, right, moves, starts, done}]. right: starts in a row that were
+  only written down and were right."""
 
   def __init__(self, path=PLACES_PATH):
     self.path, self.list = path, []
@@ -364,21 +368,42 @@ class Approvals:
   def find(self, place):
     return next((r for r in self.list if r["side"] == place.side and place.is_at(r["la"], r["lo"], r["h"])), None)
 
-  def approve(self, place):
-    """False: it was switched off, and the driver has not changed lanes there twice since."""
+  def _record(self, place):
     r = self.find(place)
-    if r is not None and r.get("off") and place.counts[MOVED] < r.get("moves", 0) + 2:
-      return False
     if r is None:
       c = place.members[-1][1]
-      r = {"side": place.side, "la": c["la"], "lo": c["lo"], "h": c["h"], "starts": 0, "done": 0}
+      r = {"side": place.side, "la": c["la"], "lo": c["lo"], "h": c["h"], "on": False, "off": "", "right": 0, "starts": 0, "done": 0}
       self.list.append(r)
+    return r
+
+  def score(self, place, right):
+    """A start that was only written down was right, or not: then the place has to earn it again. How many in a row now."""
+    r = self._record(place)
+    r["right"] = r.get("right", 0) + 1 if right else 0
+    if not right:
+      r["on"] = False
+    self.save()
+    return r["right"]
+
+  def earned(self, place):
+    """Switches the place on if it has been right often enough. True: it was not on before."""
+    r = self.find(place)
+    return r is not None and not r.get("on") and r.get("off") != OWNER and r.get("right", 0) >= RIGHT_NEEDED and place.ready and self.approve(place)
+
+  def approve(self, place):
+    """False: it was switched off, and the driver has not changed lanes there twice since."""
+    r = self._record(place)
+    if r.get("off") not in (None, "", OWNER) and place.counts[MOVED] < r.get("moves", 0) + 2:
+      return False
     r.update(on=True, off="", moves=place.counts[MOVED])
     self.save()
     return True
 
+  def owner_off(self, place):
+    self.switch_off(self._record(place), OWNER, place.counts[MOVED])
+
   def switch_off(self, r, why, moves):
-    r.update(on=False, off=why, moves=moves)
+    r.update(on=False, off=why, moves=moves, right=0)
     self.save()
 
   def save(self):
@@ -425,6 +450,7 @@ class LaneMemory:
     self.crossed_t = -1e9
     self.pending = None        # (side, odometer at the navigation's point)
     self.starts = {LEFT: [], RIGHT: []}
+    self.scored = {LEFT: [], RIGHT: []}    # for each of them: does it count for or against its place
     self.watch = {LEFT: None, RIGHT: None}
     self.noticed = {LEFT: None, RIGHT: None}
     self.notice_t = {LEFT: (None, -1e9), RIGHT: (None, -1e9)}      # (since when, when last)
@@ -571,11 +597,13 @@ class LaneMemory:
       w[k] += ok
     if not all(on.values()):
       return None
-    self.starts[side].append((self.d, place))
     self.watch[side] = None
     approval = self.approvals.find(place)
     approved = bool(approval is not None and approval.get("on"))
     sent = self.mode == ON and approved and s.lane_change not in (2, 3)      # the driver's own push was first: nothing to add
+    self.starts[side].append((self.d, place))
+    # a start that was sent answers for itself (_follow); where the driver was faster than a place that is on, there is nothing to learn
+    self.scored[side].append(not sent and not (approved and self.mode == ON))
     if sent:
       self.go, self.go_t = GO[side], s.t
       self.trial = {"side": side, "place": place, "approval": approval, "t": s.t, "d": self.d, "state": 0}
@@ -618,7 +646,7 @@ class LaneMemory:
     return self._to_show(side)
 
   def _to_show(self, side):
-    """The place of the last notice may start: the setting is On and the owner approved it."""
+    """The place of the last notice may start: the setting is On and so is the place."""
     approval = self.approvals.find(self.noticed[side][1]) if self.noticed[side] is not None else None
     return self.mode == ON and approval is not None and bool(approval.get("on"))
 
@@ -674,7 +702,11 @@ class LaneMemory:
       self.pending = None
       if self.starts[side]:
         self._write(s, "no_turn", side=side, starts=len(self.starts[side]), changed=len(self.changes[side]))
-      self.starts[side] = []
+        if not self.changes[side]:       # the driver neither turned nor changed lanes: it would have been wrong
+          for (_, place), counts in zip(self.starts[side], self.scored[side], strict=True):
+            if counts:
+              self.approvals.score(place, False)
+      self.starts[side], self.scored[side] = [], []
       return
     # the heading over the last stretch of road
     first = next((p for p in self.points if self.d - p[0] <= TURN_WITHIN_M and p[0] > self.last_corner), None)
@@ -711,11 +743,13 @@ class LaneMemory:
 
     made = [c["s"] for c in kept if c["real"]]
     results = []
-    for d, place in self.starts[side]:
+    for (d, place), counts in zip(self.starts[side], self.scored[side], strict=True):
       at = d - corner
       is_ = ("right" if any(at - MATCH_BEFORE_M <= k <= at + MATCH_AFTER_M for k in made) else
              "early" if any(k > at for k in made) else "late" if made else "wrong")
       results.append({"at": round(-at), "is": is_})
+      if counts:
+        results[-1]["row"] = self.approvals.score(place, is_ == "right")
       if self.trial is not None and self.trial["place"] is place:
         if is_ == "right":
           self.trial["approval"]["done"] = self.trial["approval"].get("done", 0) + 1
@@ -733,6 +767,10 @@ class LaneMemory:
       self.memory.add(visit)
       if sum(len(n.places) for n in self.memory.near.values()) > before:
         self._write(s, "ready", side=side)
+    # after this visit has been learned: a place that was switched off counts the changes made there since
+    for place in [p for n in self.memory.near.values() for p in n.places if p.side == side] if results else []:
+      if self.approvals.earned(place):
+        self._write(s, "approved", side=side, moved=place.counts[MOVED])
 
   def _write(self, s, event, **kw):
     self.log(json.dumps({"t": round(s.t, 2), "when": s.when, "event": event, **kw}, separators=(",", ":")))

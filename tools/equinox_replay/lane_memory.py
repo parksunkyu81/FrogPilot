@@ -4,8 +4,10 @@
   python lane_memory.py                     learn from every drive here -> <cache>/lane_memory/lane_memory_visits2.jsonl, and list the places
   python lane_memory.py --test              drive them again with the car's lane change code: every drive, knowing only the other drives, or only
                                             those before it
+  python lane_memory.py --auto              the same with the setting On from the first day: the places switch themselves on, drive after drive
   python lane_memory.py --places [DIR]      list the places of a folder (default <cache>/lane_memory), which ones are ready and approved
-  python lane_memory.py --approve N [DIR]   approve place N of that list, in DIR/lane_memory_places.json: only when the owner said so
+  python lane_memory.py --approve N [DIR]   switch place N of that list on at once, in DIR/lane_memory_places.json: only when the owner said so
+  python lane_memory.py --off N [DIR]       switch it off: it stays off until --approve
   python lane_memory.py --log FILE          sum up a lane_memory.jsonl that the car wrote
 
 lane_memory_visits2.jsonl and lane_memory_places.json belong in /data/log/equinox/ on the comma 3 (read when it starts). They hold
@@ -124,6 +126,12 @@ class Everywhere:
   def switch_off(self, r, why, moves):
     r["on"] = False
 
+  def score(self, place, right):
+    return 0
+
+  def earned(self, place):
+    return False
+
   def save(self):
     pass
 
@@ -232,7 +240,7 @@ def list_places(lm, folder):
   for n, p in enumerate(found):
     r = approvals.find(p)
     print(f"{n:3} {'우회전' if p.side == 'right' else '좌회전'} {-p.where['s'].max():4.0f}~{-p.where['s'].min():.0f} m 앞 {dict(p.counts)}",
-          "준비됨" if p.ready else "", "변경이 필요 없는 자리" if p.needless else "", "" if r is None else "켜짐" if r.get("on") else f"꺼짐({r.get('off')})")
+          "준비됨" if p.ready else "", "변경이 필요 없는 자리" if p.needless else "", "" if r is None else "켜짐" if r.get("on") else "직접 끔" if r.get("off") == lm.OWNER else f"차가 끔({r['off']})" if r.get("off") else f"연속 맞음 {r.get('right', 0)}/{lm.RIGHT_NEEDED}")
 
 
 def show(events):
@@ -242,7 +250,7 @@ def show(events):
     turns = [q for q in e if q["event"] == "turn"]
     c = collections.Counter(w["is"] for q in turns for w in q["starts"])
     print(f"{name}: 시작 {sum(q['event'] == 'start' for q in e)} (차에 보냄 {sum(q['event'] == 'start' and q['sent'] for q in e)}), 맞음 {c['right']}, 너무 이름 {c['early']}, "
-          f"늦음 {c['late']}, 틀림 {c['wrong']}, 자리를 지났지만 시작 안 함 {sum(q['event'] == 'pass' for q in e)}, 꺼짐 {sum(q['event'] == 'off' for q in e)}")
+          f"늦음 {c['late']}, 틀림 {c['wrong']}, 자리를 지났지만 시작 안 함 {sum(q['event'] == 'pass' for q in e)}, 스스로 켜짐 {sum(q['event'] == 'approved' for q in e)}, 꺼짐 {sum(q['event'] == 'off' for q in e)}")
 
 
 def test():
@@ -275,8 +283,84 @@ def test():
   print(name)
 
 
+def auto_case(item):
+  """The drives in the order they were made, one list of places all the way. A place is scored against what the driver
+  and the car really did in the log; from a start that was sent to the turn, against what the car's code does in the replay."""
+  ingest.low_priority()
+  title, drives, need, taken = item
+  code, lm = module()
+  lm.MOVES_READY = need
+  approvals, rows = lm.Approvals(None), []
+  for route, segments, lines in drives:
+    x = Inputs(route, segments)
+    if taken:
+      _alone(x)
+    s, events = list(samples(route, segments, x)), []
+    if not s:
+      continue
+    before = [dict(r) for r in approvals.list]
+
+    def fresh(lines=lines, events=events):
+      lane = lm.LaneMemory(None, log=lambda line: events.append(json.loads(line)), mode=lm.ON)
+      lane.memory.set([lm.Visit.load(q) for q in lines])
+      lane.approvals = approvals
+      return lane
+
+    lane = fresh()
+    late = collections.deque([(0, 0)] * DELAY_FRAMES)
+
+    def memory(i, state, lane=lane, late=late, s=s, events=events):
+      last = next((e for e in reversed(events) if e["event"] in ("turn", "no_turn") or e["event"] == "start" and e["sent"]), None)
+      if last is not None and last["event"] == "start":
+        s[i].lane_change = state
+      lane.update(s[i])
+      late.append((lane.go, lane.ahead))
+      return late.popleft()
+
+    new = atc_replay.run(x, code, memory=memory)
+    now = atc_replay.run(x, code) if any(e.get("sent") for e in events) else new      # nothing went out: the same drive
+    state = lambda m: m.model[:, STATE_COLUMN]
+    starts = lambda m: [round(float(x.model_t[i]), 2) for i in np.flatnonzero((state(m)[1:] == 2) & (state(m)[:-1] != 2)) + 1]
+    turn = lambda m: np.where(np.isin(m.model[:, 0], (1, 2)), m.model[:, 0], 0)
+    rows.append({"route": route, "events": events, "on_before": sum(bool(r["on"]) for r in before), "on": sum(bool(r["on"]) for r in approvals.list),
+                 "now": starts(now), "new": starts(new), "turn_frames": int((turn(now) != turn(new)).sum()), "voices": voices(x, new), "boxes": boxes(x, new)})
+  return {"route": title, "rows": rows}
+
+
+def auto():
+  with open(os.path.join(DIR, "learned.json"), encoding="utf8") as f:
+    learned = json.load(f)
+  with open(os.path.join(DIR, "test.json"), encoding="utf8") as f:
+    tested = json.load(f)
+  when = {r: min((json.loads(q)["when"] for q in v), default=0) for r, v in learned.items()}
+  avail, items = available(), []
+  order = sorted((r for r in learned if learned[r] and r in avail), key=when.get)
+  # only the drives in which a ready place was met (--test): in the others nothing is counted and nothing goes out
+  met = {r["route"] for r in tested for k, q in r.items() if k != "route" and any(e["event"] in ("start", "notice") for e in q["events"])}
+  for need in (3, 2):
+    for past in (True, False):
+      known = lambda r, past=past: [q for o in order if o != r and (not past or when[o] < when[r]) for q in learned[o]]
+      for taken in (False, True):
+        items.append((f"{'earlier' if past else 'other'} drives known, moves >= {need}, {PUSHES[taken]}", [(r, avail[r], known(r)) for r in order if r in met], need, taken))
+  results = pool(auto_case, items, 8)
+  with open(os.path.join(DIR, "auto.json"), "w", encoding="utf8") as f:
+    json.dump(results, f)
+  for r in results:
+    e = [(q["route"][:8], k) for q in r["rows"] for k in q["events"]]
+    c = collections.Counter((w["is"], "row" in w) for _, k in e if k["event"] == "turn" for w in k["starts"])
+    print(f"== {r['route']}: {len(r['rows'])} drives; only written down {dict((k, n) for (k, s), n in c.items() if s)}, sent or on {dict((k, n) for (k, s), n in c.items() if not s)}, "
+          f"approved {sum(k['event'] == 'approved' for _, k in e)}, sent {sum(k['event'] == 'start' and k['sent'] for _, k in e)}, off {[(a, k['why']) for a, k in e if k['event'] == 'off']}, "
+          f"other turn desire {sum(q['turn_frames'] for q in r['rows'])}")
+    for route, k in e:
+      if k["event"] in ("start", "approved", "off", "not_started", "no_turn") or k["event"] == "turn" and k["starts"]:
+        print("    ", route, k["event"], k.get("side"), {a: k[a] for a in ("dist", "sent", "changing", "starts", "changed", "why", "moved") if a in k})
+
+
 def main():
   arg = sys.argv[1:]
+  if "--auto" in arg:
+    auto()
+    return
   if "--log" in arg:
     with open(arg[arg.index("--log") + 1], encoding="utf8") as f:
       show([json.loads(line) for line in f if line.endswith("}\n")])
@@ -284,7 +368,7 @@ def main():
   if "--test" in arg:
     test()
     return
-  if "--places" in arg or "--approve" in arg:
+  if "--places" in arg or "--approve" in arg or "--off" in arg:
     _, lm = module()
     rest = [a for a in arg if not a.startswith("--")]
     folder = next((a for a in rest if os.path.isdir(a)), DIR)
@@ -295,6 +379,9 @@ def main():
         sys.exit("이 자리는 아직 준비되지 않았습니다")
       if not approvals.approve(place):
         sys.exit("꺼진 자리입니다. 직접 두 번 더 옮긴 뒤에 다시 승인할 수 있습니다")
+    if "--off" in arg:
+      found, approvals, _ = places(lm, folder)
+      approvals.owner_off(found[int(next(a for a in rest if a.isdigit()))])
     list_places(lm, folder)
     return
   os.makedirs(os.path.join(DIR, "gps_v2"), exist_ok=True)

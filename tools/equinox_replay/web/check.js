@@ -37,6 +37,7 @@ function showTurns(box, none) {
     if (why.length) more.push(el("small", {}, why.join(" · ")));
     else if (q.car.items.signal[0] === "pass") more.push(el("small", {}, `${q.car.items.signal[1]} · ${q.car.items.speed[1]}`));
     if (q.changed.length) more.push(el("small", { class: "changed" }, (trying ? "바꾼 설정: " : `지금 코드(${VERDICT[q.now.verdict][0]}): `) + q.changed.join(" · ")));
+    more.push(...memoryOfTurn(q));
     if (!q.same && A.match) more.push(el("small", { class: "low" }, "이 회전은 재계산이 차와 다릅니다"));
     box.append(el("button", { class: "item", onclick: () => seek(t - 15, true) }, el("span", {}, mmss(t)),
       el("span", {}, `${q.side === "left" ? "좌회전" : "우회전"} ${q.angle}°`, ...more), verdict(q.car.verdict)));
@@ -44,6 +45,7 @@ function showTurns(box, none) {
   if (!A.turns.length) none("내비 안내를 받고 돈 회전이 없습니다.");
   for (const [t, side] of A.ghosts.car || []) box.append(el("button", { class: "item", onclick: () => seek(t - D.t0 - 5, true) }, el("span", {}, mmss(t - D.t0)),
     el("span", {}, `헛신호 (${side === "left" ? "왼쪽" : "오른쪽"})`, el("small", {}, "안내가 없는데 회전 신호가 켜졌습니다")), verdict("fail")));
+  memoryItems(box);
 }
 
 function tryForm() {
@@ -64,6 +66,7 @@ let table = null, only = "all";
 const FILTERS = { all: "전체", fail: "불합격", changed: "지금 코드로 달라진 회전", now: "지금 코드도 불합격" };
 async function openCheck() {
   $("check").showModal();
+  showCheckTab("turns");
   $("check-note").textContent = "불러오는 중 …";
   table = await (await get("/api/atc")).json();
   drawCheck();

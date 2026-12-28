@@ -87,7 +87,8 @@ def forget(segments):
 
 class Sync:
   """Looks what is new on the comma 3 and brings it here, in a thread of its own. state is what the window shows."""
-  def __init__(self, arrived=lambda replaced: None):
+  def __init__(self, arrived=lambda replaced: None, beside=lambda host: None):
+    self.beside = beside            # called with the comma 3's address when drives were copied: what else to take along
     self.arrived = arrived          # called when a drive is complete, with the segments that had been here in part
     self.state = {"step": "idle", "host": None, "driving": False, "error": None, "note": None, "checked": None,
                   "on_device": 0, "drives": 0, "segments": 0, "bytes": 0, "sizes": [], "done": 0, "total": 0, "speed": 0, "drive": 0, "drive_count": 0}
@@ -180,6 +181,7 @@ class Sync:
       self._check(False)
       raise
     side_log(host)
+    self.beside(host)
     self._check(False)
     self.state["note"] = f"주행 {len(routes)}개를 받았습니다."
 

@@ -226,9 +226,10 @@ def test_a_push_the_other_way_switches_the_place_off(side):
   again(lane, side=side)
   assert not any(e.get("sent") for e in lane.events)
   assert not lane.approvals.approve(place(lane))     # only after two more changes of the driver's own
-  for _ in range(2):
-    again(lane, side=side, change_at=150.)
-  assert lane.approvals.approve(place(lane))
+  again(lane, side=side, change_at=150.)
+  assert not lane.approvals.list[0]["on"]
+  again(lane, side=side, change_at=150.)              # and then by itself
+  assert lane.approvals.list[0]["on"] and names(lane)[-1] == "approved"
 
 
 def test_straightening_the_car_after_the_change_does_not():
@@ -241,6 +242,112 @@ def test_a_start_that_crossed_no_line_switches_the_place_off():
   lane = learned(3, mode=lm.ON, approve=True)
   again(lane, crosses=False)
   assert [e["why"] for e in lane.events if e["event"] == "off"] == ["no line crossed"] and not lane.approvals.list[0]["on"]
+
+
+# *** a place switches itself on ***
+
+def more(lane, **kw):
+  """The next drive, with what was written in the drives before."""
+  before = list(lane.events)
+  again(lane, **kw)
+  lane.events[:0] = before
+
+
+def row(lane):
+  return [r["row"] for e in lane.events if e["event"] == "turn" for r in e["starts"] if "row" in r]
+
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+@pytest.mark.parametrize("mode", [lm.LOG, lm.ON])
+def test_two_right_starts_in_a_row_switch_a_place_on(mode, side):
+  lane = learned(3, side, mode=mode)
+  more(lane, side=side, change_at=150.)
+  assert row(lane) == [1] and "approved" not in names(lane) and not lane.approvals.list[0]["on"]
+  more(lane, side=side, change_at=150.)
+  assert row(lane) == [1, 2] and names(lane).count("approved") == 1 and lane.approvals.list[0]["on"]
+  assert not any(e.get("sent") for e in lane.events)           # nothing went out while it was being learned
+  lane.events.clear()
+  more(lane, side=side, change_at=None if mode == lm.ON else 150.)
+  assert next(e["sent"] for e in lane.events if e["event"] == "start") == (mode == lm.ON) and results(lane) == ["right"] and "approved" not in names(lane)
+
+
+@pytest.mark.parametrize("kw, was", [({"change_at": None}, "wrong"), ({"change_at": 95.}, "early"), ({"change_at": 150., "crosses": False}, "wrong")])
+def test_a_start_that_was_not_right_begins_the_count_more(kw, was):
+  lane = learned(3, mode=lm.ON)
+  more(lane, change_at=150.)
+  more(lane, **{"obeys": False, **kw})
+  assert results(lane) == ["right", was] and row(lane) == [1, 0] and "approved" not in names(lane)
+  more(lane, change_at=150.)
+  assert row(lane) == [1, 0, 1] and not lane.approvals.list[0]["on"]
+  more(lane, change_at=150.)
+  assert row(lane)[-1] == 2 and lane.approvals.list[0]["on"]
+
+
+def test_a_drive_past_the_turn_without_a_change_counts_against_the_place():
+  lane = learned(3)
+  more(lane, change_at=150.)
+  onward = {"start": 0., "turn": False, "blinker_at": 0.}
+  more(lane, turn=False, obeys=False)
+  drive(lane, **{**onward, "start": lane.t + DT})              # the road goes on
+  assert "no_turn" in names(lane) and lane.approvals.list[0]["right"] == 0
+  lane = learned(3)
+  more(lane, change_at=150.)
+  more(lane, turn=False, change_at=150.)                      # the lane was right, the turn was not made: neither for nor against
+  drive(lane, **{**onward, "start": lane.t + DT})
+  assert "no_turn" in names(lane) and lane.approvals.list[0]["right"] == 1
+
+
+def test_a_place_that_is_on_loses_it_while_only_logging():
+  lane = learned(5)
+  assert lane.approvals.list[0]["on"]
+  more(lane, obeys=False)
+  assert not lane.approvals.list[0]["on"] and lane.approvals.list[0]["right"] == 0
+
+
+def test_the_drivers_own_push_says_nothing_against_a_place_that_is_on():
+  lane = learned(3, mode=lm.ON, approve=True)
+  more(lane, change_at=185., blinker_at=190.)                 # already moving over when the place would have started
+  start = next(e for e in lane.events if e["event"] == "start")
+  assert not start["sent"] and start["changing"] in (2, 3) and row(lane) == [] and lane.approvals.list[0]["on"]
+
+
+def test_a_place_the_owner_switched_off_stays_off():
+  lane = learned(5, mode=lm.ON)
+  assert lane.approvals.list[0]["on"]
+  lane.approvals.owner_off(place(lane))
+  for _ in range(4):
+    more(lane, change_at=150.)
+  assert not lane.approvals.list[0]["on"] and "approved" not in names(lane) and not any(e.get("sent") for e in lane.events)
+  assert lane.approvals.approve(place(lane)) and lane.approvals.list[0]["on"]       # the owner again, at once
+
+
+def test_an_approach_without_the_blinker_or_already_in_the_lane_does_not_count():
+  lane = learned(3)
+  more(lane, change_at=150.)
+  more(lane, blinker_at=0.)
+  more(lane, lane_open=lambda left_m: False)
+  assert row(lane) == [1] and lane.approvals.list[0]["right"] == 1
+  more(lane, change_at=150.)
+  assert lane.approvals.list[0]["on"]
+
+
+def test_the_count_survives_a_restart_and_an_older_file():
+  with tempfile.TemporaryDirectory() as folder:
+    path = os.path.join(folder, "places.json")
+    lane = learned(3)
+    lane.approvals.path = path
+    more(lane, change_at=150.)
+    other = learned(4)                                          # the same road after a restart
+    other.approvals = Approvals(path)
+    other.approvals.load()
+    assert other.approvals.list[0]["right"] == 1 and not other.approvals.list[0]["on"]
+    more(other, change_at=150.)
+    assert other.approvals.list[0]["on"]
+    del other.approvals.list[0]["right"]                        # written by the version before
+    other.approvals.save()
+    other.approvals.load()
+    more(other, change_at=150.)
+    assert other.approvals.list[0]["on"] and other.approvals.list[0]["right"] == 1
 
 
 # *** the lane change logic takes it as a push, and only that ***

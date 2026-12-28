@@ -24,6 +24,7 @@ import cases
 import causes
 import drivecode
 import judge
+import lane_monitor
 import rerun
 import ship
 from cases import CAR_CODE
@@ -127,7 +128,9 @@ def brief(moments, note, base=None):
     f"- `python {TOOL} test` : 차 코드의 시험. 이름 일부를 붙이면 그것만.",
     f"- `python {TOOL} check{' --base ' + base if base else ''}` : 모든 주행의 내비 회전을 고치기 전후로 비교한다(1~2분). 주행 앞 8자리를 붙이면 그 주행만.",
     *([f"- `python {TOOL} rerun <주행 앞 8자리> <시각>` : 그 장면을 고친 코드로 다시 달려 고치기 전과 비교한다(약 20초). 다시 도는 파일은 " + ", ".join(drivecode.FILES[:12]) + ", gm/carcontroller.py 등이다. 그 밖의 파일(planner, frogpilotPlan 등)의 변경은 여기에 나타나지 않는다."]
-      if any(k in rerun.KINDS for k in kinds) else []), "",
+      if any(k in rerun.KINDS for k in kinds) else []),
+    *([f"- `python {TOOL} memory` : 준비된 차선 기억 자리를 지난 모든 주행을 고치기 전후로 다시 돌려 달라진 판단을 보여 준다(약 1분). 주행 앞 8자리를 붙이면 그 주행만. 설계는 docs/equinox/lane_memory_design.md에 있다."]
+      if "memory" in kinds or "back" in kinds else []), "",
     "## 순서", "1. look으로 문제마다 실제 원인을 확인한다. 장면은 위 기준으로 자동으로 골랐다. 기준값은 넘었지만 노면, 운전자의 뜻, 내비처럼 차 코드가 원인이 아닌 장면은 고치지 말고 그렇게 적는다. 짐작으로 고치지 않는다. 지난 주행의 문제는 그 뒤에 이미 고쳐졌을 수 있으니 지금 코드와 주석을 먼저 읽는다.",
     "2. 원인을 고친다. 한 장면에만 맞춘 예외를 넣지 않는다. 값을 바꿀 때는 한 번에 15%까지만 바꾼다.",
     "3. 고친 동작의 시험을 frogpilot/controls/tests에 추가한다. 있는 시험을 통과시키려고 시험의 기준을 바꾸지 않는다.",
@@ -340,8 +343,11 @@ class Job:
 
   def targets(self, after):
     """Each chosen moment with the changed code: fixed, still there, or not to be known on this PC."""
-    out = []
+    out, memory = [], lane_monitor.check([m for m in self.data["moments"] if m["kind"] == "memory"], self.tree)
     for m in self.data["moments"]:
+      if m["kind"] == "memory":
+        out.append({"key": m["key"], "state": memory[m["key"]]})
+        continue
       state, data = "drive", judge.load(m["route"], after) if KINDS[m["kind"]][2] else None
       if data and "turns" in data:
         if m["kind"] == "ghost":
@@ -434,6 +440,8 @@ class Job:
     out, states = self.barriers(), {x["state"] for x in d["targets"]}
     if "drive" in states:
       out.append("조향이나 페달처럼 실제 주행으로 확인해야 하는 문제가 있습니다")
+    if any(m["kind"] == "memory" for m in d["moments"]):
+      out.append("차선변경은 재생에서 맞아도 실제 주행으로 확인해야 합니다")
     if any(x["state"] == "still" for x in d.get("scenes") or []):
       out.append("다시 돌려 봐도 문제가 남은 장면이 있습니다")
     if any(x["new"] for x in d.get("scenes") or []):

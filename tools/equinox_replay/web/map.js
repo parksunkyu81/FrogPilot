@@ -105,6 +105,10 @@ function drawMap() {
     g.fillStyle = C.s2; g.strokeStyle = MAP.halo; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.stroke();
     if (M.big || metres < 8) [[0, -14], [0, 14], [26, 0], [-26, 0]].some(([dx, dy]) => label(`${q.side === "left" ? "↰" : "↱"} ${clock(t)}`, x + dx, y + dy, 11, C.ink));
   }
+  for (const [x, y, color, text] of memoryMarks(w, h)) {
+    g.fillStyle = color; g.strokeStyle = MAP.halo; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.fill(); g.stroke();
+    if (M.big || metres < 4) [[0, -15], [0, 15], [50, 0], [-50, 0]].some(([dx, dy]) => label(text, x + dx, y + dy, 11, C.ink));
+  }
   const size = [15, 13.5, 12.5, 12, 11, 11], deepest = metres > 60 ? 1 : metres > 14 ? 2 : metres > 6 ? 3 : 5;
   const names = tiles.flatMap(([d, lon, lat]) => (d.place || []).map(([kind, name, [x, y]]) => [kind, name, ...toScreen(lon + x * UNIT, lat + y * UNIT, w, h)]));
   for (const [kind, name, x, y] of names.sort((a, b) => a[0] - b[0])) if (kind <= deepest) label(name, x, y, size[kind], kind === 5 ? "#8fb8e8" : MAP.label, kind <= 1);

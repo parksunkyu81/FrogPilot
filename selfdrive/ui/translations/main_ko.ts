@@ -2174,8 +2174,8 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>기록만</translation>
     </message>
     <message>
-        <source>&lt;b&gt;Remember, place by place, where you change lanes before a navigation turn.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Log Only" (the default) learns and writes down what it would have done; the car does nothing. "On": at a place where you changed lanes at least three times and which was approved, your turn signal alone starts the lane change, without the push on the wheel. The blind spot, speed and distance rules stay as they are, and pushing back once switches that place off. Needs "Navigation Turn Assist" on "Lanes" or "Lanes + Slow".</source>
-        <translation>&lt;b&gt;내비 회전 전에 차로를 옮긴 자리를 자리마다 기억합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"기록만"(기본값)은 배우고 기록만 하며 차는 아무것도 하지 않습니다. "켬"이면, 세 번 이상 옮겼고 승인한 자리에서 핸들을 밀지 않아도 방향지시등만으로 차로 변경을 시작합니다. 사각지대·속도·거리 규칙은 그대로이고, 한 번 반대로 밀면 그 자리는 꺼집니다. "내비 회전 보조"가 "차로" 또는 "차로 + 감속"이어야 합니다.</translation>
+        <source>&lt;b&gt;Remember, place by place, where you change lanes before a navigation turn.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Log Only" (the default) learns and writes down what it would have done; the car does nothing. "On": at a place where you changed lanes at least three times and which was then right twice in a row, your turn signal alone starts the lane change, without the push on the wheel. Places are approved by themselves, also while on "Log Only". The blind spot, speed and distance rules stay as they are, and pushing back once switches that place off. Needs "Navigation Turn Assist" on "Lanes" or "Lanes + Slow".</source>
+        <translation>&lt;b&gt;내비 회전 전에 차로를 옮긴 자리를 자리마다 기억합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"기록만"(기본값)은 배우고 기록만 하며 차는 아무것도 하지 않습니다. "켜기"이면, 세 번 이상 옮긴 뒤 차의 판단이 연속 두 번 맞은 자리에서 핸들을 밀지 않아도 방향지시등만으로 차로 변경을 시작합니다. 승인은 자동이며 "기록만"일 때도 쌓입니다. 사각지대·속도·거리 규칙은 그대로이고, 한 번 반대로 밀면 그 자리는 꺼집니다. "내비 회전 보조"가 "차로" 또는 "차로 + 감속"이어야 합니다.</translation>
     </message>
     <message>
         <source>Navigation Turn Speed</source>
