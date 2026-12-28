@@ -513,7 +513,11 @@ def test_the_thread_stops_after_repeated_errors_and_never_raises(monkeypatch):
       raise OSError("disk full")
   assert record(Broken(), "gpsLocationExternal", new_lane()) == lm.ERRORS_MAX
   assert lm.state(lm.time.monotonic()) == (0, False, 0)
-  lm.recorder()          # whatever this machine lacks (messages, params): no exception comes out
+
+  def broken(**kw):
+    raise OSError("no memory")
+  monkeypatch.setattr(lm, "LaneMemory", broken)      # the comma 3 has the messages and would go on for good
+  lm.recorder()          # whatever this machine lacks (messages, params, files): no exception comes out
 
 
 # *** the notice before the place ***
