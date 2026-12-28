@@ -1070,17 +1070,23 @@ class DesireHelper:
     if driver_st != side or not atc_dist > 0.:
       return False
     if carstate.vEgo >= ATC_TURN_LAUNCH_V:
-      return atc_dist <= turn_start_m(carstate.vEgo, right=side == BLINKER_RIGHT) or self.turn_memory == side
+      return (atc_dist <= turn_start_m(carstate.vEgo, right=side == BLINKER_RIGHT) or
+              (self.turn_memory == side and self._memory_may_start(carstate, side)))
     sign = 1. if side == BLINKER_LEFT else -1.
     return (atc_dist <= ATC_TURN_FORCE_M and self.atc_wheel_frames >= ATC_TURN_WHEEL_FRAMES and
             carstate.steeringPressed and carstate.steeringTorque * sign > 0. and
             carstate.steeringAngleDeg * sign >= ATC_TURN_WHEEL_DEG)
 
-  def _at_known_corner(self, driver_st):
+  def _memory_may_start(self, carstate, side):
+    """Only turns are remembered: a lane change under way goes on as without the memory, and it starts nothing against the driver's push."""
+    against = carstate.steeringPressed and carstate.steeringTorque * (1. if side == BLINKER_LEFT else -1.) < 0.
+    return self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange) and not against
+
+  def _at_known_corner(self, carstate, driver_st):
     """The place where the car began this turn before is close (equinox_turn_memory.py): the turn starts whatever the navigation's
     distance still says. The driver's blinker on that side, the instruction for that side and not cancelled, all else as for any turn."""
     side = (BLINKER_LEFT if self.atc_type in ("turn left", "atc left") else BLINKER_RIGHT if self.atc_type in ("turn right", "atc right") else BLINKER_NONE)
-    return side != BLINKER_NONE and self.turn_memory == side == driver_st and self.atc_dist > 0.
+    return side != BLINKER_NONE and self.turn_memory == side == driver_st and self.atc_dist > 0. and self._memory_may_start(carstate, side)
 
   def cancelled_turn_by_wheel(self, carstate):
     """The driver makes the cancelled turn by hand, its blinker still on (see TURN_RESUME_*)."""
@@ -1817,7 +1823,7 @@ class DesireHelper:
                       side is not None and self._is_last_lane(side))
       if in_last_lane:
         start_m = max(start_m, ATC_TURN_LAST_LANE_M)
-      known_corner = self._at_known_corner(driver_st)
+      known_corner = self._at_known_corner(carstate, driver_st)
       if known_corner:
         start_m = max(start_m, self.atc_dist)
       # The road bends the other way: no early start (ATC_TURN_BEND_AWAY_DEG). The car is in the turn
@@ -1847,7 +1853,7 @@ class DesireHelper:
       if (atc_turn_side != BLINKER_NONE and driver_st == atc_turn_side and
           0. < self.atc_dist <= start_m and
           (self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange) or
-           self._lane_change_is_turn(atc_turn_side, self.atc_dist if known_corner else near_m, wheel_in_turn))):
+           self._lane_change_is_turn(atc_turn_side, near_m, wheel_in_turn))):
         if self.lane_change_state not in (LaneChangeState.off, LaneChangeState.preLaneChange):
           self.lane_change_ll_prob = 1.0   # the lane lines come back as the change is dropped
         self.maneuver_type = "turn"

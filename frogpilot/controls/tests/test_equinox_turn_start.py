@@ -575,3 +575,31 @@ def test_known_corner_does_not_undo_a_cancel(side):
   car.drive(.6, 20., torque=-3.)       # the driver pushes back
   assert car.dh.turn_latched == ed.TURN_NONE
   assert not car.drive(.5, 20.)
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("torque", [0., 1.5, -1.5])
+@pytest.mark.parametrize("atc", ["turn", "atc"])
+def test_known_corner_leaves_a_lane_change_alone(side, torque, atc):
+  """Under way, let go, helped or pushed back: every frame as without the memory."""
+  def frames(memory):
+    car = changing_lane(side, 75.)
+    car.atc, car.memory, out = atc, memory, []
+    while car.dist > 2. and (torque >= 0. or len(out) < 40):
+      car.drive(DT_MDL, 25., torque=torque)
+      out.append((car.dh.lane_change_state, car.dh.turn_latched, car.dh.desire))
+      if car.dh.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange) and torque >= 0.:
+        break                          # the change is over: from here on the corner counts again
+    return out
+  a, b = frames(0), frames(side_of(side))
+  assert len(b) > 5 and a[:len(b) - 1] == b[:-1]
+  assert torque >= 0. or a == b        # pushed back: the change is dropped and no turn comes
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_known_corner_starts_nothing_against_the_driver(side):
+  car = Car(side, 75.)
+  car.drive(.5, 20.)
+  car.memory = side_of(side)
+  assert not car.drive(.5, 20., torque=-1.5)
+  assert car.drive(.3, 20.)            # let go: the turn may start
