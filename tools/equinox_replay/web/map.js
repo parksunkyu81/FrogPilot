@@ -105,7 +105,7 @@ function drawMap() {
     g.fillStyle = C.s2; g.strokeStyle = MAP.halo; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.stroke();
     if (M.big || metres < 8) [[0, -14], [0, 14], [26, 0], [-26, 0]].some(([dx, dy]) => label(`${q.side === "left" ? "↰" : "↱"} ${clock(t)}`, x + dx, y + dy, 11, C.ink));
   }
-  for (const c of memory.corners) if (c.n > 1) {     // where the car began to turn: known well enough or not yet
+  for (const c of memory ? memory.corners : []) if (c.n > 1) {     // where the car began to turn: known well enough or not yet
     const [x, y] = toScreen(c.lo, c.la, w, h);
     if (x < 0 || y < 0 || x > w || y > h) continue;
     g.fillStyle = c.ready ? C.s3 : C["ink-2"]; g.strokeStyle = MAP.halo; g.lineWidth = 2;

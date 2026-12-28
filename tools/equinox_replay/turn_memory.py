@@ -5,7 +5,8 @@
   python turn_memory.py --test       drive every drive again with the car's turn code: as it is, and with the memory of the drives before it
                                      (as it would have been in the car) or of all the other drives
 
-app.py shows the corners on the map, and at every turn of a known corner when the signal came and when it would have come (window()).
+app.py shows the corners on the map and in the ATC table, and at every turn of a known corner when the signal came and when it would have
+come (window()). fetch() copies what the comma 3 remembers and wrote down; nothing is ever written there.
 
 turn_memory_corners.jsonl belongs in /data/log/equinox/ on the comma 3 (read when it starts). It holds places the driver goes to: never commit it.
 """
@@ -13,7 +14,9 @@ import collections
 import hashlib
 import importlib
 import json
+import math
 import os
+import subprocess
 import sys
 import time
 from multiprocessing import Pool
@@ -23,7 +26,9 @@ import numpy as np
 
 import atc_replay
 import carcode
+import device
 import ingest
+import mapdata
 from atc_inputs import CAR, MODEL, NAV, Inputs
 from config import CACHE, local_rlogs
 from drive import Drive, available
@@ -31,12 +36,16 @@ from score import find_turns
 
 DIR = os.path.join(CACHE, "turn_memory")
 WINDOW_DIR = os.path.join(DIR, "window")
+COPY = os.path.join(DIR, "comma3.json")          # what fetch() brought
+AGAIN = 2                  # what job("again") keeps: another number when it changes
 CODE = [carcode.LIB + "equinox_turn_memory.py", *carcode.FILES]
 GPS_DIR = os.path.join(CACHE, "lane_memory", "gps_v2")
 DELAY_FRAMES = 3           # the thread, equinoxNavi at 10 Hz, modeld
 EARLIER_S = 5.
 LATE_M = 10.               # a signal that comes later than this before the car turns
 PROCESSES = 8
+SAME_TURN_S = 3            # the car's clock against the one worked out from its log
+DRIVE_MAX_S = 6 * 3600.
 C, N, M = ({k: i for i, k in enumerate(x)} for x in (CAR, NAV, MODEL))
 
 
@@ -132,8 +141,14 @@ def signal_leads(x, d, m):
         j -= 1
       lead = -float(rel[j])
     before = (rel > -60.) & (rel < 0.) & (x.model_t > q["t"] - 30.)
-    out.append({"t": q["t"], "side": q["side"], "scored": q["scored"], "lead": lead, "on_m": float(np.sum(np.diff(rel, append=rel[-1])[before & (latch == side)]))})
+    out.append({"t": q["t"], "side": q["side"], "end": q["end"], "scored": q["scored"], "lead": lead, "on_m": float(np.sum(np.diff(rel, append=rel[-1])[before & (latch == side)]))})
   return out
+
+
+def packed(values):
+  """[[value, how many times in a row]], as judge.py gives the window its lanes."""
+  edge = np.r_[0, np.flatnonzero(np.diff(values)) + 1, len(values)]
+  return [[int(values[a]), int(b - a)] for a, b in zip(edge[:-1], edge[1:], strict=True)]
 
 
 def drive_again(item):
@@ -167,6 +182,7 @@ def drive_again(item):
     lc = lambda a: (a.model[:, 3] >= 2)
     out[name] = {"turns": signal_leads(x, d, m), "events": events, "stray": int((extra & ~near).sum()), "lost": int(((now.model[:, 1] > 0) & (m.model[:, 1] == 0)).sum()),
                  "other_side": int(((now.model[:, 1] > 0) & (m.model[:, 1] > 0) & (now.model[:, 1] != m.model[:, 1])).sum()), "lane_change_frames": int((lc(m) != lc(now)).sum()),
+                 "latch": packed(m.model[np.clip(np.searchsorted(x.model_t, d.t[::5], side="right") - 1, 0, None), 1]),           # every 0.1 s, as the graphs
                  "prompt_frames": int((m.plan[:, 0] != now.plan[:, 0]).sum())}
   return out
 
@@ -261,7 +277,13 @@ def job(item):
       out = learn((route, segments))[1]
     else:
       r = drive_again((route, segments, {"memory": lines}))
-      out = [{"t": a["t"], "side": a["side"], "now": a["lead"], "memory": b["lead"]} for a, b in zip(r["now"]["turns"], r["memory"]["turns"], strict=True)] if "now" in r else []
+      out = {"turns": [], "latch": None}
+      if "now" in r:
+        made = [e for e in r["memory"]["events"] if e["event"] == "turn"]
+        for a, b in zip(r["now"]["turns"], r["memory"]["turns"], strict=True):
+          e = next((e for e in made if e["side"] == a["side"] and a["t"] - 3. <= e["t"] <= a["end"] + 5.), {})
+          out["turns"].append({"t": a["t"], "side": a["side"], "scored": a["scored"], "now": a["lead"], "memory": b["lead"], **{k: e.get(k) for k in ("when", "turns", "off", "used")}})
+        out["latch"] = r["memory"]["latch"]
     tmp = f"{file}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf8") as f:
       json.dump(out, f, separators=(",", ":"))
@@ -294,7 +316,7 @@ def again():
     corners = [memory.find(*(json.loads(q)[k] for k in ("side", "la", "lo", "h"))) for q in lines[route]]
     if any(c is not None and c.ready for c in corners):
       key = hashlib.sha1("\n".join(before).encode()).hexdigest()[:12]
-      out.append((route, avail[route], stored(route, "again", f"{code}-{len(avail[route])}-{key}"), list(before)))
+      out.append((route, avail[route], stored(route, "again", f"{code}-{AGAIN}-{len(avail[route])}-{key}"), list(before)))
     before += lines[route]
   return out
 
@@ -303,14 +325,110 @@ def todo_again():
   return [("again", *q) for q in again() if not os.path.exists(q[2])]
 
 
-def window():
-  """{corners: [{side, la, lo, n, spread, ready}], drives: {route: [{t, side, now, memory}]}}: metres before the turn the signal came on, or null."""
-  lines, _ = known()
+def window(starts=()):
+  """What app.py shows. starts: [(when the drive began, its route, the log's time then)], to find the drive of a turn.
+
+  corners: each with its turns, the newest first: where it began against the navigation's point, and for the turns made with the corner known
+  already how far off the memory was and how many metres before the turn the signal came, without the memory (now) and with it (memory).
+  drives: {route: {turns, latch: the turn signal with the memory on}}. car: what the comma 3 itself wrote down. The corners are the comma 3's
+  once they were copied, and until then those of the drives on this PC."""
   _, tm = module()
-  memory = tm.Memory(None)
-  memory.set([q for r in sorted((r for r in lines if lines[r]), key=lambda r: when_of(lines[r])) for q in lines[r]])
-  corners = [{"side": c.side, "la": c.la, "lo": c.lo, "n": len(c.turns), "spread": round(c.spread, 1), "ready": c.ready} for c in memory.corners]
-  return {"corners": corners, "drives": {route: load(file) or [] for route, _, file, _ in again()}}
+  copy, (lines, _) = load(COPY), known()
+  own = [q for r in sorted((r for r in lines if lines[r]), key=lambda r: when_of(lines[r])) for q in lines[r]]
+
+  class Told(tm.Memory):
+    history, forgot = [], []       # (corner, its turns); what it was told to forget
+
+    def _file(self, q):
+      corner = self.find(q["side"], q["la"], q["lo"], q["h"])
+      super()._file(q)
+      if q.get("forget"):
+        self.forgot.append({"when": q["when"], "side": q["side"], "why": q["forget"]})
+        return
+      corner = corner or self.corners[-1]
+      kept = next((t for c, t in self.history if c is corner), None)
+      if kept is None:
+        self.history.append((corner, kept := []))
+      kept.append(q)
+
+  memory = Told(None)
+  memory.set((copy["corners"].splitlines() if copy else own)[-tm.LINES_MAX:])
+  starts = sorted(starts)
+
+  def drive_of(when):
+    begin = max((q for q in starts if q[0] <= when + SAME_TURN_S), default=None)
+    return {"route": begin[1], "t": round(when - begin[0] + begin[2], 1)} if begin and when - begin[0] < DRIVE_MAX_S else {"route": None, "t": None}
+
+  drives = {route: load(file) or {"turns": [], "latch": None} for route, _, file, _ in again()}
+  rows = [(route, q) for route, r in drives.items() for q in r["turns"] if q["when"] is not None]
+  told = car_events(copy["log"]) if copy else []
+  corners = []
+  for c in memory.corners:
+    turns = []
+    for q in reversed(next(t for x, t in memory.history if x is c)):
+      route, r = next(((route, r) for route, r in rows if r["side"] == c.side and abs(r["when"] - q["when"]) <= SAME_TURN_S), (None, None))
+      e = next((e for e in told if e["event"] == "turn" and e["side"] == c.side and abs(e["when"] - q["when"]) <= SAME_TURN_S), None)
+      # without a row of its own the time is that of the turn's middle, some seconds after it began
+      turns.append({"when": q["when"], "nav": q["nav"], **(drive_of(q["when"]) if r is None else {"route": route, "t": r["t"]}),
+                    **{k: r and r[k] for k in ("now", "memory", "off", "used", "scored")}, "known": r["turns"] if r else 0, "car": e})
+    corners.append({"side": c.side, "la": c.la, "lo": c.lo, "n": len(turns), "spread": round(c.spread, 1), "ready": c.ready, "nav": c.nav, "turns": turns})
+  if corners and os.path.exists(mapdata.FILE):
+    ground = mapdata.Ground([c.la for c in memory.corners], [c.lo for c in memory.corners])
+    for c, road, district in zip(corners, ground.roads([math.radians(c.h) for c in memory.corners]), ground.districts(), strict=True):
+      c["road"], c["district"] = road, district
+  return {"corners": corners, "drives": drives, "forgot": memory.forgot, "late": LATE_M, "needed": tm.TURNS_NEEDED,
+          "from": {"car": True, "time": copy["time"], "mode": copy["mode"]} if copy else {"car": False}, "car": [e | drive_of(e["when"]) for e in told]}
+
+
+# *** the comma 3: read only ***
+
+READ = r"""
+import json, os, sys
+D, P = os.getenv("EQ_LOG", "/data/log/equinox"), os.getenv("EQ_PARAMS", "/data/params/d")
+def text(path):
+  try:
+    with open(path, encoding="utf8", errors="replace") as f: return f.read()
+  except OSError: return ""
+if text(P + "/IsOnroad").strip() == "1": print(json.dumps({"driving": True})); sys.exit()
+names = {"corners": "turn_memory_corners.jsonl", "log": "turn_memory.jsonl", "log1": "turn_memory.jsonl.1"}
+at = lambda n: [os.path.getmtime(D + "/" + n), os.path.getsize(D + "/" + n)] if os.path.exists(D + "/" + n) else None
+stamp = [*map(at, names.values()), text(P + "/EquinoxTurnMemory").strip()]
+print(json.dumps({"same": True} if stamp == json.loads(KNOWN) else {"stamp": stamp, "mode": stamp[-1], **{k: text(D + "/" + n) for k, n in names.items()}}))
+"""
+
+
+def fetch(host, again=False):
+  """Copies what the comma 3 remembers. True: it was another than before. Nothing while the car is driven."""
+  known_as = json.dumps(None if again else (load(COPY) or {}).get("stamp"))
+  try:
+    r = subprocess.run([*device.ssh(host), "python3 -"], input=(f"KNOWN = {known_as!r}\n" + READ).encode(), capture_output=True, timeout=60, check=False,
+                       creationflags=device.NO_WINDOW)
+    got = json.loads(r.stdout.decode("utf8", "replace").strip().splitlines()[-1])
+  except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+    raise device.DeviceError("콤마3에서 회전 시작 기억을 읽지 못했습니다. 다시 눌러 주세요.") from None
+  if got.get("driving"):
+    raise device.DeviceError("주행 중입니다. 시동을 끈 뒤에 읽을 수 있습니다.")
+  if got.get("same"):
+    return False
+  os.makedirs(DIR, exist_ok=True)
+  mode = int(got["mode"]) if got["mode"] in ("0", "1", "2") else 1          # as equinox_turn_memory.read_mode
+  with open(COPY + ".tmp", "w", encoding="utf8") as f:
+    json.dump({"time": time.time(), "stamp": got["stamp"], "mode": mode, "corners": got["corners"], "log": got["log1"] + got["log"]}, f)
+  os.replace(COPY + ".tmp", COPY)
+  return True
+
+
+def car_events(log):
+  """What the car wrote down: the turns it made at a corner it knew, and the corners it forgot."""
+  out = []
+  for line in log.splitlines():
+    try:
+      e = json.loads(line)
+      if e["event"] == "forgot" or e["event"] == "turn" and e["turns"]:
+        out.append({"when": int(e["when"]), **{k: e.get(k) for k in ("event", "side", "off", "said", "used", "turns", "why")}})
+    except (ValueError, KeyError, TypeError):
+      continue
+  return out
 
 
 def list_corners(lines):

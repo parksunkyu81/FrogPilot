@@ -233,3 +233,21 @@ button.main:hover:enabled { background: #2a74cc; }
 #clip-result .case-badge { margin-left: 0; }
 #clip-result small { display: block; }
 .redo-key { display: inline-block; width: 18px; height: 0; border-top: 2px dashed var(--s4); margin-right: 5px; vertical-align: middle; }
+
+/* where the car begins its turns */
+.item small.remembered, .corner-turn .sooner { color: var(--s4); }
+#check header .tabs { margin: 0 auto 0 12px; }
+#corners-note .row { align-items: center; gap: 12px; }
+#corners-said { margin: 6px 0; }
+#corners-said.bad { color: #ff8f8f; }
+#corners-said:empty { display: none; }
+#corners-filter { margin: 8px 0; flex-wrap: wrap; }
+#corners-filter button { padding: 3px 10px; font-size: 13px; }
+.corner { background: var(--raised); border-radius: 8px; margin-bottom: 6px; }
+.corner summary, .corner-turn { display: grid; grid-template-columns: 1.3fr 1fr 1.2fr 210px; gap: 12px; align-items: center; padding: 8px 12px; cursor: pointer; }
+.corner summary::marker { content: ""; }
+.corner small, .corner-turn small { display: block; }
+.corner .state.ready { color: #4fd363; }
+.corner .state.apart, .corner .state.learning { color: var(--ink-2); }
+.corner-turn { grid-template-columns: 90px 1fr 1.4fr auto; border-top: 1px solid var(--line); cursor: default; }
+#corners p.low { color: var(--warning); }

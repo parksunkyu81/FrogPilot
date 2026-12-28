@@ -8,16 +8,6 @@ let trying = null;                     // settings being tried on the open drive
 
 const unpack = (runs, n) => { const out = []; for (const [v, k] of runs) for (let i = 0; i < k; i++) out.push(v); while (out.length < n) out.push(0); return out; };
 
-// The remembered corners (turn_memory.py): where they are, and at each turn there when the signal came [m before the car turned].
-let memory = { corners: [], drives: {} };
-async function loadMemory() { try { memory = await (await get("/api/memory")).json(); } catch { /* the next look */ } }
-function memoryOfTurn(q) {
-  const m = (memory.drives[A.route] || []).find((x) => Math.abs(x.t - q.t) < .1), text = (v) => v === null ? "신호 없음" : v < 0 ? `${Math.round(-v)}m 뒤` : `${Math.round(v)}m 전`;
-  if (!m) return [];
-  const same = m.now === m.memory || (m.now !== null && m.memory !== null && Math.abs(m.now - m.memory) < 1);
-  return [el("small", { class: "remembered" }, same ? `위치 기억: 신호 ${text(m.now)} (그대로)` : `위치 기억을 켜면 신호 ${text(m.now)} → ${text(m.memory)}`)];
-}
-
 async function loadCheck(route, settings = null) {
   trying = settings;
   let a = null;
@@ -75,6 +65,7 @@ let table = null, only = "all";
 const FILTERS = { all: "전체", fail: "불합격", changed: "지금 코드로 달라진 회전", now: "지금 코드도 불합격" };
 async function openCheck() {
   $("check").showModal();
+  showCheckTab("turns");
   $("check-note").textContent = "불러오는 중 …";
   table = await (await get("/api/atc")).json();
   drawCheck();

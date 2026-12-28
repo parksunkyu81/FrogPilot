@@ -57,6 +57,7 @@ async function watchWork() {
     const w = s.state;
     showSync(s.sync);
     if (s.limits) showLimits(s.limits);
+    showMemoryState(s.memory);
     if (s.version !== version) { await loadDrives(); if (!$("problems").hidden) loadProblems(); }
     $("work").textContent = w.busy ? `${w.step}${w.total ? ` ${w.done}/${w.total}` : ""} …` : (w.error || (app.drives.length ? `주행 ${app.drives.length}개` : "이 PC에 주행이 없습니다. '콤마3에서 받기'를 누르세요."));
     $("refresh").disabled = w.busy;
@@ -90,6 +91,7 @@ async function openDrive(route) {
   D.cmd = D.signals.accel_cmd.map((x, i) => D.signals.long[i] > 0 ? x : null);
   D.planOn = D.plan.map((x, i) => D.signals.lat[i] > 0 ? x : null);
   A = null; D.capPc = D.t.map(() => null); D.latchPc = null;
+  putMemory();
   loadCheck(route);
   T = null;
   loadTrip(route);
@@ -365,7 +367,7 @@ function drawHud() {
   const info = at("info"), latch = at("latch"), target = at("atc_target"), acap = at("cap");
   const rows = [["안내", info > 0 ? `${TURN[info] || "안내 " + info} ${at("dist").toFixed(0)}m` : "없음"], ["단계", ATC(textAt("atc"))],
     ["속도", acap > 0 && acap < 200 ? `상한 ${acap.toFixed(0)}` + (target > 0 ? ` → 목표 ${target.toFixed(0)}km/h` : "km/h") : "제한 없음"],
-    ["회전 신호", SIGNAL(latch)], ...(D.latchPc ? [["지금 코드", SIGNAL(D.latchPc[lower(D.t, cur)])]] : []), ["도로", textAt("road") || "-"], ["다음", textAt("tbt") || "-"]];
+    ["회전 신호", SIGNAL(latch)], ...(D.latchPc ? [["지금 코드", SIGNAL(D.latchPc[lower(D.t, cur)])]] : []), ...(D.latchMemory ? [["기억 켜면", SIGNAL(D.latchMemory[lower(D.t, cur)])]] : []), ["도로", textAt("road") || "-"], ["다음", textAt("tbt") || "-"]];
   $("atc-now").replaceChildren(...rows.flatMap(([a, b]) => [el("dt", {}, a), el("dd", {}, b)]));
   $("clock").textContent = `${mmss(cur)} / ${mmss(D.end)}` + (D.start ? ` · ${wall(D.start, cur)}` : "");
 }
@@ -421,12 +423,13 @@ function fault(g, w, h) {
 function cursor(g, w, h) {
   g.strokeStyle = C.ink; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(xOf(cur, w)) + .5, 0); g.lineTo(Math.round(xOf(cur, w)) + .5, h); g.stroke();
 }
-const lanes = [["조향", (i, s) => s.lat[i] > 0, "s1"], ["가감속", (i, s) => s.long[i] > 0, "s1"], ["회전 신호", (i, s) => s.latch[i] > 0, "s1"], ["지금 코드", (i) => D.latchPc && D.latchPc[i] > 0, "s3"], ["깜빡이", (i, s) => s.lb[i] > 0 || s.rb[i] > 0, "s2"],
+const lanesNow = () => lanes.filter(([name]) => name !== "기억 켜면" || D.latchMemory);        // only a drive that came to a known corner again
+const lanes = [["조향", (i, s) => s.lat[i] > 0, "s1"], ["가감속", (i, s) => s.long[i] > 0, "s1"], ["회전 신호", (i, s) => s.latch[i] > 0, "s1"], ["지금 코드", (i) => D.latchPc && D.latchPc[i] > 0, "s3"], ["기억 켜면", (i) => D.latchMemory && D.latchMemory[i] > 0, "s4"], ["깜빡이", (i, s) => s.lb[i] > 0 || s.rb[i] > 0, "s2"],
   ["브레이크", (i, s) => s.brake[i] > 0, "s2"], ["가스", (i, s) => s.gas[i] > 0, "s2"], ["핸들 잡음", (i, s) => s.pressed[i] > 0, "s2"]];
 function drawState() {
-  const [g, w, h] = fit($("g-state")), [a, b] = view(), i0 = lower(D.t, a), i1 = lower(D.t, b), row = h / lanes.length;
+  const [g, w, h] = fit($("g-state")), [a, b] = view(), i0 = lower(D.t, a), i1 = lower(D.t, b), shown = lanesNow(), row = h / shown.length;
   g.textBaseline = "middle"; g.textAlign = "left";
-  lanes.forEach(([name, on, color], k) => {
+  shown.forEach(([name, on, color], k) => {
     const y = k * row;
     g.fillStyle = C.raised; g.fillRect(LEFT + 12, y + row / 2 - 4, w - LEFT - 18, 8);
     g.fillStyle = C[color];
@@ -488,7 +491,7 @@ for (const id of [...Object.keys(graphs), "g-state"]) {
     draw();
     const t = timeAt(c, p), i = lower(D.t, t), g = c.getContext("2d"), x = xOf(D.t[i], c.clientWidth);
     g.strokeStyle = C["ink-2"]; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, c.clientHeight); g.stroke();
-    const rows = o ? o.lines().map(([n, y, color]) => [color, y[i] === null ? "-" : `${y[i].toFixed(o.digits)} ${o.unit}`, n]) : lanes.filter(([, on]) => on(i, D.signals)).map(([n, , color]) => [C[color], n, "켜짐"]);
+    const rows = o ? o.lines().map(([n, y, color]) => [color, y[i] === null ? "-" : `${y[i].toFixed(o.digits)} ${o.unit}`, n]) : lanesNow().filter(([, on]) => on(i, D.signals)).map(([n, , color]) => [C[color], n, "켜짐"]);
     showTip([[null, mmss(D.t[i]), ""], ...rows], p.clientX, p.clientY);
   });
   c.addEventListener("pointerleave", () => { hideTip(); draw(); });

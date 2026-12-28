@@ -26,6 +26,7 @@ import atc_inputs
 import carcode
 import cases
 import causes
+import device
 import fix
 import ingest
 import judge
@@ -107,7 +108,8 @@ class Work:
   def __init__(self):
     self.state = {"step": "시작", "done": 0, "total": 0, "busy": True, "error": None}
     self.results, self.atc = [], {}
-    self.memory = {"corners": [], "drives": {}}
+    self.memory = None          # turn_memory.window()
+    self.memory_state = {"busy": False, "error": None}
     self.version = 0
     self.lock = threading.Lock()
     self.again = False          # asked for (again) since the last look at the logs
@@ -178,7 +180,7 @@ class Work:
 
   def turn_memory(self):
     """Where the turns began, drive by drive, and the drives that came to a known corner again with the memory."""
-    for step, jobs in (("회전 위치 기억 읽기", lambda: turn_memory.known()[1]), ("회전 위치 기억 확인", turn_memory.todo_again)):
+    for step, jobs in (("회전 위치 기억 읽기", lambda: turn_memory.known()[1]), ("회전 위치 기억 확인", lambda: self.apart(turn_memory.todo_again))):
       jobs = jobs()
       if not jobs:
         continue
@@ -188,8 +190,36 @@ class Work:
           self.state["done"] = i
           if err:
             self.state["error"] = f"{step} 실패 {name}: {err}"
-    self.memory = turn_memory.window()
+    self.remember()
+
+  @staticmethod
+  def apart(work, *args):
+    """In a process of its own, with the car's code as it is now."""
+    with Pool(1, initializer=ingest.low_priority) as pool:
+      return pool.apply(work, args)
+
+  def remember(self):
+    self.memory = self.apart(turn_memory.window, [(r["start"], r["route"], r.get("t0") or 0.) for r in self.results if r["start"]])
     self.version += 1
+
+  def read_memory(self, host=None):
+    """Takes along what the comma 3 remembers. host: known from a quiet look, which leaves no error behind."""
+    if self.memory_state["busy"]:
+      return
+    self.memory_state = {"busy": True, "error": None}
+    quiet, error = host is not None, None
+    try:
+      if host is None:
+        found = device.find()
+        if not found:
+          raise device.DeviceError("콤마3를 찾지 못했습니다. 켜져 있고 이 PC와 같은 네트워크에 있는지 확인해 주세요.")
+        host = found["host"]
+      if turn_memory.fetch(host, again=not quiet) and self.memory is not None:
+        self.remember()
+    except device.DeviceError as e:
+      error = None if quiet else str(e)
+    finally:
+      self.memory_state = {"busy": False, "error": error}
 
   def check_atc(self):
     """Runs the car's ATC code on the drives that have no verdicts yet, or whose verdicts come from an older working folder."""
@@ -222,6 +252,8 @@ def look_out():
   """Tells the window when the comma 3 is near and has drives this PC does not."""
   while True:
     comma.check(search=False)
+    if comma.state["host"] and not comma.state["driving"]:
+      work.read_memory(comma.state["host"])
     time.sleep(LOOK)
 
 
@@ -310,8 +342,13 @@ async def trip_one(request):
 
 
 async def memory(_):
-  """The corners the car would remember, and the turns made there (turn_memory.window())."""
+  """The corners the car remembers, and the turns made there (turn_memory.window()). null: not worked out yet."""
   return packed(work.memory)
+
+
+async def memory_read(_):
+  threading.Thread(target=work.read_memory, daemon=True).start()
+  return web.json_response({"ok": True})
 
 
 # *** map ***
@@ -335,7 +372,7 @@ async def places(request):
 
 
 async def state(_):
-  return web.json_response({"version": work.version, "state": work.state, "sync": comma.state, "limits": watch.state})
+  return web.json_response({"version": work.version, "state": work.state, "sync": comma.state, "limits": watch.state, "memory": work.memory_state})
 
 
 async def sync_do(request):
@@ -661,7 +698,7 @@ def application():
     web.post("/api/sync/{what:check|start|stop}", sync_do),
     web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
-    web.get("/api/trip/{route}", trip_one), web.get("/api/memory", memory), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
+    web.get("/api/trip/{route}", trip_one), web.get("/api/memory", memory), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),
