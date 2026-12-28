@@ -74,6 +74,7 @@ GPS_MAX_ERROR_M = 8.
 GPS_LAST_S = 1.5                   # the fixes of this long, each moved on by the wheels, give the place the car is at
 BEARING_SPEED_MIN = 2.
 M_PER_DEG = 111320.
+NEAR_LA, NEAR_LO = .002, .003      # [deg], over 200 m: further corners are not looked at, which keeps many of them cheap
 
 STEP_M = .25
 KEEP_M = 220.
@@ -123,9 +124,14 @@ class Corner:
   def ready(self):
     return len(self.turns) >= TURNS_NEEDED and self.spread <= SPREAD_M
 
+  def near(self, la, lo):
+    return abs(la - self.la) < NEAR_LA and abs(lo - self.lo) < NEAR_LO
+
   def is_at(self, side, la, lo, h):
+    if side != self.side or not self.near(la, lo):
+      return False
     ahead, aside = _seen_from(self.la, self.lo, self.h, la, lo)
-    return side == self.side and abs(ahead) < CORNER_M and abs(aside) < ASIDE_M and abs(_wrap(h - self.h)) < HEADING_DEG
+    return abs(ahead) < CORNER_M and abs(aside) < ASIDE_M and abs(_wrap(h - self.h)) < HEADING_DEG
 
   def left(self, la, lo):
     """Metres from here to where the turn begins, and metres aside of the way in."""
@@ -260,7 +266,7 @@ class TurnMemory:
       heading = next((f[4] for f in reversed(self.fixes) if not math.isnan(f[4])), None)
       a = np.array([f[:4] for f in recent])
       for c in self.memory.corners if heading is not None else []:
-        if c.side != side or not c.ready or abs(_wrap(heading - c.h)) > HEADING_DEG:
+        if c.side != side or not c.near(*recent[-1][2:4]) or not c.ready or abs(_wrap(heading - c.h)) > HEADING_DEG:
           continue
         ahead, aside = c.left(a[:, 2], a[:, 3])
         ahead = float(np.median(ahead - (self.d - a[:, 0])))

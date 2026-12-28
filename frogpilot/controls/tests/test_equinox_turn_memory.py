@@ -113,6 +113,16 @@ def test_the_middle_of_the_newest_turns():
   assert len(turns.memory.corners[0].turns) == tm.NEWEST
 
 
+def test_corners_far_away_cost_nothing(monkeypatch):
+  turns = learned(2)
+  for i in range(1, 300):
+    turns.memory._file({"v": 1, "side": RIGHT, "when": 0, "la": LA + i * .003, "lo": LO, "h": 0., "nav": 10.})
+  looked, whole = [], tm._seen_from
+  monkeypatch.setattr(tm, "_seen_from", lambda *a: (looked.append(1), whole(*a))[1])
+  assert len(turns.memory.corners) == 300 and again(turns)
+  assert len(looked) < 500                     # one corner on some 300 frames, not 300 corners
+
+
 def test_no_turn_teaches_nothing():
   turns = new()
   drive(turns, turn=False)
