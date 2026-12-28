@@ -140,8 +140,9 @@ def _int(x):
   return int(getattr(x, "raw", x))
 
 
-def run(x, code, settings=None):
-  """The answers of `code` (carcode.load) to the drive `x` (Inputs). settings: {turn_speed, turn_end, decel} to try other values."""
+def run(x, code, settings=None, memory=None):
+  """The answers of `code` (carcode.load) to the drive `x` (Inputs). settings: {turn_speed, turn_end, decel} to try other values.
+  memory(model frame, lane change state): equinoxNavi.laneMemoryGo, laneMemoryAhead for the next frame (lane_memory.py)."""
   s = settings or {}
   mode = x.param("EquinoxAtc", 2)
   turn_speed = s.get("turn_speed", x.param("EquinoxAtcTurnSpeed", 15))
@@ -163,6 +164,7 @@ def run(x, code, settings=None):
   turn.nRoadLimitSpeed = limits[0] if len(limits) else 50.
   with_wheel = len(inspect.signature(turn.update).parameters)       # older versions do not take the wheel angle
   none = code.turn.NO_LIMIT_KPH
+  go = ahead = 0
   max_age = getattr(code.atc, "ATC_MSG_TIMEOUT_S", NAVI_TIMEOUT)
 
   cars = np.clip(np.searchsorted(x.car_t, x.model_t, side="right") - 1, 0, None)
@@ -178,6 +180,7 @@ def run(x, code, settings=None):
   model_out = np.zeros((len(x.model_t), 5), np.float32)              # desire, latch, heading, lane change state, by driver
   model_end = [""] * len(x.model_t)
   plan_out = np.zeros((len(x.plan_t), len(PLAN)), np.float32)
+  spoken = np.zeros(len(x.plan_t), bool)       # the prompt asks for its voice (selfdrived/events.py)
 
   sub = _Sub()
   last_nav = last_packet = -1e9
@@ -204,7 +207,7 @@ def run(x, code, settings=None):
       nav_type[i] = turn.atcType
       navi = SimpleNamespace(atcType=turn.atcType, atcDesiredSpeed=cap, atcTargetSpeed=target, atcTargetDist=far,
                              atcTargetTurnInfo=turn.target_turn_info() if hasattr(turn, "target_turn_info") else turn.xTurnInfo,
-                             xTurnInfo=turn.xTurnInfo, xDistToTurn=turn.xDistToTurn, active=int(n[N["active"]]), isHighway=bool(n[N["highway"]]),
+                             xTurnInfo=turn.xTurnInfo, xDistToTurn=turn.xDistToTurn, active=int(n[N["active"]]), isHighway=bool(n[N["highway"]]), laneMemoryAhead=ahead,
                              camType=int(n[N["cam_type"]]), camLimitSpeedLeftDist=int(n[N["cam_dist"]]), camLimitSpeed=int(n[N["cam_limit"]]),
                              sectionLimitSpeed=int(n[N["section_limit"]]), sectionLeftDist=int(n[N["section_dist"]]), bumpLeftDist=int(n[N["bump_dist"]]))
       sub["equinoxNavi"], sub.recv_time["equinoxNavi"] = navi, t
@@ -220,13 +223,15 @@ def run(x, code, settings=None):
         fresh = navi is not None and t - last_nav <= max_age and mode in (1, 2)
         md.meta = SimpleNamespace(desireState=p[4:])
         helper.update_frogpilot(c, bool(q[S["lat"]]), float(p[7] + p[8]), md, toggles, navi.atcType if fresh else "",
-                                float(navi.xDistToTurn) if fresh else 0., lat_engaged=engaged)
+                                float(navi.xDistToTurn) if fresh else 0., lat_engaged=engaged, **({} if memory is None else {"memory_go": go if fresh else 0}))
         meta = SimpleNamespace(laneChangeState=_int(helper.lane_change_state), laneChangeDirection=_int(helper.lane_change_direction))
         md.meta = meta
         sub["frogpilotModelV2"] = SimpleNamespace(equinoxLaneChangeHoldReason=int(helper.hold_reason),
                                                   equinoxAutoLaneChangePending=bool(helper.auto_start_pending))
       model_out[i] = _int(helper.desire), _int(helper.turn_latched), helper.turn_heading_deg, meta.laneChangeState, helper.turn_by_driver
       model_end[i] = helper.turn_end_reason
+      if memory is not None:
+        go, ahead = memory(i, meta.laneChangeState)
       sub["modelV2"] = md
     elif navi is not None and "modelV2" in sub:
       c = _car(x.car[plan_car[i]])
@@ -237,7 +242,9 @@ def run(x, code, settings=None):
       prompts.finish_slowdown(speed.atc_applied)
       kind_id = code.atc.PROMPT_KIND_IDS.get(prompts.lane_guide.state.get("kind"), 0)
       plan_out[i] = (prompts.prompt, kind_id, prompts.cap_kph, prompts.turn_slowdown_kph, prompts.voice_info, prompts.voice_kph, speed.cap_kph, speed.source)
-  return SimpleNamespace(nav=nav_out, nav_type=nav_type, model=model_out, model_end=model_end, plan=plan_out)
+      said = prompts.lane_guide.state
+      spoken[i] = bool(prompts.prompt) and bool(said.get("voice") if kind_id >= 2 or hasattr(prompts, "lane_voice_t") else not said.get("line2_changed"))
+  return SimpleNamespace(nav=nav_out, nav_type=nav_type, model=model_out, model_end=model_end, plan=plan_out, spoken=spoken)
 
 
 def agreement(x, r):

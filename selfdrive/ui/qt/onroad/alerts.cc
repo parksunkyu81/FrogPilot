@@ -4,6 +4,7 @@
 #include <QFontMetricsF>
 #include <QHash>
 #include <QPainter>
+#include <QPainterPath>
 #include <algorithm>
 #include <map>
 
@@ -123,6 +124,39 @@ static void configFont(QPainter &p, const QString &family, int size, const QStri
   p.setFont(it.value());
 }
 
+// Equinox custom: the lane arrow of a remembered place (events.py, equinox_lane_memory.py): two lanes and the way over, in a
+// square of `size`, mirrored to the left. bg: the box's own colour, so that the arrow cuts the broken line.
+static void drawMemoryLaneArrow(QPainter &p, const QPointF &topleft, qreal size, bool left, const QColor &ink, const QColor &bg) {
+  p.save();
+  p.translate(topleft.x() + (left ? size : 0), topleft.y());
+  p.scale((left ? -1 : 1) * size / 100., size / 100.);
+  auto line = [&](const QPainterPath &path, qreal width, const QColor &color) {
+    p.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(path);
+  };
+  QPainterPath edges, middle, way;
+  for (qreal x : {6., 94.}) {
+    edges.moveTo(x, 3);
+    edges.lineTo(x, 97);
+  }
+  for (qreal y : {4., 31., 58., 85.}) {
+    middle.moveTo(50, y);
+    middle.lineTo(50, y + 11);
+  }
+  way.moveTo(28, 92);
+  way.cubicTo(28, 52, 72, 62, 72, 30);
+  line(edges, 5, ink);
+  line(middle, 5, ink);
+  line(way, 17, bg);
+  line(way, 10, ink);
+  p.setPen(Qt::NoPen);
+  p.setBrush(ink);
+  static const QPointF HEAD[] = {{72, 4}, {90, 34}, {54, 34}};
+  p.drawPolygon(HEAD, 3);
+  p.restore();
+}
+
 // 0.8.14 OnroadAlerts::paintEvent's centre box, on FrogPilot's event names.
 // Sizes are 0.8.14's on its 1040 px high HUD, scaled to this widget's height
 // like the Equinox HUD. Returns false for any other alert (bottom band).
@@ -152,16 +186,24 @@ bool OnroadAlerts::paintEquinoxCentreAlert() {
   const int gap_l = (width() - gap_w) / 2;
   const int cy = height() / 2;
 
+  // A remembered place, ahead (옮길 자리) or being used (기억한 자리): its arrow left of the text
+  const bool place = (atc && alert.text1.endsWith("옮길 자리")) || (t.startsWith("laneChange/") && alert.text2 == "기억한 자리");
+  const bool to_left = atc ? t.startsWith("equinoxAtcPromptLeft/")
+                           : (*uiState()->sm)["modelV2"].getModelV2().getMeta().getLaneChangeDirection() == cereal::LaneChangeDirection::LEFT;
+  const qreal arrow = 112 * k, arrow_x = 22 * k;
+  const int text_l = place ? qRound(arrow_x + arrow + 12 * k) : 0;   // what the arrow takes from the text
+  const int text_pad = qRound((place ? 18 : 40) * k);
+
   auto fitted = [&](const QString &text, int size, const QString &style) {
     for (; size > 28; size -= 2) {
       configFont(p, "Open Sans", qRound(size * k), style);
-      if (QFontMetrics(p.font()).horizontalAdvance(text) <= gap_w - 40 * k) break;
+      if (QFontMetrics(p.font()).horizontalAdvance(text) <= gap_w - text_l - text_pad) break;
     }
     return size;
   };
   const bool two = !alert.text2.isEmpty();
   const int s1 = fitted(alert.text1, 64, "Bold");
-  const int s2 = two ? fitted(alert.text2, 38, "Regular") : 0;
+  const int s2 = two ? fitted(alert.text2, 38, place ? "Bold" : "Regular") : 0;
   const int h1 = qRound((s1 + 26) * k), h2 = two ? qRound((s2 + 20) * k) : 0;
   const int pad = qRound(18 * k);
   // 0.8.14 centred the box on the screen, so a two-line box covered the
@@ -178,10 +220,15 @@ bool OnroadAlerts::paintEquinoxCentreAlert() {
   // white text and a drop shadow, the blind-zone wait red
   const bool prompt = !blocked && (atc || slowdown || alert.status == cereal::SelfdriveState::AlertStatus::USER_PROMPT);
   p.setPen(QPen(QColor(0, 0, 0, 200), 3));
-  p.setBrush(blocked ? QColor(210, 30, 30, 245) : prompt ? QColor(255, 196, 0, 245) : QColor(0, 175, 85, 245));
+  const QColor fill = blocked ? QColor(210, 30, 30, 245) : prompt ? QColor(255, 196, 0, 245) : QColor(0, 175, 85, 245);
+  p.setBrush(fill);
   p.drawRoundedRect(box, 24 * k, 24 * k);
   const QColor c1 = prompt ? QColor(15, 15, 15) : QColor(255, 255, 255);
   const QColor c2 = prompt ? QColor(40, 40, 40) : QColor(255, 255, 255, 230);
+  if (place) {
+    drawMemoryLaneArrow(p, QPointF(box.x() + arrow_x, box.y() + (box.height() - arrow) / 2), arrow, to_left, c1, QColor(fill.red(), fill.green(), fill.blue()));
+  }
+  const int text_x = box.x() + text_l, text_w = box.width() - text_l - (place ? text_pad : 0);
   auto boxText = [&](const QRect &r, const QString &text, const QColor &c) {
     if (!prompt) {
       p.setPen(QColor(0, 0, 0, 160));
@@ -191,10 +238,10 @@ bool OnroadAlerts::paintEquinoxCentreAlert() {
     p.drawText(r, Qt::AlignCenter, text);
   };
   configFont(p, "Open Sans", qRound(s1 * k), "Bold");
-  boxText(QRect(box.x(), box.y() + pad, box.width(), h1), alert.text1, c1);
+  boxText(QRect(text_x, box.y() + pad, text_w, h1), alert.text1, c1);
   if (two) {
     configFont(p, "Open Sans", qRound(s2 * k), "Bold");
-    boxText(QRect(box.x(), box.y() + pad + h1, box.width(), h2), alert.text2, c2);
+    boxText(QRect(text_x, box.y() + pad + h1, text_w, h2), alert.text2, c2);
   }
   return true;
 }

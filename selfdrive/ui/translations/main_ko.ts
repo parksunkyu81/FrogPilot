@@ -2166,6 +2166,18 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>&lt;b&gt;회전, 갈림길, 유턴, 목적지에서 TmapNDA 경로 안내(TmapNDA의 카카오맵 안내)를 따릅니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"차로": 회전이나 갈림길 직전에 어느 차로로 옮길지 화면과 알림음 한 번으로 알려 줍니다. 15 km/h 이상이고 그쪽에 공간이 있으면 방향지시등을 톡 쳐서 한 차로 옮길 수 있습니다. 회전은 방향지시등을 켜야 시작합니다(55 m 전에 음성 안내). 내비 안내만으로 차가 옆으로 움직이는 일은 없으며, 반대쪽 방향지시등을 켜면 안내가 취소됩니다. "스마트 차로 변경·회전"이 켜져 있어야 합니다. "감속": 지점에 닿기 전에 가속을 멈춰 회전은 "내비 회전 속도", 갈림길은 도로 제한 속도, 유턴과 목적지는 20 km/h로 맞추며, 시작할 때 "○○ 감속"이라고 말합니다. "차로 + 감속"은 둘 다 합니다. 이 차는 브레이크를 걸 수 없어 타력으로만 줄어듭니다.</translation>
     </message>
     <message>
+        <source>Remembered Lane Changes</source>
+        <translation>차로 변경 자리 기억</translation>
+    </message>
+    <message>
+        <source>Log Only</source>
+        <translation>기록만</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Remember, place by place, where you change lanes before a navigation turn.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Log Only" (the default) learns and writes down what it would have done; the car does nothing. "On": at a place where you changed lanes at least three times and which was approved, your turn signal alone starts the lane change, without the push on the wheel. The blind spot, speed and distance rules stay as they are, and pushing back once switches that place off. Needs "Navigation Turn Assist" on "Lanes" or "Lanes + Slow".</source>
+        <translation>&lt;b&gt;내비 회전 전에 차로를 옮긴 자리를 자리마다 기억합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"기록만"(기본값)은 배우고 기록만 하며 차는 아무것도 하지 않습니다. "켬"이면, 세 번 이상 옮겼고 승인한 자리에서 핸들을 밀지 않아도 방향지시등만으로 차로 변경을 시작합니다. 사각지대·속도·거리 규칙은 그대로이고, 한 번 반대로 밀면 그 자리는 꺼집니다. "내비 회전 보조"가 "차로" 또는 "차로 + 감속"이어야 합니다.</translation>
+    </message>
+    <message>
         <source>Navigation Turn Speed</source>
         <translation>내비 회전 속도</translation>
     </message>

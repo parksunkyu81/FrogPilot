@@ -53,6 +53,7 @@ FrogPilotLateralPanel::FrogPilotLateralPanel(FrogPilotSettingsWindow *parent, bo
     {"EquinoxAtcTurnSpeed", tr("Navigation Turn Speed"), tr("<b>The speed to reach at an intersection turn, held until 20 m past the point.</b><br><br>The steering here reaches about 260° of wheel at 15 km/h and about 170° at 20-25 km/h, and switches off under 10 km/h."), ""},
     {"EquinoxAtcTurnEnd", tr("Navigation Target Speed Timing"), tr("<b>How many seconds before a turn or fork point the car should already be at the target speed.</b><br><br>Larger slows down earlier. At 3 s the car reaches 15 km/h about 13 m before the point, at 6 s about 25 m before."), ""},
     {"EquinoxAtcDecelRate", tr("Navigation Slowdown Rate"), tr("<b>How steeply the car slows before the point.</b><br><br>\"Auto\" (recommended) follows how this car really coasts with the pedal released, learned while openpilot drives (0.85 x the 30-60 km/h average, 0.15-0.35 m/s²; 0.25 until it has learned). Smaller starts further out: at 0.20 m/s² the car begins about 680 m before a turn at 60 km/h. Larger starts later and, downhill, can reach the point faster than the target because the car only coasts."), ""},
+    {"EquinoxLaneMemory", tr("Remembered Lane Changes"), tr("<b>Remember, place by place, where you change lanes before a navigation turn.</b><br><br>\"Log Only\" (the default) learns and writes down what it would have done; the car does nothing. \"On\": at a place where you changed lanes at least three times and which was approved, your turn signal alone starts the lane change, without the push on the wheel. The blind spot, speed and distance rules stay as they are, and pushing back once switches that place off. Needs \"Navigation Turn Assist\" on \"Lanes\" or \"Lanes + Slow\"."), ""},
     {"NudgelessLaneChange", tr("Automatic Lane Changes"), tr("<b>With your turn signal on, openpilot starts the lane change on its own instead of waiting for a small push on the wheel from you.</b><br><br>It waits out \"Lane Change Delay\" before moving over, skips the move below the minimum lane change speed, and stays out of lanes narrower than any \"Minimum Lane Width\" you set. It only holds off for a car beside you if your car came with factory blind spot monitoring, so without that hardware there is no blind spot check at all. Check that the lane is clear yourself before you signal."), ""},
     {"LaneChangeTime", tr("Lane Change Delay"), tr("<b>Delay between turn signal activation and the start of an automatic lane change.</b>"), ""},
     {"MinimumLaneChangeSpeed", tr("Minimum Lane Change Speed"), tr("<b>The slowest speed at which openpilot will change lanes for you.</b><br><br>Below this speed you steer into the lane change yourself. Set it to \"Any speed\" to let openpilot change lanes at any speed, but that also switches off \"Steer Into Turns Below Lane Change Speed\", which only ever runs below this number."), ""},
@@ -121,6 +122,9 @@ FrogPilotLateralPanel::FrogPilotLateralPanel(FrogPilotSettingsWindow *parent, bo
       ButtonParamControl *equinoxAtcToggle = new ButtonParamControl(param, title, desc, icon, equinoxAtcModes);
       QObject::connect(equinoxAtcToggle, &ButtonParamControl::buttonClicked, this, &FrogPilotLateralPanel::updateToggles);
       lateralToggle = equinoxAtcToggle;
+    } else if (param == "EquinoxLaneMemory") {
+      std::vector<QString> equinoxLaneMemoryModes{tr("Off"), tr("Log Only"), tr("On")};
+      lateralToggle = new ButtonParamControl(param, title, desc, icon, equinoxLaneMemoryModes);
     } else if (param == "EquinoxAtcTurnSpeed") {
       lateralToggle = new FrogPilotParamValueControl(param, title, desc, icon, 15, 60, tr(" km/h"), std::map<float, QString>(), 5);
     } else if (param == "EquinoxAtcTurnEnd") {
@@ -385,6 +389,11 @@ void FrogPilotLateralPanel::updateToggles() {
 
     else if (key == "EquinoxAtc") {
       setVisible &= isEquinox && params.getBool("EquinoxNda");
+    }
+
+    else if (key == "EquinoxLaneMemory") {
+      int equinoxAtc = params.getInt("EquinoxAtc");
+      setVisible &= equinoxLaneChange && params.getBool("EquinoxNda") && (equinoxAtc == 1 || equinoxAtc == 2);
     }
 
     else if (key == "EquinoxAtcTurnSpeed" || key == "EquinoxAtcTurnEnd" || key == "EquinoxAtcDecelRate") {

@@ -853,6 +853,7 @@ class DesireHelper:
     self.atc_stale_blinker = BLINKER_NONE  # driver blinker already on when it started
     self.atc_tap_t = 0.              # driver's blinker on this long on the ATC path
     self.atc_tap_used = False        # this tap already moved the car one lane
+    self.memory_go = BLINKER_NONE    # a remembered place to change lanes at (_memory_push)
     self.fork_push_t = 0.            # driver pushing toward the blinker this long (ATC_FORK_PUSH_S)
     self.fork_cancel_off = False     # the fork-side blinker went off after a fork cancel
     self.fork_blinker = BLINKER_NONE  # blinker on since the last ATC_FORK_NO_LANE_CHANGE_M of a fork: no automatic start
@@ -1354,6 +1355,16 @@ class DesireHelper:
                 LaneChangeDirection.right)
     return self.lane_change_direction == turn_dir and self.atc_dist <= ATC_TURN_SIDE_NO_LANE_CHANGE_M
 
+  def _memory_push(self, carstate):
+    """A remembered place (equinox_lane_memory.py, memory_go) stands in for the driver's push in _turn_side_push_zone, and only
+    there: that side's blinker on by the driver, the instruction not cancelled, no push the other way."""
+    if self.memory_go not in (BLINKER_LEFT, BLINKER_RIGHT) or not self._turn_side_push_zone() or "cancel" in self.atc_type:
+      return False
+    left = self.memory_go == BLINKER_LEFT
+    against = carstate.steeringPressed and (carstate.steeringTorque < 0 if left else carstate.steeringTorque > 0)
+    return (carstate.leftBlinker == left and carstate.rightBlinker != left and not against and
+            self.lane_change_direction == (LaneChangeDirection.left if left else LaneChangeDirection.right))
+
   def _low_speed_room(self, carstate):
     """Under LANE_CHANGE_LOW_SPEED: a lane or a road edge a lane away on the change side."""
     if carstate.vEgo >= self.lane_change_low_speed:
@@ -1375,11 +1386,12 @@ class DesireHelper:
       pushed = carstate.steeringPressed and \
                ((carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
                 (carstate.steeringTorque < 0 and self.lane_change_direction == LaneChangeDirection.right))
+      pushed = pushed or self._memory_push(carstate)
       torque_applied = pushed or \
                         self.auto_lane_change_enabled and not low_speed and self.fork_blinker == BLINKER_NONE and \
                        (AUTO_LCA_START_TIME+0.25) > self.auto_lane_change_timer > AUTO_LCA_START_TIME
       torque_applied = torque_applied and self._low_speed_room(carstate)
-      # Only the driver's push gets through the turn-side block (_turn_side_push_zone).
+      # Only the driver's push (or a remembered place) gets through the turn-side block (_turn_side_push_zone).
       point_block = self._near_point_no_lane_change() and not (pushed and self._turn_side_push_zone())
 
       # A wall on that side waits like a car in the blind zone does.
@@ -1956,9 +1968,9 @@ class DesireHelper:
                 can_start = True
               # The turn-side block stops the car's own start, not the driver's:
               # a push toward the turn, outside ATC_TURN_NO_LANE_CHANGE_M, starts it
-              # (_turn_side_push_zone).
+              # (_turn_side_push_zone). So does a remembered place (_memory_push).
               if (self._turn_side_push_zone() and
-                  self.fork_push_t >= ATC_FORK_PUSH_S and not self.atc_tap_used and
+                  (self.fork_push_t >= ATC_FORK_PUSH_S or self._memory_push(carstate)) and not self.atc_tap_used and
                   v_ego >= ATC_TAP_SPEED_MIN and not side.side_object_detected and not bsd_active):
                 can_start = True
               if can_start:
@@ -2043,17 +2055,19 @@ class EquinoxDesireHelper(DesireHelper):
     self.turn_direction_out = TURN_NONE    # the turn shown / alerted (none in shadow)
 
   def update_frogpilot(self, carstate, lat_active, lane_change_prob, modeldata, frogpilot_toggles,
-                       atc_type="", atc_dist=0., lat_engaged=False):
+                       atc_type="", atc_dist=0., lat_engaged=False, memory_go=BLINKER_NONE):
     """atc_type / atc_dist: the 0.8.14 AutoTurnControl instruction (equinoxNavi, EquinoxAtc 1 or 2),
     "" / 0 when off or stale, as 0.8.14 lateral_planner._atc_type / _atc_dist gave them.
     lat_engaged: lateral_engaged(sm, CP). latActive also goes off under minSteerSpeed (10 km/h) and at
     a standstill, which ended a turn under way for good; a turn already latched outlasts that, and an ATC
     turn (atc_turn_at_launch) or a cancelled one the driver makes (cancelled_turn_by_wheel) starts as the car
-    moves off."""
+    moves off.
+    memory_go: equinoxNavi.laneMemoryGo, a remembered place to change lanes at (_memory_push)."""
     active = lat_active or (lat_engaged and (self.turn_latched != TURN_NONE or
                                              self.atc_turn_at_launch(carstate, atc_type, atc_dist) or
                                              self.cancelled_turn_by_wheel(carstate)))
     self.steering_now = bool(lat_active)
+    self.memory_go = int(memory_go)
     self.set_toggles(frogpilot_toggles.lane_changes, frogpilot_toggles.nudgeless,
                      frogpilot_toggles.equinox_lane_change_low_speed)
     self.turn_mode = TURN_ON if frogpilot_toggles.equinox_turn_desire else TURN_SHADOW

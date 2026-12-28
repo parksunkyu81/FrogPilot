@@ -258,8 +258,9 @@ int EquinoxLaneStage::stage(const UIState &s, const FrogPilotUIState &fs, const 
   QString text;
   int st = 0;
   if (changing) {
+    // The green box below says 차선을 변경합니다: the label only while that alert is hidden (alerts.cc, hide_alerts)
     st = 2;
-    text = "차선변경 중";
+    if (toggles.value(QLatin1String("hide_alerts")).toBool()) text = "차선변경 중";
   } else if (turning || turn_wait) {
     // LKAS drops under 10 km/h and comes back above 12
     if (car_state.getVEgo() < 10 / 3.6f) turn_slow_ = true;
@@ -289,7 +290,9 @@ int EquinoxLaneStage::stage(const UIState &s, const FrogPilotUIState &fs, const 
     st = 3;
     text = "공간 없음";
   } else if (armed) {
-    if (eq_lc && fp_model.getEquinoxAutoLaneChangePending()) {
+    // At a remembered place (equinox_lane_memory.py) the change starts with the blinker alone
+    const int memory = fresh ? navi.getLaneMemoryAhead() : 0;
+    if (eq_lc && (fp_model.getEquinoxAutoLaneChangePending() || (memory == 1 && lc_dir == LCD::LEFT) || (memory == 2 && lc_dir == LCD::RIGHT))) {
       st = 4;
       text = "자동 대기";
     } else {

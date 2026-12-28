@@ -83,6 +83,7 @@ TASK-307에서 제안했지만 전제가 틀렸다(TASK-308 정정). 지금 코�
 - 음성 2개 새로 만들기: "좌측 차선으로 이동", "우측 차선으로 이동".
   TASK-276과 같은 방법(Microsoft 선히 ko-KR-SunHiNeural, 300Hz 저역 차단, 2.5kHz +5dB, 압축, 48kHz)으로
   `selfdrive/assets/sounds/equinox_atc_lane_left_ko.wav`, `equinox_atc_lane_right_ko.wav`.
+  2026-12-28: "○측 차선으로 이동, 깜빡이를 켜 주세요"로 바꿨다 (`lane_memory_design.md` 8.1절).
 - `cereal/custom.capnp` FrogPilotSelfdriveState.AudibleAlert에 `equinoxAtcLaneLeft`, `equinoxAtcLaneRight` 추가(다음 빈 번호).
 - `selfdrive/ui/soundd.py`: 소리 목록에 추가, 이퀴녹스 음성 최소 볼륨 50% 목록(EQUINOX_VOICE_MIN_VOLUME)에도 추가.
 - `selfdrive/selfdrived/events.py` `equinox_atc_prompt_alert`: 차선 단계(kind 0·1)에서 띵 대신 해당 쪽 음성.

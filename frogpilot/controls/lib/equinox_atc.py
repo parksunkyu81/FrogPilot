@@ -47,8 +47,9 @@ ATC_LEFT_TYPES = ("turn left", "fork left", "atc left")
 ATC_RIGHT_TYPES = ("turn right", "fork right", "atc right")
 
 PROMPT_AUTO, PROMPT_TURN, PROMPT_MANUAL = "auto", "turn", "manual"
+PROMPT_MEMORY = "memory"   # FrogPilot: a remembered place ahead (equinoxNavi.laneMemoryAhead), the blinker alone starts the change
 # FrogPilot: the alert callbacks read these from frogpilotPlan.equinoxAtcPromptKind.
-PROMPT_KIND_IDS = {PROMPT_MANUAL: 0, PROMPT_AUTO: 1, PROMPT_TURN: 2}
+PROMPT_KIND_IDS = {PROMPT_MANUAL: 0, PROMPT_AUTO: 1, PROMPT_TURN: 2, PROMPT_MEMORY: 3}
 
 LINE2_AUTO = "깜빡이를 톡 치면 차가 옮깁니다"     # blinker off, a tap would move the car
 LINE2_MANUAL = "내비 안내 · 직접 옮겨 주세요"      # blinker off, it would not / label 직접 변경
@@ -56,6 +57,7 @@ LINE2_PENDING = "곧 차가 옮깁니다"                # label 자동 대기
 LINE2_SIDE_CAR = "옆 차가 있어요 · 기다려 주세요"   # label 옆 차 대기
 LINE2_NO_ROOM = "옮길 공간이 없어요"               # label 공간 없음
 LINE2_FORK_PUSH = "핸들을 밀면 옮깁니다"
+LINE2_MEMORY = "깜빡이를 켜면 차가 옮깁니다"
 
 
 def prompt_line2(live_auto: bool, armed: bool, hold_reason: int,
@@ -94,12 +96,16 @@ PROMPT_TURN_M = 60.
 TURN_PROMPT_M = 55.
 TURN_LANE_PROMPT_MIN_M = 110.
 TURN_NO_LANE_CHANGE_M = 100.   # = equinox_desire.ATC_TURN_NO_LANE_CHANGE_M
+LANE_VOICE_S = 1.              # the voice is asked for this long; soundd then plays it to its end
+LANE_VOICE_LONG_S = 2.8        # equinox_atc_lane_*_ko.wav: no "○○ 감속" before this
+SLOW_VOICE_LONG_S = 2.1        # "○○ 감속" (up to 1.6 s, its box 2 s): the lane guide speaks after this
 
 
 class AtcLaneGuide:
   """0.8.14 atc_desire.AtcLaneGuide: tells the driver once, just before the point, which way the
   navigation goes (one prompt per instruction, PROMPT_S long). FrogPilot: PROMPT_STATE is this
-  object's own state (self.state), sent out in frogpilotPlan."""
+  object's own state (self.state), sent out in frogpilotPlan. A remembered place ahead takes the
+  lane prompt's place, with its own words; both have the same voice and share `prompted`, so only one speaks."""
   PROMPT_S = 4.
   REARM_S = 5.
   PROMPT_AHEAD_S = 6.
@@ -119,6 +125,9 @@ class AtcLaneGuide:
     self.last_want = BLINKER_NONE
     self.last_dist = 0.
     self.live_auto = False
+    self.memory_told = False        # the notice of a remembered place was up on this instruction
+    self.to_say = False             # "○측 차선으로 이동, 깜빡이를 켜 주세요" is still to be spoken for this instruction
+    self.voice_t = 0.
     self.state = {"kind": PROMPT_MANUAL, "voice": False, "line2": "", "line2_changed": False}
 
   def _geometry(self, md):
@@ -148,24 +157,44 @@ class AtcLaneGuide:
   def end_prompt(self):
     self.prompt = BLINKER_NONE
 
+  def _remembered(self, want, hold_voice, dt):
+    """The notice of a remembered place, up until it is passed or the blinker comes on. It speaks once, not if the lane prompt
+    of this instruction has spoken, and later while hold_voice: a car is beside, or another voice is being heard."""
+    if self.kind != PROMPT_MEMORY or self.prompt == BLINKER_NONE:
+      self.prompt, self.kind, self.memory_told, self.voice_t = want, PROMPT_MEMORY, True, 0.
+      self.state.update(kind=self.kind, voice=False, line2="", line2_changed=False)
+    self.to_say |= not self.prompted
+    self.prompted |= self._speak(hold_voice, dt)
+
+  def _speak(self, hold_voice, dt):
+    """The one lane voice, once for each instruction and later while hold_voice. True on the frame it begins."""
+    begins = self.to_say and not hold_voice
+    if begins:
+      self.to_say, self.voice_t = False, LANE_VOICE_S
+    self.state["voice"] = self.voice_t > 0.
+    self.voice_t -= dt
+    return begins
+
   def trigger_m(self, v_ego):
     return min(self.PROMPT_MAX_M, max(self.PROMPT_MIN_M, v_ego * self.PROMPT_AHEAD_S))
 
-  def update(self, atc_type, dist_m, v_ego, left_blinker, right_blinker, dt=DT_MDL, md=None, turn_info=0):
+  def update(self, atc_type, dist_m, v_ego, left_blinker, right_blinker, dt=DT_MDL, md=None, turn_info=0,
+             memory_ahead=BLINKER_NONE, car_beside=False, other_voice=False):
     in_instruction = atc_type.startswith(ATC_LEFT_TYPES + ATC_RIGHT_TYPES)
     room_ok = self._geometry(md) if (md is not None and in_instruction) else False
-    want = BLINKER_NONE
-    if not atc_type.endswith("prepare"):
-      if atc_type.startswith(ATC_LEFT_TYPES):
-        want = BLINKER_LEFT
-      elif atc_type.startswith(ATC_RIGHT_TYPES):
-        want = BLINKER_RIGHT
+    prepare = atc_type.endswith("prepare")
+    side = BLINKER_LEFT if atc_type.startswith(ATC_LEFT_TYPES) else \
+      (BLINKER_RIGHT if atc_type.startswith(ATC_RIGHT_TYPES) else BLINKER_NONE)
+    want = BLINKER_NONE if prepare else side
+    if side != BLINKER_NONE and (memory_ahead == side or self.memory_told):
+      want = side        # a place can lie so far out that the instruction is still being prepared
 
     if want == BLINKER_NONE:
       self.away_t += dt
       if self.away_t >= self.REARM_S:
         self.prompted = False
         self.turn_prompted = False
+        self.memory_told = False
       self.prompt = BLINKER_NONE
       return self.prompt
     self.away_t = 0.
@@ -173,9 +202,17 @@ class AtcLaneGuide:
     if want != self.last_want or dist_m > max(self.last_dist, 0.) + self.NEW_INSTR_JUMP_M:
       self.prompted = False
       self.turn_prompted = False
+      self.memory_told = self.to_say = False
       self.prompt = BLINKER_NONE
     self.last_want = want
     self.last_dist = float(dist_m)
+    if memory_ahead == want and not left_blinker and not right_blinker:
+      self._remembered(want, car_beside or other_voice, dt)
+      return self.prompt
+    if self.kind == PROMPT_MEMORY:      # passed, or the blinker is on
+      self.prompt = BLINKER_NONE
+    if prepare:
+      return self.prompt
     is_turn = turn_info in (1, 2) or atc_type.startswith(("turn left", "turn right", "atc left", "atc right"))
     self.live_auto = self._tap_moves(want, v_ego, room_ok) and not is_turn
     if is_turn and not self.turn_prompted and 0. < dist_m <= TURN_PROMPT_M:
@@ -196,10 +233,15 @@ class AtcLaneGuide:
         self.prompt = want
         self.kind = self._pick_kind(atc_type, want, v_ego, room_ok, dist_m, is_turn)
         self.state.update(kind=self.kind, voice=False, line2="", line2_changed=False)
+        self.to_say, self.voice_t = self.kind != PROMPT_TURN, 0.
     elif self.prompt != BLINKER_NONE:
       self.t += dt
       if self.t >= self.PROMPT_S:
         self.prompt = BLINKER_NONE
+    if self.prompt != BLINKER_NONE and self.kind != PROMPT_TURN:
+      if left_blinker if want == BLINKER_LEFT else right_blinker:
+        self.to_say = False      # it asks for the blinker, which is on
+      self._speak(other_voice, dt)
     return self.prompt
 # ── end of the atc_desire.py copy ────────────────────────────────────────────────────────────
 
@@ -226,6 +268,9 @@ class EquinoxAtc:
     self.atc_voice_info = 0
     self.atc_voice_dist = 0.
     self.prompt = BLINKER_NONE      # the lane / turn prompt up on this frame (after prompt_action)
+    self.slow_voice_t = -1e9        # when "○○ 감속" and the lane guide last spoke
+    self.lane_voice_t = -1e9
+    self.now = 0.
     self._slowdown_in = None        # (navi, v_ego, v_ego_diff, enabled) for finish_slowdown
 
   def reset(self):
@@ -244,6 +289,7 @@ class EquinoxAtc:
       self.reset()
       self.lane_guide.end_prompt()
       return
+    self.now = now
     navi = sm["equinoxNavi"]
     self._update_slowdown(navi, v_ego, v_ego_diff, long_control_active, mode)
     self._update_prompt(sm, navi, v_ego, mode, frogpilot_toggles)
@@ -298,7 +344,10 @@ class EquinoxAtc:
     if self.slow is not None and self.slow[0] > 0:
       info, kph, dist = self.slow
       new_instr = info != self.atc_voice_info or dist > self.atc_voice_dist + ATC_SLOW_VOICE_NEW_M
+      if self.now - self.lane_voice_t < LANE_VOICE_LONG_S:
+        return                       # later, if it still slows then
       if new_instr and dist >= ATC_SLOW_VOICE_MIN_DIST_M:
+        self.slow_voice_t = self.now
         self.voice_info = info
         self.voice_kph = kph
       self.atc_voice_info = info
@@ -315,8 +364,13 @@ class EquinoxAtc:
     cs = sm["carState"]
     atc_type = str(navi.atcType)
     md = sm["modelV2"]
+    ahead = int(navi.laneMemoryAhead)
     prompt = guide.update(atc_type, float(navi.xDistToTurn), v_ego, cs.leftBlinker, cs.rightBlinker,
-                          md=md, turn_info=int(navi.xTurnInfo))
+                          md=md, turn_info=int(navi.xTurnInfo), memory_ahead=ahead,
+                          car_beside=bool(cs.leftBlindspot if ahead == BLINKER_LEFT else cs.rightBlindspot),
+                          other_voice=self.now - self.slow_voice_t < SLOW_VOICE_LONG_S)
+    if prompt != BLINKER_NONE and guide.kind != PROMPT_TURN and guide.state["voice"] and self.now - self.lane_voice_t > LANE_VOICE_LONG_S:
+      self.lane_voice_t = self.now
     fpm = sm["frogpilotModelV2"]
     lc_state = md.meta.laneChangeState
     direction = md.meta.laneChangeDirection
@@ -333,12 +387,13 @@ class EquinoxAtc:
       prompt = BLINKER_NONE
     if prompt != BLINKER_NONE and state.get("kind") != PROMPT_TURN:
       left = prompt == BLINKER_LEFT
-      line2 = prompt_line2(
+      beside = bool(cs.leftBlindspot if left else cs.rightBlindspot)
+      line2 = (LINE2_SIDE_CAR if beside else LINE2_MEMORY) if state.get("kind") == PROMPT_MEMORY else prompt_line2(
         live_auto=guide.live_auto,
         armed=lc_armed and lc_dir == prompt,
         hold_reason=int(fpm.equinoxLaneChangeHoldReason),
-        blindspot=bool(cs.leftBlindspot if left else cs.rightBlindspot),
-        pending=bool(fpm.equinoxAutoLaneChangePending),
+        blindspot=beside,
+        pending=bool(fpm.equinoxAutoLaneChangePending) or ahead == prompt,
         fork_push=atc_type.startswith(("fork left", "fork right")) and not atc_type.endswith("prepare"))
       if not state.get("line2"):
         state["line2"] = line2
