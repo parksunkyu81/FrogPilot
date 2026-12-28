@@ -15,6 +15,7 @@ What changed (docs/equinox/hud_port_design.md, section 2.1):
     (0.8.14 AutoTurnControl / AutoTurnControlSpeedTurn / AutoNaviSpeedDecelRate; the turn end is
     0.8.14's default 6 s, and the decel rate is set, not learned: FrogPilot has no coast learner);
   - logs go to /data/log/equinox/.
+equinox_lane_memory.py (where the driver changes lanes before a turn, record only) runs here as a thread.
 With EquinoxAtc off (the default) nothing in driving reads equinoxNavi. With it on, the planner
 caps the cruise speed at atcDesiredSpeed (2, 3) and modeld hands atcType to the lane change
 logic (1, 2); both drop a message older than ATC_MSG_TIMEOUT_S, so if this process dies the car
@@ -47,6 +48,12 @@ try:
 except Exception as e:  # numpy or http.server missing: no route map, the rest still works
   print("equinox_nda: route map unavailable:", e)
   RouteMap = None
+
+try:
+  from openpilot.frogpilot.controls.lib.equinox_lane_memory import recorder as lane_memory_recorder
+except Exception as e:  # it only records: the navigation runs without it
+  print("equinox_nda: lane memory unavailable:", e)
+  lane_memory_recorder = None
 
 
 def sec_since_boot():
@@ -881,6 +888,8 @@ def main():
       route_map = RouteMap()
     except Exception as e:
       print("equinox_nda: route map unavailable:", e)
+  if lane_memory_recorder is not None:
+    Thread(target=lane_memory_recorder, name="lane_memory", daemon=True).start()
   last_sdp_t = -1e9
   carstate_t = -1e9
   v_ego = 0.
