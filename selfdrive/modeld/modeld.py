@@ -479,12 +479,12 @@ def main(demo=False):
       LCH = DH
       if EDH is not None and frogpilot_toggles.equinox_lane_change:
         try:
-          atc_type, atc_dist, memory_go = "", 0., 0
+          atc_type, atc_dist, turn_memory = "", 0., 0
           if frogpilot_toggles.equinox_atc in (1, 2) and navi_fresh(sm, time.monotonic()):
             atc_type, atc_dist = str(sm['equinoxNavi'].atcType), float(sm['equinoxNavi'].xDistToTurn)
-            memory_go = int(sm['equinoxNavi'].laneMemoryGo)
+            turn_memory = int(sm['equinoxNavi'].turnMemoryStart)
           EDH.update_frogpilot(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, frogpilot_toggles,
-                               atc_type, atc_dist, lat_engaged=lateral_engaged(sm, CP), memory_go=memory_go)
+                               atc_type, atc_dist, lat_engaged=lateral_engaged(sm, CP), turn_memory=turn_memory)
           LCH = EDH
         except Exception:
           cloudlog.exception("equinox_desire failed, back to FrogPilot's DesireHelper for this drive")

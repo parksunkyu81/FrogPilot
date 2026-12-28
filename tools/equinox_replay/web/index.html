@@ -149,29 +149,14 @@
   <p><small>콤마3가 정차 중일 때 로그와 영상을 읽기만 합니다. 이 PC에 이미 있는 것은 다시 받지 않습니다. 최근 주행부터 받고, 하나가 끝날 때마다 목록에 나옵니다. 이 창을 닫아도 계속 받습니다.</small></p>
 </dialog>
 <dialog id="check">
-  <header><h2>ATC 검사표</h2>
-    <div class="tabs" role="tablist">
-      <button role="tab" id="check-tab-turns" aria-selected="true">회전</button>
-      <button role="tab" id="check-tab-memory" aria-selected="false">차선 기억</button>
-    </div>
-    <button id="check-close">닫기</button></header>
-  <div id="check-turns">
-    <p id="check-note"></p>
-    <div class="row" id="check-filter" role="group" aria-label="보기"></div>
-    <div id="check-table"></div>
-  </div>
-  <div id="memory" hidden>
-    <div id="memory-note"></div>
-    <div id="memory-bar" class="row"></div>
-    <p id="memory-said" role="status"></p>
-    <div class="row" id="memory-filter" role="group" aria-label="보기"></div>
-    <div id="memory-list"></div>
-  </div>
+  <header><h2>ATC 검사표</h2><button id="check-close">닫기</button></header>
+  <p id="check-note"></p>
+  <div class="row" id="check-filter" role="group" aria-label="보기"></div>
+  <div id="check-table"></div>
 </dialog>
 <script src="/web/app.js"></script>
 <script src="/web/map.js"></script>
 <script src="/web/check.js"></script>
-<script src="/web/memory.js"></script>
 <script src="/web/problems.js"></script>
 <script src="/web/sync.js"></script>
 <script>begin();</script>

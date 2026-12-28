@@ -29,7 +29,6 @@ import causes
 import fix
 import ingest
 import judge
-import lane_monitor
 import limits
 import mapdata
 import problems
@@ -37,6 +36,7 @@ import rerun
 import score
 import sync
 import trip
+import turn_memory
 from config import CACHE, HERE, ROUTE_RE, SEGMENT_RE, local_videos
 from drive import COL, Drive, available
 
@@ -107,6 +107,7 @@ class Work:
   def __init__(self):
     self.state = {"step": "시작", "done": 0, "total": 0, "busy": True, "error": None}
     self.results, self.atc = [], {}
+    self.memory = {"corners": [], "drives": {}}
     self.version = 0
     self.lock = threading.Lock()
     self.again = False          # asked for (again) since the last look at the logs
@@ -152,7 +153,7 @@ class Work:
           self.state["error"] = f"읽지 못한 구간 {len(failed)}개. 첫 번째: {failed[0]}"
       self.check_atc()
       self.trips()
-      self.memory()
+      self.turn_memory()
     except Exception as e:
       self.state["error"] = repr(e)[:300]
     finally:
@@ -175,18 +176,19 @@ class Work:
         if err:
           self.state["error"] = f"운행 요약 실패 {name}: {err}"
 
-  def memory(self):
-    """The remembered lane changes: every drive with the memory and the code of now."""
-    jobs = lanes.todo()
-    if jobs:
-      self.state.update(step="차선 기억 확인", done=0, total=len(jobs))
-      with Pool(lane_monitor.PROCESSES, initializer=ingest.low_priority) as pool:
-        for i, (name, _, err) in enumerate(pool.imap_unordered(lane_monitor.job, jobs), 1):
+  def turn_memory(self):
+    """Where the turns began, drive by drive, and the drives that came to a known corner again with the memory."""
+    for step, jobs in (("회전 위치 기억 읽기", lambda: turn_memory.known()[1]), ("회전 위치 기억 확인", turn_memory.todo_again)):
+      jobs = jobs()
+      if not jobs:
+        continue
+      self.state.update(step=step, done=0, total=len(jobs))
+      with Pool(judge.PROCESSES, initializer=ingest.low_priority) as pool:
+        for i, (name, err) in enumerate(pool.imap_unordered(turn_memory.job, jobs), 1):
           self.state["done"] = i
           if err:
-            self.state["error"] = f"차선 기억 확인 실패 {name}: {err}"
-      lanes.todo()
-      lanes.left = 0                   # a drive that fails is not waited for
+            self.state["error"] = f"{step} 실패 {name}: {err}"
+    self.memory = turn_memory.window()
     self.version += 1
 
   def check_atc(self):
@@ -212,8 +214,7 @@ class Work:
 
 work = Work()
 jobs = fix.Jobs()
-lanes = lane_monitor.Monitor(work.start)
-comma = sync.Sync(work.arrived, lanes.quietly)
+comma = sync.Sync(work.arrived)
 LOOK = 180.                 # [s] between two quiet looks for new drives
 
 
@@ -221,8 +222,6 @@ def look_out():
   """Tells the window when the comma 3 is near and has drives this PC does not."""
   while True:
     comma.check(search=False)
-    if comma.state["host"] and not comma.state["driving"]:
-      lanes.quietly(comma.state["host"])
     time.sleep(LOOK)
 
 
@@ -310,25 +309,9 @@ async def trip_one(request):
   return packed(data)
 
 
-async def memory_all(_):
-  """The remembered places, the visits they were learned from, and what the code of now does there."""
-  return packed({"code": lane_monitor.code_id(), "memory": await asyncio.to_thread(lanes.window, work.results), "state": lanes.state})
-
-
-async def memory_do(request):
-  """place {"key", "on"}, visit {"key", "on"} (off: left out): a correction, kept on this PC. send: all of them into the comma 3. read: copy its memory again."""
-  what, body = request.match_info["what"], await request.json()
-  key, on = body.get("key"), body.get("on")
-  try:
-    if what in ("place", "visit"):
-      if not isinstance(key, str) or not isinstance(on, bool):
-        raise web.HTTPBadRequest()
-      await asyncio.to_thread(lanes.edit_place if what == "place" else lanes.edit_visit, key, on)
-    else:
-      lanes.start(what)
-  except lane_monitor.MonitorError as e:
-    return refused(e)
-  return web.json_response({"ok": True})
+async def memory(_):
+  """The corners the car would remember, and the turns made there (turn_memory.window())."""
+  return packed(work.memory)
 
 
 # *** map ***
@@ -352,7 +335,7 @@ async def places(request):
 
 
 async def state(_):
-  return web.json_response({"version": work.version, "state": work.state, "sync": comma.state, "limits": watch.state, "memory": lanes.state})
+  return web.json_response({"version": work.version, "state": work.state, "sync": comma.state, "limits": watch.state})
 
 
 async def sync_do(request):
@@ -450,7 +433,7 @@ def listed():
 
 def sorted_out():
   drives_ = [{"route": r["route"], "git": r.get("git"), "km": r["km"]} for r in work.results]
-  return cases.sort(problems.collect(work.results, work.atc, every=True, memory=lanes.problems(work.results)), jobs.opinions(), cases.put_back(), drives_, driven=limits.read())
+  return cases.sort(problems.collect(work.results, work.atc, every=True), jobs.opinions(), cases.put_back(), drives_, driven=limits.read())
 
 
 async def problem_list(_):
@@ -678,7 +661,7 @@ def application():
     web.post("/api/sync/{what:check|start|stop}", sync_do),
     web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
-    web.get("/api/trip/{route}", trip_one), web.get("/api/memory", memory_all), web.post("/api/memory/{what:place|visit|send|read}", memory_do), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
+    web.get("/api/trip/{route}", trip_one), web.get("/api/memory", memory), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),

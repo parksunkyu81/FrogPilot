@@ -1,0 +1,447 @@
+#!/usr/bin/env python3
+"""Equinox custom: remembers, corner by corner, where the car really starts to turn at a navigation turn.
+
+docs/equinox/turn_memory_design.md. The turn desire starts a set distance before the navigation's point, but that point is not where a
+car starts to turn: 14 m off at the median, and at some corners the desire came as the driver was turning already. Where the car turned
+there before is known to about 3 m. So at a corner it knows, the memory says when the car is lead_m(v) before that place:
+equinoxNavi.turnMemoryStart, with which equinox_desire.py starts the turn although the navigation's distance is still too long.
+
+It only ever starts the turn desire sooner, never later, and only with the driver's blinker on. How far the car steers stays the camera
+model's: following the way driven before was tried and was worse (the design document, section 2).
+
+With EquinoxTurnMemory On it does that, with Log (the default) it learns and writes down what it would have done, with Off nothing.
+
+Files in /data/log/equinox (the first holds places the driver goes to: it stays on the device):
+
+  turn_memory_corners.jsonl  every turn it learned from, and the corners it was told to forget
+  turn_memory.jsonl          what happened, without coordinates: "turn" (a navigation turn was made), "forgot"
+
+It runs as a thread of equinox_nda, not as a process of its own: openpilot refuses to engage while a managed process that should run
+does not (processNotRunning), and this must not be able to do that. If the thread stops, turnMemoryStart stays 0.
+"""
+import json
+import math
+import os
+import time
+from collections import deque
+from types import SimpleNamespace
+
+import numpy as np
+
+from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
+
+LOG_DIR = os.getenv("EQUINOX_LOG_DIR", "/data/log/equinox")
+CORNERS_PATH = os.path.join(LOG_DIR, "turn_memory_corners.jsonl")
+LOG_PATH = os.path.join(LOG_DIR, "turn_memory.jsonl")
+LOG_MAX_BYTES = 1024 * 1024
+LINES_MAX = 1000
+VERSION = 1
+
+OFF, LOG, ON = 0, 1, 2             # EquinoxTurnMemory
+LEFT, RIGHT = "left", "right"
+SIDE = {1: LEFT, 2: RIGHT}         # xTurnInfo
+START = {LEFT: 1, RIGHT: 2}        # equinoxNavi.turnMemoryStart = equinox_desire BLINKER_LEFT / BLINKER_RIGHT
+SIGN = {LEFT: -1., RIGHT: 1.}      # curvature > 0 is to the right
+
+# *** a corner: turns to the same side that began at the same place, coming the same way ***
+CORNER_M, ASIDE_M, HEADING_DEG = 30., 15., 35.
+TURNS_NEEDED = 2
+NEWEST = 8                         # only so many, the newest, are looked at
+SPREAD_M = 6.                      # they have to agree: half of them within this of the middle one
+
+# *** when to start ***
+LEAD_BASE_M, LEAD_S, LEAD_MIN_M, LEAD_MAX_M = 12., 2., 18., 30.
+LATE_M = 8.                        # still said this far after the place
+NAV_MAX_M = 100.
+NAV_MATCH_M = 30.                  # the navigation's point lies where it lay before: it is this turn
+SPEED_MAX = 38 / 3.6               # a turn desire ends at 40 km/h (TURN_ABORT_SPEED)
+
+# *** a turn was made ***
+POINT_M = 30.                      # the navigation's distance came down to this
+WINDOW_BEFORE_M, WINDOW_AFTER_M = 60., 60.     # and this close to its point the car
+TURN_DEG, TURN_M, START_DEG = 50., 60., 10.    # turned this far on this much road (a bend before it is not the turn). It began where it had turned START_DEG
+APPROACH_FAR_M, APPROACH_NEAR_M = 60., 8.      # the way in, by which the place is measured
+FIXES_MIN = 5
+
+# *** it was wrong there ***
+PUSH_BACK_S = .2
+PASSED_M = 40.                     # that far past the place without turning
+
+# *** GPS ***
+GPS_DELAY_S = .2                   # the fix is this old when it comes (measured, 2026-12-28)
+GPS_MAX_AGE_S = 1.
+GPS_MAX_ERROR_M = 8.
+GPS_LAST_S = 1.5                   # the fixes of this long, each moved on by the wheels, give the place the car is at
+BEARING_SPEED_MIN = 2.
+M_PER_DEG = 111320.
+
+STEP_M = .25
+KEEP_M = 220.
+GAP_S = .5
+
+
+def lead_m(v):
+  return min(LEAD_MAX_M, max(LEAD_MIN_M, LEAD_BASE_M + LEAD_S * max(0., v)))
+
+
+def _wrap(deg):
+  return (deg + 180.) % 360. - 180.
+
+
+def _seen_from(la, lo, h, la2, lo2):
+  """(la2, lo2) seen from (la, lo) with heading h [deg]: metres ahead, metres to the right."""
+  y, x, r = (la2 - la) * M_PER_DEG, (lo2 - lo) * M_PER_DEG * np.cos(np.radians(la)), np.radians(h)
+  return x * np.sin(r) + y * np.cos(r), x * np.cos(r) - y * np.sin(r)
+
+
+def _mean_heading(h):
+  r = np.radians(h)
+  return float(np.degrees(np.arctan2(np.sin(r).mean(), np.cos(r).mean())) % 360.)
+
+
+class Corner:
+  """The turns made at one place, the newest last."""
+
+  def __init__(self, turn):
+    self.side, self.turns = turn["side"], [turn]
+    self._look()
+
+  def add(self, turn):
+    self.turns = (self.turns + [turn])[-NEWEST:]
+    self._look()
+
+  def _look(self):
+    last = self.turns[-1]
+    self.la, self.lo, self.h = last["la"], last["lo"], last["h"]
+    ahead = np.array([_seen_from(self.la, self.lo, self.h, q["la"], q["lo"])[0] for q in self.turns])
+    self.place = float(np.median(ahead))                         # ahead of the newest turn's own
+    self.spread = float(np.median(np.abs(ahead - self.place)))
+    nav = [q["nav"] for q in self.turns if q["nav"] is not None]
+    self.nav = float(np.median(nav)) if nav else None            # the navigation's point, from where the turns began
+
+  @property
+  def ready(self):
+    return len(self.turns) >= TURNS_NEEDED and self.spread <= SPREAD_M
+
+  def is_at(self, side, la, lo, h):
+    ahead, aside = _seen_from(self.la, self.lo, self.h, la, lo)
+    return side == self.side and abs(ahead) < CORNER_M and abs(aside) < ASIDE_M and abs(_wrap(h - self.h)) < HEADING_DEG
+
+  def left(self, la, lo):
+    """Metres from here to where the turn begins, and metres aside of the way in."""
+    ahead, aside = _seen_from(la, lo, self.h, self.la, self.lo)
+    return ahead + self.place, np.abs(aside)
+
+
+class Memory:
+  def __init__(self, path=CORNERS_PATH):
+    self.path, self.corners = path, []
+
+  def load(self):
+    if not self.path or not os.path.exists(self.path):
+      return
+    with open(self.path, encoding="utf8", errors="replace") as f:
+      text = f.read()
+    if text and not text.endswith("\n"):               # the power went off while a line was written: the next one starts its own
+      with open(self.path, "a") as f:
+        f.write("\n")
+    lines = text.splitlines()
+    self.set(lines[-LINES_MAX:])
+    if len(lines) > LINES_MAX * 5 // 4:
+      tmp = self.path + ".tmp"
+      with open(tmp, "w") as f:
+        f.write("".join(q + "\n" for q in lines[-LINES_MAX:]))
+      os.replace(tmp, self.path)
+
+  def set(self, lines):
+    self.corners = []
+    for line in lines:
+      try:
+        q = json.loads(line)
+        if q["v"] != VERSION or q["side"] not in (LEFT, RIGHT) or not all(math.isfinite(float(q[k])) for k in ("la", "lo", "h")):
+          continue
+        if q["nav"] is not None:
+          q["nav"] = float(q["nav"])
+        self._file(q)
+      except (ValueError, KeyError, TypeError):
+        continue
+
+  def find(self, side, la, lo, h):
+    """The nearest corner there, or None."""
+    near = [c for c in self.corners if c.is_at(side, la, lo, h)]
+    return min(near, key=lambda c: abs(_seen_from(c.la, c.lo, c.h, la, lo)[0] - c.place)) if near else None
+
+  def _file(self, q):
+    corner = self.find(q["side"], q["la"], q["lo"], q["h"])
+    if q.get("forget"):
+      if corner is not None:
+        self.corners.remove(corner)
+    elif corner is None:
+      self.corners.append(Corner(q))
+    else:
+      corner.add(q)
+
+  def add(self, q):
+    self._file(q)
+    if self.path:
+      os.makedirs(os.path.dirname(self.path), exist_ok=True)
+      with open(self.path, "a") as f:
+        f.write(json.dumps(q, separators=(",", ":")) + "\n")
+
+
+class TurnMemory:
+  """Fed one sample per model frame (read_sample)."""
+
+  def __init__(self, path=CORNERS_PATH, log=None, mode=LOG):
+    self.memory, self.log, self.mode = Memory(path), log or (lambda line: None), mode
+    self.t = None
+    self._drop()
+
+  def _drop(self):
+    """What it kept of the road behind is of no use after a gap."""
+    self.d = self.yaw = 0.
+    self.road = deque()              # (d, yaw) every STEP_M
+    self.fixes = deque()             # (d, t, la, lo, bearing or nan)
+    self.fix_t = 0.
+    self.points = []                 # navigation points: [side, d of the point, how close it came]
+    self.turned_d = -1e9             # the last turn ended here
+    self.here = None                 # the corner ahead, while its instruction is up: {corner, left, start, ...}
+    self.latched = 0
+    self.stop()
+
+  def stop(self):
+    self.go, self.left = 0, 0.
+
+  def update(self, s):
+    dt = 0. if self.t is None else s.t - self.t
+    if self.t is not None and not 0. <= dt < GAP_S:
+      self._drop()
+      dt = 0.
+    self.t = s.t
+    self.d += max(0., s.v) * dt
+    self.yaw += math.degrees(s.curvature * s.v * dt)
+    if not self.road or self.d - self.road[-1][0] >= STEP_M:
+      self.road.append((self.d, self.yaw))
+    self._fix(s)
+    while self.d - self.road[0][0] > KEEP_M:
+      self.road.popleft()
+    while self.fixes and self.d - self.fixes[0][0] > KEEP_M:
+      self.fixes.popleft()
+    self._point(s)
+    self._ahead(s, dt)
+    self._made(s)
+    self.latched = s.latched
+
+  def _fix(self, s):
+    g = s.gps
+    if g is None or g.t == self.fix_t or not g.ok or not 0. < g.error <= GPS_MAX_ERROR_M or s.t - g.t > GPS_MAX_AGE_S:
+      return
+    self.fix_t = g.t
+    self.fixes.append((self.d - s.v * (GPS_DELAY_S + s.t - g.t), s.t, g.la, g.lo, g.bearing if g.speed >= BEARING_SPEED_MIN else math.nan))
+
+  def _point(self, s):
+    side = SIDE.get(s.info)
+    if side is None or not 0. < s.dist <= NAV_MAX_M:
+      return
+    at = self.d + s.dist
+    if self.points and self.points[-1][0] == side and abs(self.points[-1][1] - at) < 25.:
+      self.points[-1][1:] = [at, min(self.points[-1][2], s.dist)]
+    else:
+      self.points = (self.points + [[side, at, s.dist]])[-3:]
+
+  # *** the way in ***
+
+  def _ahead(self, s, dt):
+    side = SIDE.get(s.info)
+    self.stop()
+    corner = left = None
+    recent = [f for f in self.fixes if s.t - f[1] <= GPS_LAST_S]
+    if side is not None and 0. < s.dist <= NAV_MAX_M and recent:
+      heading = next((f[4] for f in reversed(self.fixes) if not math.isnan(f[4])), None)
+      a = np.array([f[:4] for f in recent])
+      for c in self.memory.corners if heading is not None else []:
+        if c.side != side or not c.ready or abs(_wrap(heading - c.h)) > HEADING_DEG:
+          continue
+        ahead, aside = c.left(a[:, 2], a[:, 3])
+        ahead = float(np.median(ahead - (self.d - a[:, 0])))
+        if -PASSED_M < ahead < NAV_MAX_M and np.median(aside) < ASIDE_M and (c.nav is None or abs(s.dist - ahead - c.nav) < NAV_MATCH_M) and \
+           (left is None or abs(ahead) < abs(left)):
+          corner, left = c, ahead
+    if corner is not None:
+      if self.here is None or self.here["corner"] is not corner:
+        self.here = {"corner": corner, "said": None, "used": False, "push_t": 0.}
+      self.here["at"] = self.d + left
+      self.left = left
+      if s.v <= SPEED_MAX and -LATE_M < left <= lead_m(s.v):
+        self.here["said"] = self.d if self.here["said"] is None else self.here["said"]
+        self.go = START[side] if self.mode == ON else 0
+    if self.here is not None:
+      self._watch(s, dt)
+
+  def _watch(self, s, dt):
+    """After it started a turn: the driver pushing back, or no turn there."""
+    h = self.here
+    side = h["corner"].side
+    if s.latched == START[side] and self.latched != s.latched and self.go and s.dist > turn_start_m(s.v, right=side == RIGHT):
+      h.update(used=True, yaw=self.yaw)
+    if not h["used"]:
+      if self.d - h["at"] > PASSED_M:
+        self.here = None
+      return
+    against = s.pressed and (s.torque < 0. if side == LEFT else s.torque > 0.)
+    before = (self.yaw - h["yaw"]) * SIGN[side] < START_DEG
+    h["push_t"] = h["push_t"] + dt if against and before else 0.
+    why = "pushed back" if h["push_t"] >= PUSH_BACK_S else "no turn" if self.d - h["at"] > PASSED_M else None
+    if why is not None:
+      self._forget(s, h["corner"], why)
+
+  def _forget(self, s, corner, why):
+    self.here = None
+    self.stop()
+    if corner in self.memory.corners:
+      self.memory.add({"v": VERSION, "side": corner.side, "when": s.when, "la": corner.la, "lo": corner.lo, "h": corner.h, "nav": None, "forget": why})
+      self._write(s, "forgot", side=corner.side, why=why)
+
+  # *** the turn was made ***
+
+  def _made(self, s):
+    for p in list(self.points):
+      side, at, near = p
+      if self.d - at > WINDOW_AFTER_M:
+        self.points.remove(p)
+      elif near <= POINT_M and self.d >= at - WINDOW_BEFORE_M and self._learn(s, side, at):
+        self.points.remove(p)
+        self.turned_d = self.d
+        self.here = None
+        return
+
+  def _learn(self, s, side, at):
+    lo = max(at - WINDOW_BEFORE_M, self.turned_d, self.d - TURN_M)
+    road = np.array([q for q in self.road if q[0] >= lo])
+    if len(road) < 5:
+      return False
+    turned = (road[:, 1] - road[0, 1]) * SIGN[side]
+    low = int(np.argmin(turned))
+    if turned[-1] - turned[low] < TURN_DEG:
+      return False
+    start = float(road[low + int(np.argmax(turned[low:] - turned[low] > START_DEG)), 0])
+
+    h, used = self.here, bool(self.here and self.here["used"])
+    known = h is not None and h["corner"].side == side
+    event = {"side": side, "nav": round(at - start, 1), "turns": len(h["corner"].turns) if known else 0}
+    if known:                                       # where it thought the turn begins, and where it said so: from the real one
+      event.update(off=round(h["at"] - start, 1), said=None if h["said"] is None else round(start - h["said"], 1), used=used)
+    visit = self._place(side, start, at, s)
+    if visit is None:
+      event["learned"] = False
+    elif used:                                      # the car began it for the memory: learning from that would move the place, turn by turn
+      event["learned"] = False
+    else:
+      self.memory.add(visit)
+      event["learned"] = True
+    self._write(s, "turn", **event)
+    return True
+
+  def _place(self, side, start, at, s):
+    """The straight way in, carried on to where the turn began: one fix alone would be worse, most of all after a stop."""
+    f = np.array([q for q in self.fixes if APPROACH_NEAR_M <= start - q[0] <= APPROACH_FAR_M])
+    if len(f) < FIXES_MIN or np.isnan(f[:, 4]).all():
+      return None
+    h = _mean_heading(f[~np.isnan(f[:, 4]), 4])
+    left, r = start - f[:, 0], math.radians(h)
+    la = float(np.median(f[:, 2] + left * math.cos(r) / M_PER_DEG))
+    lo = float(np.median(f[:, 3] + left * math.sin(r) / (M_PER_DEG * math.cos(math.radians(la)))))
+    return {"v": VERSION, "side": side, "when": s.when, "la": round(la, 7), "lo": round(lo, 7), "h": round(h, 1), "nav": round(at - start, 1)}
+
+  def _write(self, s, event, **kw):
+    self.log(json.dumps({"t": round(s.t, 2), "when": s.when, "event": event, **kw}, separators=(",", ":")))
+
+
+class Gps(SimpleNamespace):
+  """t: when it came (boot time), la, lo, error: horizontal accuracy [m], ok: has a fix, speed [m/s], bearing [deg]"""
+
+
+def read_sample(sm, now, gps_service, wall):
+  """What TurnMemory reads, from the messages."""
+  cs, navi, g = sm["carState"], sm["equinoxNavi"], sm[gps_service]
+  fresh = now - sm.recv_time["equinoxNavi"] < .5
+  gps = Gps(t=sm.recv_time[gps_service], la=float(g.latitude), lo=float(g.longitude), error=float(g.horizontalAccuracy), ok=bool(g.hasFix),
+            speed=float(g.speed), bearing=float(g.bearingDeg)) \
+    if sm.recv_time[gps_service] > 0. else None
+  return SimpleNamespace(
+    t=now, when=int(wall), v=float(cs.vEgo), curvature=float(sm["controlsState"].curvature), pressed=bool(cs.steeringPressed), torque=float(cs.steeringTorque),
+    latched=int(sm["frogpilotModelV2"].equinoxTurnLatched), info=int(navi.xTurnInfo) if fresh else 0, dist=float(navi.xDistToTurn) if fresh else 0., gps=gps)
+
+
+# *** on the car: a thread of equinox_nda ***
+
+ERRORS_MAX = 5
+MODE_EVERY_S = 2.
+NOTHING = (0, 0., -1e9)
+_state = NOTHING           # (side to start the turn to, metres to where it begins, when this was so): from the thread to equinox_nda's loop
+
+
+def state(now):
+  """equinoxNavi.turnMemoryStart, turnMemoryDist. Nothing once the thread is late or gone."""
+  *what, t = _state
+  return tuple(what) if 0. <= now - t < .3 else NOTHING[:-1]
+
+
+def read_mode(params):
+  try:
+    v = params.get("EquinoxTurnMemory")
+    v = LOG if v is None or str(v) == "" else int(v)
+    return v if v in (OFF, LOG, ON) else LOG
+  except Exception:        # a key this build does not know, or no number
+    return LOG
+
+
+def append_log(line, path=LOG_PATH):
+  os.makedirs(os.path.dirname(path), exist_ok=True)
+  if os.path.exists(path) and os.path.getsize(path) > LOG_MAX_BYTES:
+    os.replace(path, path + ".1")
+  with open(path, "a") as f:
+    f.write(line + "\n")
+
+
+def record(sm, gps_service, turns, params=None, frames=None):
+  """Feeds the messages to `turns` until it has failed ERRORS_MAX times. frames: stop after so many updates (tests)."""
+  global _state
+  errors, mode_t = 0, -1e9
+  while errors < ERRORS_MAX and (frames is None or frames > 0):
+    frames = None if frames is None else frames - 1
+    try:
+      sm.update(1000)
+      now = time.monotonic()
+      if params is not None and now - mode_t > MODE_EVERY_S:
+        mode_t, turns.mode = now, read_mode(params)
+      if turns.mode == OFF:
+        _state = NOTHING
+        turns.stop()
+      elif sm.updated["frogpilotModelV2"]:
+        turns.update(read_sample(sm, now, gps_service, time.time()))
+        _state = (turns.go, turns.left, now)
+    except Exception as e:
+      errors += 1
+      _state = NOTHING
+      turns.stop()
+      print(f"equinox_turn_memory: {type(e).__name__}: {e}" + (", stopped" if errors >= ERRORS_MAX else ""))
+      time.sleep(.1)
+  _state = NOTHING
+  return errors
+
+
+def recorder():
+  """The thread. Whatever goes wrong ends the memory and nothing else."""
+  try:
+    import cereal.messaging as messaging
+    from openpilot.common.gps import get_gps_location_service
+    from openpilot.common.params import Params
+
+    params = Params()
+    gps_service = get_gps_location_service(params)
+    turns = TurnMemory(log=append_log)
+    turns.memory.load()
+    record(messaging.SubMaster(["frogpilotModelV2", "carState", "controlsState", "equinoxNavi", gps_service], poll="frogpilotModelV2"), gps_service, turns, params)
+  except Exception as e:
+    print(f"equinox_turn_memory: off: {type(e).__name__}: {e}")

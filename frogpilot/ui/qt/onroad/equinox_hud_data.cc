@@ -246,11 +246,8 @@ int EquinoxLaneStage::stage(const UIState &s, const FrogPilotUIState &fs, const 
     turn_desire_t_ = now_ms;
   }
   const bool turning = engaged && now_ms - turn_desire_t_ <= TURN_DESIRE_HOLD_MS;
-  // At a remembered place (equinox_lane_memory.py) the lane change starts with the blinker alone: it comes before the turn
-  const int memory = fresh ? navi.getLaneMemoryAhead() : 0;
-  const bool memory_wait = eq_lc && armed && ((memory == 1 && lc_dir == LCD::LEFT) || (memory == 2 && lc_dir == LCD::RIGHT));
   bool turn_wait = false;
-  if (engaged && !turning && !changing && !memory_wait && fresh) {
+  if (engaged && !turning && !changing && fresh) {
     const bool left_on = car_state.getLeftBlinker();
     const float dist = navi.getXDistToTurn();
     turn_wait = ((left_on && (atc.startsWith("atc left") || atc.startsWith("turn left"))) ||
@@ -293,7 +290,7 @@ int EquinoxLaneStage::stage(const UIState &s, const FrogPilotUIState &fs, const 
     st = 3;
     text = "공간 없음";
   } else if (armed) {
-    if (memory_wait || (eq_lc && fp_model.getEquinoxAutoLaneChangePending())) {
+    if (eq_lc && fp_model.getEquinoxAutoLaneChangePending()) {
       st = 4;
       text = "자동 대기";
     } else {

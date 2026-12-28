@@ -105,9 +105,12 @@ function drawMap() {
     g.fillStyle = C.s2; g.strokeStyle = MAP.halo; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.stroke();
     if (M.big || metres < 8) [[0, -14], [0, 14], [26, 0], [-26, 0]].some(([dx, dy]) => label(`${q.side === "left" ? "↰" : "↱"} ${clock(t)}`, x + dx, y + dy, 11, C.ink));
   }
-  for (const [x, y, color, text] of memoryMarks(w, h)) {
-    g.fillStyle = color; g.strokeStyle = MAP.halo; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.fill(); g.stroke();
-    if (M.big || metres < 4) [[0, -15], [0, 15], [50, 0], [-50, 0]].some(([dx, dy]) => label(text, x + dx, y + dy, 11, C.ink));
+  for (const c of memory.corners) if (c.n > 1) {     // where the car began to turn: known well enough or not yet
+    const [x, y] = toScreen(c.lo, c.la, w, h);
+    if (x < 0 || y < 0 || x > w || y > h) continue;
+    g.fillStyle = c.ready ? C.s3 : C["ink-2"]; g.strokeStyle = MAP.halo; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.stroke(); g.fill();
+    if (metres < 3) [[0, 15], [0, -15]].some(([dx, dy]) => label(`${c.side === "left" ? "↰" : "↱"} ${c.n}번${c.ready ? " 기억" : ", 안 맞음"}`, x + dx, y + dy, 11, C.ink));
   }
   const size = [15, 13.5, 12.5, 12, 11, 11], deepest = metres > 60 ? 1 : metres > 14 ? 2 : metres > 6 ? 3 : 5;
   const names = tiles.flatMap(([d, lon, lat]) => (d.place || []).map(([kind, name, [x, y]]) => [kind, name, ...toScreen(lon + x * UNIT, lat + y * UNIT, w, h)]));

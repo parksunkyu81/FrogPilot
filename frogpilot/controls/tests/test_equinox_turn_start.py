@@ -29,6 +29,7 @@ class Car:
   def __init__(self, side, dist, atc="turn", last_lane=False):
     self.dh = ed.EquinoxDesireHelper()
     self.side, self.dist, self.atc, self.last_lane = side, dist, atc, last_lane
+    self.memory = 0                           # equinoxNavi.turnMemoryStart
     self.crossing, self.bend = False, 0.      # what the camera sees; bend: the path's metres toward the turn
 
   @property
@@ -46,7 +47,7 @@ class Car:
       kind = f"{self.atc} {'left' if left else 'right'}" if self.atc != "none" else "none"
       self.dh.update_frogpilot(CS, v_kph >= 10. if lat is None else lat, 1.,
                                model(self.last_lane, self.crossing, -self.bend * self.side), TOGGLES, kind, self.dist,
-                               lat_engaged=engaged)
+                               lat_engaged=engaged, turn_memory=self.memory)
       self.dist -= v_kph / 3.6 * DT_MDL
       seen |= self.dh.turn_latched == self.turn
     return seen
@@ -531,3 +532,46 @@ def test_a_bend_before_the_turn_does_not_count(side, wheel):
   car.atc, car.dist = "turn", 12.
   assert car.drive(DT_MDL * 3, 20., wheel=wheel)
   assert car.dh.turn_latched == car.turn and car.dh.turn_heading_deg < 15.
+
+
+# ── a corner where the car turned before (equinox_turn_memory.py) ──
+
+def side_of(side):
+  return ed.BLINKER_LEFT if side > 0 else ed.BLINKER_RIGHT
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("atc", ["turn", "atc"])
+def test_known_corner_starts_the_turn_while_the_navigation_is_far(side, atc):
+  car = Car(side, 75., atc=atc)
+  assert not car.drive(.5, 20.)
+  car.memory = side_of(side)
+  assert car.drive(.3, 20.)
+  dist = car.dist
+  car.memory = 0                       # the place is passed: the turn goes on as any other
+  assert car.drive(1., 20., wheel=30.) and car.dist < dist and car.dh.turn_latched == car.turn
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_known_corner_needs_all_that_a_turn_needs(side):
+  """The blinker, the instruction and the memory for the same side, lateral control, below the turn speed."""
+  def far(memory=side_of(side), atc="turn", **kw):
+    car = Car(side, 75., atc=atc)
+    car.memory = memory
+    return car.drive(.5, kw.pop("v_kph", 20.), **kw)
+  assert far()
+  assert not far(blinker=False)
+  assert not far(memory=side_of(-side)) and not far(memory=0)
+  assert not far(atc="fork") and far(atc="none") == far(atc="none", memory=0)      # (slow with the blinker on, the car turns without a navigation too)
+  assert not far(lat=False, engaged=False)
+  assert not far(v_kph=60.)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_known_corner_does_not_undo_a_cancel(side):
+  car = Car(side, 75.)
+  car.memory = side_of(side)
+  assert car.drive(.5, 20.)
+  car.drive(.6, 20., torque=-3.)       # the driver pushes back
+  assert car.dh.turn_latched == ed.TURN_NONE
+  assert not car.drive(.5, 20.)

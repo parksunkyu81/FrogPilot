@@ -2166,16 +2166,16 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>&lt;b&gt;회전, 갈림길, 유턴, 목적지에서 TmapNDA 경로 안내(TmapNDA의 카카오맵 안내)를 따릅니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"차로": 회전이나 갈림길 직전에 어느 차로로 옮길지 화면과 알림음 한 번으로 알려 줍니다. 15 km/h 이상이고 그쪽에 공간이 있으면 방향지시등을 톡 쳐서 한 차로 옮길 수 있습니다. 회전은 방향지시등을 켜야 시작합니다(55 m 전에 음성 안내). 내비 안내만으로 차가 옆으로 움직이는 일은 없으며, 반대쪽 방향지시등을 켜면 안내가 취소됩니다. "스마트 차로 변경·회전"이 켜져 있어야 합니다. "감속": 지점에 닿기 전에 가속을 멈춰 회전은 "내비 회전 속도", 갈림길은 도로 제한 속도, 유턴과 목적지는 20 km/h로 맞추며, 시작할 때 "○○ 감속"이라고 말합니다. "차로 + 감속"은 둘 다 합니다. 이 차는 브레이크를 걸 수 없어 타력으로만 줄어듭니다.</translation>
     </message>
     <message>
-        <source>Remembered Lane Changes</source>
-        <translation>차로 변경 자리 기억</translation>
+        <source>Remembered Turn Starts</source>
+        <translation>회전 시작 위치 기억</translation>
     </message>
     <message>
         <source>Log Only</source>
         <translation>기록만</translation>
     </message>
     <message>
-        <source>&lt;b&gt;Remember, place by place, where you change lanes before a navigation turn.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Log Only" (the default) learns and writes down what it would have done; the car does nothing. "On": at a place where you changed lanes at least three times and which was then right twice in a row, your turn signal alone starts the lane change, without the push on the wheel. Places are approved by themselves, also while on "Log Only". The blind spot, speed and distance rules stay as they are, and pushing back once switches that place off. Needs "Navigation Turn Assist" on "Lanes" or "Lanes + Slow".</source>
-        <translation>&lt;b&gt;내비 회전 전에 차로를 옮긴 자리를 자리마다 기억합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"기록만"(기본값)은 배우고 기록만 하며 차는 아무것도 하지 않습니다. "켜기"이면, 세 번 이상 옮긴 뒤 차의 판단이 연속 두 번 맞은 자리에서 핸들을 밀지 않아도 방향지시등만으로 차로 변경을 시작합니다. 승인은 자동이며 "기록만"일 때도 쌓입니다. 사각지대·속도·거리 규칙은 그대로이고, 한 번 반대로 밀면 그 자리는 꺼집니다. "내비 회전 보조"가 "차로" 또는 "차로 + 감속"이어야 합니다.</translation>
+        <source>&lt;b&gt;Remember, corner by corner, where the car really begins a navigation turn.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Log Only" (the default) learns and writes down what it would have done; driving stays as it is. "On": at a corner turned at least twice before, the turn starts about 20 m before that place, even while the navigation still says it is further away. It only starts sooner, never later, and only with your turn signal on. How far the car steers is left to the camera. Push the wheel back and that corner is forgotten. Needs "Navigation Turn Assist" on "Lanes" or "Lanes + Slow".</source>
+        <translation>&lt;b&gt;내비 회전이 실제로 시작되는 위치를 모퉁이마다 기억합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"기록만"(기본값)은 배우고 기록만 하며 주행은 지금과 같습니다. "켜기"이면 두 번 이상 돌아 본 모퉁이에서, 내비가 아직 멀었다고 해도 그 위치 약 20 m 앞에서 회전을 시작합니다. 더 일찍 시작할 뿐 늦추지는 않으며, 방향지시등을 켰을 때만 동작합니다. 얼마나 꺾을지는 카메라가 정합니다. 핸들을 반대로 밀면 그 모퉁이의 기억은 지워집니다. "내비 회전 보조"가 "차로" 또는 "차로 + 감속"이어야 합니다.</translation>
     </message>
     <message>
         <source>Navigation Turn Speed</source>

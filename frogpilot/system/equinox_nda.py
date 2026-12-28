@@ -15,7 +15,7 @@ What changed (docs/equinox/hud_port_design.md, section 2.1):
     (0.8.14 AutoTurnControl / AutoTurnControlSpeedTurn / AutoNaviSpeedDecelRate; the turn end is
     0.8.14's default 6 s, and the decel rate is set, not learned: FrogPilot has no coast learner);
   - logs go to /data/log/equinox/.
-equinox_lane_memory.py (where the driver changes lanes before a turn: laneMemoryGo) runs here as a thread.
+equinox_turn_memory.py (where the car really begins its navigation turns: turnMemoryStart) runs here as a thread.
 With EquinoxAtc off (the default) nothing in driving reads equinoxNavi. With it on, the planner
 caps the cruise speed at atcDesiredSpeed (2, 3) and modeld hands atcType to the lane change
 logic (1, 2); both drop a message older than ATC_MSG_TIMEOUT_S, so if this process dies the car
@@ -50,10 +50,10 @@ except Exception as e:  # numpy or http.server missing: no route map, the rest s
   RouteMap = None
 
 try:
-  from openpilot.frogpilot.controls.lib.equinox_lane_memory import recorder as lane_memory_recorder, state as lane_memory_state
-except Exception as e:  # it only records: the navigation runs without it
-  print("equinox_nda: lane memory unavailable:", e)
-  lane_memory_recorder = lane_memory_state = None
+  from openpilot.frogpilot.controls.lib.equinox_turn_memory import recorder as turn_memory_recorder, state as turn_memory_state
+except Exception as e:  # the navigation runs without it
+  print("equinox_nda: turn memory unavailable:", e)
+  turn_memory_recorder = turn_memory_state = None
 
 
 def sec_since_boot():
@@ -869,8 +869,8 @@ def fill_navi(msg, server, turn_guide, route_map, now, link_retry=0):
   msg.bumpLeftDist = max(0, _i16(server.get_limit_val("bump_dist", 0)))
   msg.lastPacketAgeS = float(min(now - server.last_rx, 1e4)) if server.last_rx > 0 else -1.
   msg.linkRetry = link_retry
-  if lane_memory_state is not None:
-    msg.laneMemoryGo, msg.laneMemoryMoving, msg.laneMemoryAhead = lane_memory_state(now)
+  if turn_memory_state is not None:
+    msg.turnMemoryStart, msg.turnMemoryDist = turn_memory_state(now)
   turn_guide.fill(msg)
   if route_map is not None:
     route_map.fill(msg, now)
@@ -890,8 +890,8 @@ def main():
       route_map = RouteMap()
     except Exception as e:
       print("equinox_nda: route map unavailable:", e)
-  if lane_memory_recorder is not None:
-    Thread(target=lane_memory_recorder, name="lane_memory", daemon=True).start()
+  if turn_memory_recorder is not None:
+    Thread(target=turn_memory_recorder, name="turn_memory", daemon=True).start()
   last_sdp_t = -1e9
   carstate_t = -1e9
   v_ego = 0.

@@ -233,24 +233,3 @@ button.main:hover:enabled { background: #2a74cc; }
 #clip-result .case-badge { margin-left: 0; }
 #clip-result small { display: block; }
 .redo-key { display: inline-block; width: 18px; height: 0; border-top: 2px dashed var(--s4); margin-right: 5px; vertical-align: middle; }
-
-/* the remembered lane changes */
-.item small.memory { color: #9cc3ee; }
-.item small.memory.wrong, .visit .said.wrong { color: #ff8f8f; }
-#check header .tabs { margin: 0 auto 0 12px; }
-#memory-bar { align-items: center; margin: 6px 0; }
-#memory-said.bad { color: #ff8f8f; }
-#memory-said:empty { display: none; }
-#memory-list { margin-top: 8px; overflow-y: auto; }
-.place { background: var(--raised); border-radius: 8px; margin-bottom: 6px; }
-.place summary, .visit { display: grid; grid-template-columns: 210px 1fr 230px 180px; gap: 12px; align-items: center; padding: 8px 12px; cursor: pointer; }
-.place summary small, .visit small { display: block; }
-.place summary::marker { content: ""; }
-.place .acts, .visit .acts { display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap; }
-.place .state.on { color: #4fd363; }
-.place .state.ready { color: var(--warning); }
-.place .state.off { color: #ff8f8f; }
-.place .state.held { color: var(--ink-2); }
-.visit { grid-template-columns: 90px 200px 1fr auto; border-top: 1px solid var(--line); cursor: default; }
-.visit .said { color: var(--ink-2); }
-.visit .said.right { color: #4fd363; }

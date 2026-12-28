@@ -450,9 +450,6 @@ def equinox_atc_prompt_alert(left: bool) -> AlertCallbackType:
     if plan.equinoxAtcPromptKind == 2:  # the turn stage: the blinker starts the turn
       text1, text2 = ("좌회전 준비" if left else "우회전 준비"), "내비 안내 · 깜빡이를 켜 주세요"
       sound = FrogPilotAudibleAlert.equinoxAtcTurnLeft if left else FrogPilotAudibleAlert.equinoxAtcTurnRight
-    elif plan.equinoxAtcPromptKind == 3:  # a remembered place ahead (equinox_lane_memory.py): the blinker alone starts the change.
-      # alerts.cc draws its arrow for "옮길 자리" and, once the car moves over, for "기억한 자리".
-      text1, text2 = f"{'좌측' if left else '우측'}으로 옮길 자리", plan.equinoxAtcPromptLine2
     else:
       text1 = f"{'좌측' if left else '우측'} 차선으로 이동하세요"
       text2 = plan.equinoxAtcPromptLine2 or ("깜빡이를 톡 치면 차가 옮깁니다" if plan.equinoxAtcPromptKind == 1 else "내비 안내 · 직접 옮겨 주세요")
@@ -567,18 +564,6 @@ def nnff_loaded_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMast
 def equinox_lane_change_alert(equinox: Alert, frogpilot: Alert):
   def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace = None) -> Alert:
     return equinox if CP.carFingerprint == "CHEVROLET_EQUINOX_CC" else frogpilot
-  return func
-
-
-def equinox_changing_lanes_alert(equinox: Alert, frogpilot: Alert):
-  # A change that a remembered place started (equinox_lane_memory.py) says so: the driver did not push the wheel for it.
-  remembered = Alert(equinox.alert_text_1, "기억한 자리",
-                     AlertStatus.normal, AlertSize.mid,
-                     Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)
-  def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace = None) -> Alert:
-    if CP.carFingerprint != "CHEVROLET_EQUINOX_CC":
-      return frogpilot
-    return remembered if sm["equinoxNavi"].laneMemoryMoving else equinox
   return func
 
 
@@ -810,7 +795,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.laneChange: {
-    ET.WARNING: equinox_changing_lanes_alert(
+    ET.WARNING: equinox_lane_change_alert(
       Alert("차선을 변경합니다", "",
             AlertStatus.normal, AlertSize.small,
             Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),

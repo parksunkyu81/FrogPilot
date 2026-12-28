@@ -269,7 +269,7 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxAtcVoiceInfo @54 :UInt8;  # "○○ 감속" spoken on this frame for this xTurnInfo, 0 none
   equinoxAtcVoiceKph @55 :UInt8;
   equinoxAtcPrompt @56 :UInt8;  # lane / turn prompt up: 0 none, 1 left, 2 right
-  equinoxAtcPromptKind @57 :UInt8;  # 0 manual, 1 auto (a tap moves the car), 2 turn, 3 a remembered place (laneMemoryAhead)
+  equinoxAtcPromptKind @57 :UInt8;  # 0 manual, 1 auto (a tap moves the car), 2 turn
   equinoxAtcPromptVoice @58 :Bool;  # the prompt speaks: "○회전 깜빡이 변경" for a turn, else "○측 차선으로 이동, 깜빡이를 켜 주세요"
   equinoxAtcPromptLine2 @59 :Text;
   equinoxAtcPromptLine2Changed @60 :Bool;  # the second line changed: no second chime
@@ -417,7 +417,7 @@ struct FrogPilotSelfdriveState @0xf416ec09499d9d19 {
     equinoxAtcSlowUturn @31;  # 유턴 감속
     equinoxAtcSlowArrive @32;  # 목적지 도착 감속
     equinoxPrompt @33;  # 0.8.14 prompt chime (no longer used by the lane-move guide)
-    equinoxAtcLaneLeft @34;  # 좌측 차선으로 이동, 깜빡이를 켜 주세요 (lane-move guide, remembered place)
+    equinoxAtcLaneLeft @34;  # 좌측 차선으로 이동, 깜빡이를 켜 주세요 (lane-move guide)
     equinoxAtcLaneRight @35;  # 우측 차선으로 이동, 깜빡이를 켜 주세요
     equinoxLeadDeparted @36;  # 앞차가 출발했습니다 (TASK-372)
     equinoxGreenLight @37;  # 출발하세요
@@ -526,11 +526,13 @@ struct EquinoxNavi @0xb057204d7deadf3f {
   lastPacketAgeS @29 :Float32;  # seconds since the last TmapNDA packet, -1 none since start
   linkRetry @30 :UInt8;  # 0 linked or car off, 1 trying to get the phone back, 2 tried, still not linked
 
-  # Remembered lane changes before a turn (equinox_lane_memory.py): the car is at a place the owner approved, so the
-  # blinker alone starts the change to that side. 0 no, 1 left, 2 right; up for 1.5 s at most.
-  laneMemoryGo @31 :UInt8;
-  laneMemoryMoving @32 :Bool;  # the lane change under way is one it started
-  laneMemoryAhead @33 :UInt8;  # such a place is about 4 s ahead, or here and not started yet: 0 no, 1 left, 2 right
+  laneMemoryGoDEPRECATED @31 :UInt8;
+  laneMemoryMovingDEPRECATED @32 :Bool;
+  laneMemoryAheadDEPRECATED @33 :UInt8;
+
+  # Where the car began to turn at this corner before (equinox_turn_memory.py)
+  turnMemoryStart @34 :UInt8;  # close enough to it now to start the turn desire: 0 no, 1 left, 2 right
+  turnMemoryDist @35 :Float32;  # metres to it, 0 unknown corner
 }
 
 struct CustomReserved15 @0xbd443b539493bc68 {

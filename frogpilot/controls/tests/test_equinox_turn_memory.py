@@ -1,0 +1,260 @@
+"""The remembered start of navigation turns (equinox_turn_memory.py)."""
+import json
+import math
+import os
+import tempfile
+from types import SimpleNamespace
+
+import pytest
+
+from cereal import log
+from openpilot.frogpilot.controls.lib import equinox_turn_memory as tm
+from openpilot.frogpilot.controls.lib.equinox_turn_memory import LEFT, RIGHT, Memory, TurnMemory, record
+
+DT, V = .05, 8.
+LA, LO = 37., 127.
+ROAD_M = 300.                    # from the start of the drive to where the car begins to turn
+
+
+def drive(turns, side=RIGHT, nav=10., v=V, gps=True, error=2., aside=0., start=0., turn=True, info=None, latch=False, push_at=None, late=0.):
+  """One drive north. The car begins to turn after ROAD_M + late; the navigation's point lies nav metres further.
+  latch: the turn desire starts when the memory says so. push_at: the driver pushes back this long after that [s].
+  Returns the metres left to the turn at which the memory said to start."""
+  sign, t, d, x, y, yaw, said, latched_t = 1. if side == RIGHT else -1., start, 0., 0., 0., 0., [], None
+  while d < ROAD_M + 100.:
+    left = ROAD_M + late - d
+    curvature = sign / 10. if turn and left <= 0. and abs(yaw) < math.pi / 2 else 0.
+    yaw += curvature * v * DT
+    d += v * DT
+    x, y, t = x + math.sin(yaw) * v * DT, y + math.cos(yaw) * v * DT, t + DT
+    if turns.go:
+      said.append(left)
+      if latch and latched_t is None:
+        latched_t = t
+    dist = ROAD_M + nav - d
+    push = push_at is not None and latched_t is not None and 0. <= t - latched_t - push_at < .4
+    fix = tm.Gps(t=t, la=LA + (y - v * tm.GPS_DELAY_S * math.cos(yaw)) / tm.M_PER_DEG,
+                 lo=LO + (x + aside - v * tm.GPS_DELAY_S * math.sin(yaw)) / (tm.M_PER_DEG * math.cos(math.radians(LA))),
+                 error=error, ok=True, speed=v, bearing=math.degrees(yaw) % 360.) if gps else None
+    turns.update(SimpleNamespace(t=t, when=int(t), v=v, curvature=curvature, pressed=push, torque=2. * sign if push else 0.,
+                                 latched=tm.START[side] if latched_t is not None and left > -15. else 0,
+                                 info=((1 if side == LEFT else 2) if info is None else info) if dist > 0. else 0, dist=max(dist, 0.), gps=fix))
+  return said
+
+
+def new(path=None, mode=tm.ON):
+  events = []
+  q = TurnMemory(path, log=lambda line: events.append(json.loads(line)), mode=mode)
+  q.events = events
+  return q
+
+
+def again(turns, **kw):
+  """The next drive: the clock goes on, what the module kept of the road does not."""
+  turns.events.clear()
+  return drive(turns, start=turns.t + 100., **kw)
+
+
+def learned(n=2, **kw):
+  turns = new()
+  for _ in range(n):
+    again(turns, **kw) if turns.t is not None else drive(turns, **kw)
+  return turns
+
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+@pytest.mark.parametrize("nav", [-10., 10., 30.])
+def test_a_corner_is_learned_where_the_car_turned(side, nav):
+  turns = learned(3, side=side, nav=nav)
+  assert len(turns.memory.corners) == 1
+  c = turns.memory.corners[0]
+  assert c.ready and c.side == side and abs(c.nav - nav) < 3. and c.spread < 1.
+  assert abs((c.la - LA) * tm.M_PER_DEG - ROAD_M) < 3.
+
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+@pytest.mark.parametrize("nav", [10., 30.])
+def test_it_says_when_from_the_second_turn_on(side, nav):
+  turns = learned(1, side=side, nav=nav)
+  assert not again(turns, side=side, nav=nav)                 # once is not enough
+  said = again(turns, side=side, nav=nav)
+  assert abs(max(said) - tm.lead_m(V)) < 3. and min(said) > -tm.LATE_M - 3.
+  e = turns.events[-1]
+  assert e["event"] == "turn" and e["turns"] == 2 and abs(e["off"]) < 2. and e["said"] > 20. and not e["used"] and e["learned"]
+
+
+@pytest.mark.parametrize("mode", [tm.LOG, tm.OFF])
+def test_only_when_on_it_says_so(mode):
+  turns = learned()
+  turns.mode = mode
+  assert not again(turns)
+  if mode == tm.LOG:
+    assert turns.events[-1]["said"] > 20.                    # and it is written down
+
+
+@pytest.mark.parametrize("why", [{"gps": False}, {"error": 20.}, {"aside": 60.}, {"info": 0}, {"info": 1}, {"info": 3}, {"nav": 60.}, {"v": 12.}])
+def test_it_stays_silent(why):
+  """No fix, a poor one, another road, no turn, the other side, a fork, another point of the navigation, too fast."""
+  assert again(learned(3)) and not again(learned(3), **why)
+
+
+def test_turns_that_do_not_agree_are_not_used():
+  turns = learned(1)
+  again(turns, late=20., nav=-10.)
+  assert len(turns.memory.corners) == 1 and not turns.memory.corners[0].ready and not again(turns)
+
+
+def test_the_middle_of_the_newest_turns():
+  turns = learned(3)
+  again(turns, late=15.)                                      # one that is off does not move the place
+  assert abs(turns.memory.corners[0].place + 15.) < 3. and turns.memory.corners[0].ready
+  for _ in range(tm.NEWEST + 2):
+    again(turns)
+  assert len(turns.memory.corners[0].turns) == tm.NEWEST
+
+
+def test_no_turn_teaches_nothing():
+  turns = new()
+  drive(turns, turn=False)
+  assert not turns.memory.corners and not turns.events
+
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+def test_pushing_back_forgets_the_corner(side):
+  turns = learned(3, side=side, nav=40.)
+  assert again(turns, side=side, nav=40., latch=True, push_at=.3)
+  assert turns.events[0] == {**turns.events[0], "event": "forgot", "why": "pushed back"} and not turns.memory.corners[0].ready
+
+
+def test_a_turn_it_started_is_not_learned_from():
+  """Else the place would move towards the car, turn by turn."""
+  turns = learned(3, nav=40.)
+  again(turns, nav=40., latch=True)
+  assert turns.events[-1]["used"] and not turns.events[-1]["learned"] and len(turns.memory.corners[0].turns) == 3
+
+
+def test_no_turn_after_it_started_one_forgets_the_corner():
+  turns = learned(3, nav=40.)
+  again(turns, nav=40., latch=True, turn=False)
+  assert [e["why"] for e in turns.events] == ["no turn"] and not turns.memory.corners
+
+
+def test_a_gap_drops_the_way_but_not_the_corners():
+  turns = learned()
+  turns.update(SimpleNamespace(t=turns.t + 5., when=0, v=0., curvature=0., pressed=False, torque=0., latched=0, info=0, dist=0., gps=None))
+  assert len(turns.memory.corners) == 1 and len(turns.road) == 1 and not turns.fixes
+
+
+def test_the_lead_grows_with_the_speed():
+  assert [tm.lead_m(v) for v in (-1., 0., 5., 100.)] == [tm.LEAD_MIN_M, tm.LEAD_MIN_M, 22., tm.LEAD_MAX_M]
+
+
+# *** files and the thread ***
+
+def test_the_file_survives_a_cut_line_and_stays_small(monkeypatch):
+  with tempfile.TemporaryDirectory() as folder:
+    path = os.path.join(folder, "new", "corners.jsonl")      # the folder is made
+    drive(new(path))
+    with open(path) as f:
+      line = f.read()
+    with open(path, "ab") as f:
+      f.write(b'{"v":1}\n[]\n{"v":1,"side":"right","la":NaN,"lo":1,"h":1,"nav":null}\n{"v":1,"side":"ri\xff\x00')
+    turns = new(path)
+    turns.memory.load()
+    assert len(turns.memory.corners) == 1
+    drive(turns)
+    m = Memory(path)
+    m.load()
+    assert len(m.corners[0].turns) == 2 and m.corners[0].ready
+    monkeypatch.setattr(tm, "LINES_MAX", 5)
+    with open(path, "w") as f:
+      f.write(line * 30)
+    m.load()
+    with open(path) as f:
+      assert len(m.corners[0].turns) == 5 and f.read() == line * 5
+
+
+def test_a_forgotten_corner_stays_forgotten_after_a_restart():
+  with tempfile.TemporaryDirectory() as folder:
+    turns = new(os.path.join(folder, "corners.jsonl"))
+    for _ in range(3):
+      again(turns, nav=40.) if turns.t is not None else drive(turns, nav=40.)
+    again(turns, nav=40., latch=True, turn=False)
+    m = Memory(turns.memory.path)
+    m.load()
+    assert m.corners == []
+
+
+def test_no_file_is_an_empty_memory():
+  m = Memory(os.path.join(tempfile.gettempdir(), "no such folder", "none.jsonl"))
+  m.load()
+  assert m.corners == []
+
+
+def test_a_late_thread_says_nothing(monkeypatch):
+  monkeypatch.setattr(tm, "_state", (2, 15., 100.))
+  assert tm.state(100.2) == (2, 15.) and tm.state(100.4) == (0, 0.) and tm.state(99.) == (0, 0.)
+
+
+def test_the_setting():
+  read = lambda v: tm.read_mode(SimpleNamespace(get=lambda key: v))
+  assert [read(v) for v in (None, "", b"x", 0, "1", 2, 7)] == [tm.LOG, tm.LOG, tm.LOG, tm.OFF, tm.LOG, tm.ON, tm.LOG]
+  assert tm.read_mode(None) == tm.LOG
+
+
+class Messages(dict):
+  """A SubMaster of real messages, one new set at each update."""
+
+  def __init__(self):
+    super().__init__({k: getattr(log.Event.new_message(**{k: log.Event.new_message().init(k)}), k) for k in
+                      ("carState", "controlsState", "gpsLocationExternal", "equinoxNavi", "frogpilotModelV2")})
+    self["frogpilotModelV2"].equinoxTurnLatched = 2
+    self.updated, self.recv_time = {}, dict.fromkeys(self, 0.)
+
+  def update(self, timeout):
+    self.updated, self.recv_time = dict.fromkeys(self, True), dict.fromkeys(self, tm.time.monotonic())
+
+
+def test_the_thread_reads_real_messages_and_the_setting():
+  turns, seen = new(mode=tm.LOG), []
+  whole = turns.update
+  turns.update = lambda s: (whole(s), seen.append(s))
+  assert record(Messages(), "gpsLocationExternal", turns, SimpleNamespace(get=lambda key: 2), frames=5) == 0
+  assert len(seen) == 5 and turns.mode == tm.ON and seen[0].latched == 2
+  assert record(Messages(), "gpsLocationExternal", turns, SimpleNamespace(get=lambda key: 0), frames=5) == 0
+  assert len(seen) == 5                      # off: nothing is looked at
+
+
+def test_the_message_has_the_fields():
+  navi = log.Event.new_message().init("equinoxNavi")
+  navi.turnMemoryStart, navi.turnMemoryDist = 2, 15.
+  assert (navi.turnMemoryStart, navi.turnMemoryDist) == (2, 15.)
+
+
+def test_the_thread_stops_after_repeated_errors_and_never_raises(monkeypatch):
+  monkeypatch.setattr(tm.time, "sleep", lambda s: None)
+
+  class Broken:
+    def update(self, timeout):
+      raise OSError("disk full")
+  assert record(Broken(), "gpsLocationExternal", new()) == tm.ERRORS_MAX
+  assert tm.state(tm.time.monotonic()) == (0, 0.)
+
+  def broken(**kw):
+    raise OSError("no memory")
+  monkeypatch.setattr(tm, "TurnMemory", broken)      # the comma 3 has the messages and would go on for good
+  tm.recorder()          # whatever this machine lacks (messages, params, files): no exception comes out
+
+
+def test_a_bend_before_the_turn_is_not_its_start():
+  turns = new()
+  whole, seen = turns.update, []
+
+  def bent(s):                         # the road goes 12 degrees to the right, 70 to 50 m before the turn
+    d = len(seen) * V * DT
+    seen.append(d)
+    s.curvature += math.radians(12.) / 20. if ROAD_M - 70. < d <= ROAD_M - 50. else 0.
+    whole(s)
+  turns.update = bent
+  drive(turns, nav=5.)
+  assert len(turns.memory.corners) == 1 and abs(turns.memory.corners[0].nav - 5.) < 4.

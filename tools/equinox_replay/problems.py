@@ -6,7 +6,6 @@ that failed in the car and passes now is not a problem any more: it is only coun
 """
 import events
 import judge
-import lane_monitor
 
 LIB = "frogpilot/controls/lib/"
 #        id          title                                 area         replay  where the cause usually is
@@ -17,8 +16,6 @@ KINDS = {
   "speed":  ("회전 진입 속도가 높음", "ATC", True, (LIB + "equinox_atc.py", LIB + "equinox_auto_turn_control.py", LIB + "equinox_speed_limiter.py")),
   "prompt": ("회전 안내가 없거나 여러 번 나옴", "ATC", True, (LIB + "equinox_atc.py",)),
   "ghost":  ("안내가 없는데 회전 신호가 켜짐", "ATC", True, (LIB + "equinox_desire.py",)),
-  "memory": ("차선 기억이 운전자와 다르게 판단함", "ATC", True, (LIB + "equinox_lane_memory.py", LIB + "equinox_desire.py")),
-  "back":   ("기억으로 시작한 차선변경이 실패함", "ATC", False, (LIB + "equinox_lane_memory.py", LIB + "equinox_desire.py")),
   "help":   ("회전 중 핸들을 도와줌", "ATC", False, (LIB + "equinox_turn_help.py", LIB + "equinox_desire.py", LIB + "equinox_corner.py")),
   "jerk":   ("가감속이 급함", "가감속", False, (LIB + "equinox_pedal_level.py", LIB + "equinox_pedal_resume.py", LIB + "equinox_catch_up.py",
                                       LIB + "frogpilot_acceleration.py", "opendbc_repo/opendbc/car/gm/carcontroller.py")),
@@ -32,7 +29,7 @@ KINDS = {
   "hard":   ("급감속", "안전", False, (LIB + "equinox_engine_brake.py", LIB + "equinox_follow_gap.py")),
   "close":  ("앞차와 너무 가까움", "안전", False, (LIB + "equinox_follow_gap.py", LIB + "equinox_catch_up.py")),
 }
-RULES = {**judge.RULES, **events.RULES, "memory": lane_monitor.RULE, "back": lane_monitor.RULE_BACK}          # {kind: what makes a moment a problem}
+RULES = {**judge.RULES, **events.RULES}          # {kind: what makes a moment a problem}
 SIDE = {"left": "좌회전", "right": "우회전"}
 
 
@@ -41,8 +38,8 @@ def turn_span(kind, t, end):
   return {"signal": (t - 3., end), "hold": (t, end), "end": (end, end + judge.OFF_S + 1.), "speed": (t - 5., t + 1.), "prompt": (t - 20., t)}[kind]
 
 
-def collect(results, atc, every=False, memory=None):
-  """results: score.score_all(). atc: {route: judge.summary()}. memory: lane_monitor.Monitor.problems(). [{id, title, area, replay, rule, drives, moments, fixed}], the worst first.
+def collect(results, atc, every=False):
+  """results: score.score_all(). atc: {route: judge.summary()}. [{id, title, area, replay, rule, drives, moments, fixed}], the worst first.
   A moment has a level: 2 is clearly past the limit of its rule, 1 is past it. every: also the kinds without a moment (for cases.sort())."""
   found = {k: {"id": k, "title": t, "area": a, "replay": r, "rule": RULES[k], "worst": 0, "drives": 0, "moments": [], "fixed": 0}
            for k, (t, a, r, _) in KINDS.items()}
@@ -72,8 +69,6 @@ def collect(results, atc, every=False, memory=None):
       for t, side in ghosts or []:
         add("ghost", r, t, (t, t + 3.), "왼쪽 신호" if side == "left" else "오른쪽 신호", 1, side=side)
       found["ghost"]["fixed"] += max(0, len(check["ghosts"]["car"] or []) - len(ghosts or []))
-    for m in (memory or {}).get(r["route"], []):
-      add(m["kind"], r, m["t"], (m["from"], m["to"]), m["text"], m["level"], side=m["side"])
     for e in r.get("events") or []:
       late = e["kind"] == "help" and any(abs(t - e["t"]) < 1. for t in solved)
       add(e["kind"], r, e["t"], (e["from"], e["to"]), e["text"] + (" (그때는 신호가 늦었고, 신호는 지금 코드에서 해결됨)" if late else ""), e["level"], **{k: e.get(k) for k in ("kph", "turn", "way", "cause", "at")})
