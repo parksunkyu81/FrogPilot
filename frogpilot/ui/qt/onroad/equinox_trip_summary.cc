@@ -24,14 +24,15 @@ static constexpr double AFTER_OFF_MS = 30000.0;
 static constexpr float MIN_DISTANCE_M = 50.0f;     // not in P before setting off
 static constexpr float MIN_FUEL_L = 0.005f;
 
-static const char *const ROWS[] = {"총 운행 시간", "정지 시간", "운행 시간", "주행 거리", "연비", "연료비"};
-static constexpr int N_ROWS = 6;
+static const char *const ROWS[] = {"총 운행 시간", "정지 시간", "운행 시간", "주행 거리", "연비", "연료비", "DPF 재생"};
+static constexpr int N_ROWS = 7;
+static constexpr int DPF_ROW = N_ROWS - 1;
 
 bool EquinoxTripSummary::on_screen_ = false;
 QPoint EquinoxTripSummary::bottom_centre_;
 
 EquinoxTripSummary::EquinoxTripSummary(QWidget *parent, QWidget *sidebar) : QWidget(parent), sidebar_(sidebar) {
-  setFixedSize(BOX_W, HEAD_H + N_ROWS * ROW_H);
+  setFixedSize(BOX_W, HEAD_H + DPF_ROW * ROW_H);
   setVisible(false);
   QObject::connect(uiState(), &UIState::uiUpdate, this, [this]() { updateState(); });
 }
@@ -46,15 +47,21 @@ QStringList EquinoxTripSummary::valuesOf(const Trip &trip, int won_per_liter) {
   const int total = trip.total_s / 60;
   const int moving = std::min(total, static_cast<int>(std::lround(trip.moving_s / 60.0f)));
   const bool fuel_known = trip.fuel_l >= MIN_FUEL_L;
-  return {
+  const QString cost = won_per_liter > 0
+    ? QLocale(QLocale::English).toString(static_cast<int>(std::lround(trip.fuel_l * won_per_liter))) + "원" : QString("--");
+  QStringList values = {
     minutesText(total),
     minutesText(total - moving),
     minutesText(moving),
     QString::number(trip.distance_m / 1000.0f, 'f', 1) + " km",
     fuel_known ? QString::number(trip.distance_m / 1000.0f / trip.fuel_l, 'f', 1) + " km/L" : QString("--"),
-    fuel_known && won_per_liter > 0
-      ? QLocale(QLocale::English).toString(static_cast<int>(std::lround(trip.fuel_l * won_per_liter))) + "원" : QString("--"),
+    fuel_known ? QString("%1(%2 L)").arg(cost, QString::number(trip.fuel_l, 'f', 1)) : QString("--"),
   };
+  if (trip.dpf_s > 0.0f) {
+    const int minutes = static_cast<int>(trip.dpf_s / 60.0f);
+    values << QString(trip.dpf_on ? "동작 중(%1)" : "동작함(%1)").arg(minutes > 0 ? minutesText(minutes) : QString("1분 미만"));
+  }
+  return values;
 }
 
 void EquinoxTripSummary::updateState() {
@@ -79,6 +86,8 @@ void EquinoxTripSummary::updateState() {
       trip_.moving_s = fp_car_state.getEquinoxTripMovingTime();
       trip_.distance_m = fp_car_state.getEquinoxTripDistance();
       trip_.fuel_l = fp_car_state.getEquinoxTripFuel();
+      trip_.dpf_s = fp_car_state.getEquinoxTripDpfTime();
+      trip_.dpf_on = fp_car_state.getEquinoxDpfRegen() == 2;
       // startedMonoTime is hardwared's time.monotonic(), 0 while offroad
       const uint64_t started_ns = sm["deviceState"].getDeviceState().getStartedMonoTime();
       const uint64_t now_ns = nanos_monotonic();
@@ -95,6 +104,7 @@ void EquinoxTripSummary::updateState() {
     shown = parked_ && now - park_since_ >= PARK_DELAY_MS && !alert;
   } else {
     if (was_started_) off_since_ = now;
+    trip_.dpf_on = false;
     shown = parked_ && off_since_ >= 0.0 && now - off_since_ < AFTER_OFF_MS;
   }
   was_started_ = s.scene.started;
@@ -109,6 +119,9 @@ void EquinoxTripSummary::present() {
   // Read once per showing: the price is only changed in the settings
   if (!isVisible()) won_per_liter_ = params_.getInt("EquinoxFuelPrice");
 
+  const QStringList values = valuesOf(trip_, won_per_liter_);
+  if (values.size() != values_.size()) setFixedSize(BOX_W, HEAD_H + values.size() * ROW_H);
+
   const int left = sidebar_->isVisible() ? sidebar_->width() : 0;
   QPoint at((left + parentWidget()->width()) / 2, parentWidget()->height() - BOTTOM_MARGIN);
   if (!bottom_centre_.isNull()) at = parentWidget()->mapFromGlobal(bottom_centre_);
@@ -117,7 +130,6 @@ void EquinoxTripSummary::present() {
   // Switching between the driving screen and home raises that page
   if (parentWidget()->children().last() != this) raise();
 
-  const QStringList values = valuesOf(trip_, won_per_liter_);
   if (values != values_) {
     values_ = values;
     update();
@@ -152,7 +164,7 @@ void EquinoxTripSummary::paintEvent(QPaintEvent *event) {
   p.setPen(Qt::white);
   p.drawText(QRect(0, 0, width(), HEAD_H), Qt::AlignCenter, "운행 요약");
 
-  const QColor value_colors[N_ROWS] = {Qt::white, QColor(255, 185, 15), QColor(124, 255, 124), Qt::white, Qt::white, Qt::white};
+  const QColor value_colors[N_ROWS] = {Qt::white, QColor(255, 185, 15), QColor(124, 255, 124), Qt::white, Qt::white, Qt::white, QColor(255, 150, 30)};
   for (int i = 0; i < N_ROWS && i < values_.size(); i++) {
     const QRect row(PAD, HEAD_H + i * ROW_H, width() - 2 * PAD, ROW_H);
     if (i > 0) p.fillRect(QRect(PAD, row.top(), row.width(), 2), QColor(255, 255, 255, 45));

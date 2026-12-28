@@ -20,8 +20,10 @@ public:
     float moving_s = 0.0f;
     float distance_m = 0.0f;
     float fuel_l = 0.0f;    // 0 unknown
+    float dpf_s = 0.0f;     // filter regeneration, 0 none
+    bool dpf_on = false;    // and still going
   };
-  static QStringList valuesOf(const Trip &trip, int won_per_liter);
+  static QStringList valuesOf(const Trip &trip, int won_per_liter);   // the last row, DPF, only after a regeneration
 
   // Between this and EquinoxHud, which leaves out what stood here while this is up
   static bool onScreen() { return on_screen_; }

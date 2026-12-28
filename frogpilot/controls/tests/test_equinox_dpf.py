@@ -63,6 +63,20 @@ def test_a_gap_keeps_the_state_a_long_one_does_not():
   assert (dpf.state, dpf.regen_time) == (UNKNOWN, 0)
 
 
+def test_drive_total_adds_up_and_outlives_the_end():
+  dpf = EquinoxDpf()
+  run(dpf, 0, 5, OFF)
+  assert dpf.trip_time == 0
+  run(dpf, 5, 60, REGENERATING)
+  assert dpf.trip_time == pytest.approx(60, abs=0.1)
+  run(dpf, 65, 30, OFF)
+  assert dpf.trip_time == pytest.approx(61, abs=0.1)  # the second it takes to believe the end
+  run(dpf, 95, 40, REGENERATING)
+  assert (dpf.regen_time, dpf.trip_time) == (pytest.approx(40, abs=0.1), pytest.approx(101, abs=0.1))
+  run(dpf, 135, LOST_TIME + 1, UNKNOWN)
+  assert (dpf.state, dpf.trip_time) == (UNKNOWN, pytest.approx(101 + LOST_TIME, abs=0.1))
+
+
 def test_valid_soot():
   assert [valid_soot(v) for v in (0, 45, 100, 101, 255)] == [1, 45, 100, 0, 0]
 

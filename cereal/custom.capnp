@@ -70,6 +70,7 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   equinoxDpfRegen @40 :UInt8;  # Equinox custom: particulate filter regeneration, 0 not seen, 1 off, 2 on (equinox_dpf.py)
   equinoxDpfRegenTime @41 :Float32;  # Equinox custom: s since this regeneration began
   equinoxDpfSoot @42 :UInt8;  # Equinox custom: % of the level that starts a regeneration, 0 unknown
+  equinoxTripDpfTime @43 :Float32;  # Equinox custom: this drive, s of filter regeneration, 0 none (equinox_dpf.py)
 
   enum DoorLockStatus {
     unavailable @0;

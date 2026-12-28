@@ -148,5 +148,6 @@ class FrogPilotCard:
       frogpilotCarState.equinoxDpfRegen = self.equinox_dpf.state
       frogpilotCarState.equinoxDpfRegenTime = self.equinox_dpf.regen_time
       frogpilotCarState.equinoxDpfSoot = self.equinox_dpf.soot
+      frogpilotCarState.equinoxTripDpfTime = self.equinox_dpf.trip_time
 
     return frogpilotCarState

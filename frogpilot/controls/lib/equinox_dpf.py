@@ -48,7 +48,9 @@ class EquinoxDpf:
     self.state = UNKNOWN
     self.soot = 0
     self.regen_time = 0.
+    self.trip_time = 0.  # s of regeneration in this drive, all of them together
 
+    self.past_time = 0.
     self.changed_at = None
     self.regen_start = 0.
     self.seen_at = None
@@ -79,7 +81,9 @@ class EquinoxDpf:
       # The value from before means nothing any more
       self.soot = 0
       self.regen_time = now - self.regen_start
+      self.trip_time = self.past_time + self.regen_time
     else:
       self.regen_time = 0.
+      self.past_time = self.trip_time
       if 0 < soot <= 100 and (self.settled_at is None or now >= self.settled_at):
         self.soot = soot
