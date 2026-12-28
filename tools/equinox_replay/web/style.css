@@ -11,7 +11,7 @@ body { margin: 0; height: 100vh; display: grid; grid-template-columns: 268px min
   background: var(--page); color: var(--ink); font: 14px/1.45 "Segoe UI", "Malgun Gothic", sans-serif; overflow: hidden; }
 h1 { font-size: 17px; margin: 0 0 8px; }
 h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
-small, #work, #total-note, #trend-note { color: var(--ink-2); font-weight: 400; font-size: 12px; }
+small, #work, #total-note, #trend-note, #trip-note { color: var(--ink-2); font-weight: 400; font-size: 12px; }
 p { margin: 4px 0; }
 button, select, input[type=number] { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
 button { cursor: pointer; }
@@ -66,6 +66,16 @@ main canvas, #info canvas, dialog canvas { width: 100%; display: block; }
 .part b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 #own { display: block; margin-top: 8px; color: var(--ink-2); font-size: 12px; }
 #own input { width: 82px; padding: 3px 6px; margin-left: 6px; }
+#trip-rows { display: grid; grid-template-columns: auto 1fr; gap: 0; margin: 0; }
+#trip-rows dt, #trip-rows dd { margin: 0; padding: 5px 0; line-height: 22px; border-top: 1px solid var(--line); }
+#trip-rows dt:first-of-type, #trip-rows dd:first-of-type { border-top: 0; }
+#trip-rows dt { color: var(--ink-2); }
+#trip-rows dd { text-align: right; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#trip-rows .stopped { color: #ffb90f; }    /* the car's colours */
+#trip-rows .moving { color: #7cff7c; }
+#trip-rows .dpf { color: #ff961e; }
+#trip-price { display: block; margin-top: 6px; color: var(--ink-2); font-size: 12px; }
+#trip-price input { width: 82px; padding: 3px 6px; margin: 0 4px 0 6px; }
 .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
 .tabs button { border: 0; background: none; color: var(--ink-2); padding: 4px 8px; }
 .tabs button[aria-selected=true] { color: var(--ink); background: var(--raised); }

@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""The trip summary the car shows in P (equinox_trip_summary.cc), for every drive on this PC.
+
+  python trip.py [start of a route name]     work it out where it is missing, and print the table
+
+The car's own classes are run on the log. What goes in is taken from the raw CAN, so the drives from before the car had
+this summary have one, too.
+"""
+import importlib.util
+import json
+import os
+import sys
+import time
+import types
+from multiprocessing import Pool
+from unittest.mock import MagicMock, patch
+
+import ingest
+from config import CACHE, REPO, local_rlogs, routes
+
+VERSION = 1
+DIR = os.path.join(CACHE, "trip")
+PROCESSES = 5
+FUEL, PEDAL = 0x3F9, 0x1A1     # EquinoxFuelUsed, AcceleratorPedal on bus 0 (gm_global_a_powertrain.dbc)
+REGEN_TIMEOUT = 1.             # [s] DPF_REGEN_TIMEOUT_NS in gm/carstate.py
+GAP = 1.                       # [s] between two carStates: a part of the log is missing
+
+
+def _car(name, **stubs):
+  """One file of the car's code, by itself: opendbc cannot be loaded on Windows."""
+  spec = importlib.util.spec_from_file_location(name, os.path.join(REPO, "frogpilot/controls/lib", name + ".py"))
+  module = importlib.util.module_from_spec(spec)
+  with patch.dict(sys.modules, stubs):
+    spec.loader.exec_module(module)
+  return module
+
+
+def _classes():
+  names = ("opendbc", "opendbc.car", "opendbc.car.carlog", "opendbc.car.isotp_parallel_query")
+  stubs = {n: types.ModuleType(n) for n in names}
+  stubs[names[2]].carlog = stubs[names[3]].IsoTpParallelQuery = MagicMock()
+  return _car("equinox_trip").EquinoxTrip, _car("equinox_dpf", **stubs).EquinoxDpf
+
+
+def read(paths):
+  """paths: the logs of one drive in order."""
+  import zstandard
+  log = ingest.schema()
+  EquinoxTrip, EquinoxDpf = _classes()
+  trip, dpf = EquinoxTrip(), EquinoxDpf()
+  counter = regen = price = 0
+  regen_at = started = last = None
+  total, holes = 0., 0
+  for path in paths:
+    with open(path, "rb") as f:
+      raw = zstandard.ZstdDecompressor().stream_reader(f).read()
+    try:
+      for e in log.Event.read_multiple_bytes(raw, traversal_limit_in_words=2**63 - 1):
+        try:
+          w = e.which()
+        except Exception:       # a message this schema does not know
+          continue
+        if w == "can":
+          for m in e.can:
+            if m.src == 0 and m.address == FUEL:
+              counter = int.from_bytes(m.dat[1:4], "big")
+            elif m.src == 0 and m.address == PEDAL:
+              regen, regen_at = 1 + (m.dat[2] >> 3 & 1), e.logMonoTime * 1e-9
+        elif w == "carState":
+          t, c = e.logMonoTime * 1e-9, e.carState
+          if last is None:
+            # From the ignition on, as in the car, unless the beginning of the drive is not here
+            total = t - started if started is not None and path is paths[0] else 0.
+          elif t - last > GAP:
+            # Neither the time nor the distance of a missing part is known: leave its fuel out, too
+            holes += 1
+            trip.previous_time, trip.previous_counter = None, 0
+          else:
+            total += max(t - last, 0.)
+          last = t
+          trip.update(t, c.vEgo, c.standstill, c.canValid, counter)
+          dpf.update(t, regen if regen_at is not None and t - regen_at < REGEN_TIMEOUT else 0, 0)
+        elif w == "deviceState" and started is None and e.deviceState.startedMonoTime > 0:
+          started = e.deviceState.startedMonoTime * 1e-9
+        elif w == "initData":
+          for p in e.initData.params.entries:
+            if p.key == "EquinoxFuelPrice" and bytes(p.value).isdigit():
+              price = int(bytes(p.value))
+    except Exception:           # the last segment of a drive can be cut off: keep what was read
+      pass
+  if last is None:
+    return None
+  return {"total": round(total, 1), "moving": round(trip.moving_time, 1), "distance": round(trip.distance, 1), "fuel": round(trip.fuel, 5),
+          "dpf": round(dpf.trip_time, 1), "price": price, "holes": holes}
+
+
+# *** every drive ***
+
+def result_path(route):
+  return os.path.join(DIR, route + ".json")
+
+
+def _stamp(route, segments, logs):
+  return [VERSION, [[n, os.path.getsize(logs[f"{route}--{n}"])] for n in segments]]
+
+
+def saved(route, segments, logs):
+  """The kept result, or None when there is none for these logs."""
+  try:
+    with open(result_path(route), encoding="utf8") as f:
+      data = json.load(f)
+    return data if data["stamp"] == _stamp(route, segments, logs) else None
+  except (OSError, ValueError, KeyError):
+    return None
+
+
+def job(item):
+  route, segments, logs = item
+  try:
+    stamp = _stamp(route, segments, logs)
+    result = read([logs[f"{route}--{n}"] for n in segments])
+    if result is not None and segments != list(range(len(segments))):
+      result["holes"] = max(result["holes"], 1)
+    os.makedirs(DIR, exist_ok=True)
+    tmp = f"{result_path(route)}.{os.getpid()}"
+    with open(tmp, "w", encoding="utf8") as f:
+      json.dump({"stamp": stamp, "result": result}, f)
+    os.replace(tmp, result_path(route))
+    return route, None
+  except Exception as x:
+    return route, repr(x)[:200]
+
+
+def _item(route, segments, logs):
+  return route, segments, {f"{route}--{n}": logs[f"{route}--{n}"] for n in segments}
+
+
+def todo(prefix=""):
+  """The newest drive first."""
+  logs = local_rlogs()
+  return [_item(r, s, logs) for r, s in sorted(routes(logs).items(), reverse=True) if r.startswith(prefix) and saved(r, s, logs) is None]
+
+
+def last_price():
+  """What the newest drive that knows a fuel price had, 0 when none does."""
+  try:
+    names = sorted((n for n in os.listdir(DIR) if n.endswith(".json")), reverse=True)
+  except OSError:
+    return 0
+  for name in names:
+    with open(os.path.join(DIR, name), encoding="utf8") as f:
+      result = json.load(f)["result"]
+    if result and result["price"] > 0:
+      return result["price"]
+  return 0
+
+
+def summary(route):
+  """For the window: worked out now if it is not there yet. None without a log."""
+  logs = local_rlogs()
+  segments = routes(s for s in logs if s.startswith(route)).get(route)
+  if not segments:
+    return None
+  data = saved(route, segments, logs)
+  if data is None:
+    with Pool(1, initializer=ingest.low_priority) as pool:
+      _, err = pool.apply(job, (_item(route, segments, logs),))
+    if err:
+      raise RuntimeError(err)
+    data = saved(route, segments, logs)
+  return data and data["result"] and {**data["result"], "last_price": last_price()}
+
+
+def main():
+  prefix = sys.argv[1] if len(sys.argv) > 1 else ""
+  jobs, start = todo(prefix), time.monotonic()
+  with Pool(PROCESSES, initializer=ingest.low_priority) as pool:
+    for route, err in pool.imap_unordered(job, jobs):
+      if err:
+        print(route, err)
+  print(f"{len(jobs)} drives read in {time.monotonic() - start:.0f} s")
+  logs = local_rlogs()
+  for route, segments in routes(logs).items():
+    r = (saved(route, segments, logs) or {}).get("result") if route.startswith(prefix) else None
+    if r:
+      print(f"{route}  {r['total'] / 60:5.1f} min  moving {r['moving'] / 60:5.1f}  {r['distance'] / 1e3:6.1f} km  {r['fuel']:6.2f} L"
+            f"  {r['distance'] / 1e3 / r['fuel'] if r['fuel'] > .005 else 0:5.1f} km/L  DPF {r['dpf'] / 60:4.1f} min  {r['price']} won  holes {r['holes']}")
+
+
+if __name__ == "__main__":
+  main()

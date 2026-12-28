@@ -21,6 +21,7 @@ const lower = (a, x) => { let l = 0, h = a.length; while (l < h) { const m = (l 
 let app = { drives: [], parts: {}, metrics: {} }, own = {}, version = -1;
 let D = null, R = null, A = null;       // the open drive: signals, its score, and the ATC check
 let cur = 0, playing = false, rate = 1, tab = "scenes", opening = 0;
+let T = null;                           // the trip summary of the open drive
 let clip = null;                        // only this part is played: {a, b} of the video, {from, to} of the fault itself
 let seg = -1, F = null;                 // segment being played, and its overlay
 const cache = new Map();                // overlay per segment
@@ -42,7 +43,7 @@ async function loadDrives() {
       el("b", {}, r.total === null ? "-" : r.total.toFixed(0)),
       el("small", {}, `${r.km.toFixed(1)}km` + (r.atc ? driveCheck(r.atc) : "") + (r.total === null ? " · 2km 미만" : "") + (r.video ? "" : " · 영상 없음"))));
   }
-  if (D) { R = app.drives.find((r) => r.route === D.route) || R; showScore(); loadCheck(D.route); }
+  if (D) { R = app.drives.find((r) => r.route === D.route) || R; showScore(); loadCheck(D.route); loadTrip(D.route); }
   else {
     const first = app.drives.find((r) => r.video && r.total !== null) || app.drives[0];
     if (first) openDrive(first.route);
@@ -89,6 +90,8 @@ async function openDrive(route) {
   D.planOn = D.plan.map((x, i) => D.signals.lat[i] > 0 ? x : null);
   A = null; D.capPc = D.t.map(() => null); D.latchPc = null;
   loadCheck(route);
+  T = null;
+  loadTrip(route);
   mapOpen();
   cache.clear();
   seg = -1; F = null; cur = 0; drawn = null;
@@ -117,6 +120,42 @@ function showScore() {
   }
   $("own-score").value = D && own[D.route] !== undefined ? own[D.route] : "";
   showList();
+}
+
+// *** trip summary, as the car shows it in P (valuesOf in equinox_trip_summary.cc) ***
+async function loadTrip(route) {
+  let got = null, error = "";
+  if (!T) showTrip("계산 중 …");
+  try { got = await (await get(`/api/trip/${route}`)).json(); }
+  catch { error = "이 주행의 요약을 계산하지 못했습니다."; }
+  if (!D || D.route !== route) return;
+  T = got;
+  showTrip(error);
+}
+
+function showTrip(note = "") {
+  const box = $("trip-rows");
+  box.replaceChildren();
+  $("trip-price").hidden = !T || T.price > 0;
+  $("trip-note").textContent = note;
+  if (!T) return;
+  const time = (m) => m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간 ${m % 60}분`;
+  // Whole minutes that add up: stopped is what the other two leave
+  const total = Math.floor(T.total / 60), moving = Math.min(total, Math.round(T.moving / 60));
+  const km = T.distance / 1000, known = T.fuel >= .005;
+  // The price the car had on that drive, else the owner's, else the newest drive's that has one
+  const typed = localStorage.getItem("fuel-price") || "", price = T.price || +typed || T.last_price;
+  $("fuel-price").value = typed;
+  $("fuel-price").placeholder = T.last_price || "";
+  const row = (name, value, kind = "") => box.append(el("dt", {}, name), el("dd", kind ? { class: kind } : {}, value));
+  row("총 운행 시간", time(total));
+  row("정지 시간", time(total - moving), "stopped");
+  row("운행 시간", time(moving), "moving");
+  row("주행 거리", `${km.toFixed(1)} km`);
+  row("연비", known ? `${(km / T.fuel).toFixed(1)} km/L` : "--");
+  row("연료비", known ? `${price ? Math.round(T.fuel * price).toLocaleString("en-US") + "원" : "--"}(${T.fuel.toFixed(1)} L)` : "--");
+  if (T.dpf > 0) row("DPF 재생", `동작함(${T.dpf < 60 ? "1분 미만" : time(Math.floor(T.dpf / 60))})`, "dpf");
+  if (T.holes) $("trip-note").textContent = "로그가 빠진 구간이 있어, 남은 구간만 더한 값입니다.";
 }
 
 function showList() {
@@ -516,6 +555,11 @@ $("own-score").onchange = async (e) => {
   const x = e.target.value === "" ? null : clamp(Math.round(+e.target.value), 0, 100);
   const r = await fetch(`/api/own/${D.route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ score: x }) });
   if (r.ok) { own = await r.json(); e.target.value = x ?? ""; }
+};
+$("fuel-price").onchange = (e) => {
+  const x = clamp(Math.round(+e.target.value), 0, 9999);
+  x ? localStorage.setItem("fuel-price", x) : localStorage.removeItem("fuel-price");
+  showTrip();
 };
 addEventListener("keydown", (e) => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$("problems").hidden || $("trend").open || $("check").open || $("sync").open) return;

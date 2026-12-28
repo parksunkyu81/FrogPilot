@@ -74,6 +74,12 @@
     <div id="parts"></div>
     <label id="own">내가 느낀 점수 <input id="own-score" type="number" min="0" max="100" step="1" placeholder="0~100"></label>
   </section>
+  <section id="trip">
+    <h2>운행 요약</h2>
+    <dl id="trip-rows"></dl>
+    <label id="trip-price" hidden>1 L 가격 <input id="fuel-price" type="number" min="0" max="9999" step="1"> 원</label>
+    <p id="trip-note" role="status"></p>
+  </section>
   <section>
     <div class="tabs" role="tablist">
       <button role="tab" id="tab-scenes" aria-selected="true">감점 장면</button>

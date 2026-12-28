@@ -35,6 +35,7 @@ import problems
 import rerun
 import score
 import sync
+import trip
 from config import CACHE, HERE, ROUTE_RE, SEGMENT_RE, local_videos
 from drive import COL, Drive, available
 
@@ -149,6 +150,7 @@ class Work:
         if failed:
           self.state["error"] = f"읽지 못한 구간 {len(failed)}개. 첫 번째: {failed[0]}"
       self.check_atc()
+      self.trips()
     except Exception as e:
       self.state["error"] = repr(e)[:300]
     finally:
@@ -158,6 +160,18 @@ class Work:
   def update(self):
     self.results = score.score_all()
     self.version += 1
+
+  def trips(self):
+    """The trip summaries, so that a drive opens with its own at once."""
+    jobs = trip.todo()
+    if not jobs:
+      return
+    self.state.update(step="운행 요약 계산", done=0, total=len(jobs))
+    with Pool(trip.PROCESSES, initializer=ingest.low_priority) as pool:
+      for i, (name, err) in enumerate(pool.imap_unordered(trip.job, jobs), 1):
+        self.state["done"] = i
+        if err:
+          self.state["error"] = f"운행 요약 실패 {name}: {err}"
 
   def check_atc(self):
     """Runs the car's ATC code on the drives that have no verdicts yet, or whose verdicts come from an older working folder."""
@@ -260,6 +274,21 @@ async def atc(request):
   if settings:
     return packed(await asyncio.to_thread(try_settings, route, segments, settings))
   return packed(await asyncio.to_thread(judge.summary, route, segments, None, True))
+
+
+summing = threading.Lock()
+
+
+def trip_data(route):
+  with summing:
+    return trip.summary(route)
+
+
+async def trip_one(request):
+  data = await asyncio.to_thread(trip_data, checked(ROUTE_RE, request.match_info["route"]))
+  if data is None:
+    raise web.HTTPNotFound()
+  return packed(data)
 
 
 # *** map ***
@@ -609,7 +638,7 @@ def application():
     web.post("/api/sync/{what:check|start|stop}", sync_do),
     web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
-    web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
+    web.get("/api/trip/{route}", trip_one), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),
