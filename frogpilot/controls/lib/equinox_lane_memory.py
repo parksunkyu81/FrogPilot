@@ -221,20 +221,41 @@ class Memory:
   def _judge(self, visit, change):
     if visit.side == LEFT and not visit.near_at(change["s"]):
       return None                    # there was a lane on the left all along: it may be the oncoming one next time
+    if visit.side == LEFT:           # the camera misses the way into a lane that just opens, so the way the car took is compared
+      ways = self._ways(visit, change)
+      yes = sum(apart <= SAME_PATH_M for _, _, apart in ways)
+      return yes, len(ways) - yes
     yes = no = 0
-    for v in [v for v in self.visits if v.side == visit.side and v.passes_by(change)][-NEWEST:]:
-      if visit.side == RIGHT:
-        if v.blinker_in(change):
-          yes, no = (yes + 1, no) if v.changed_in(change) else (yes, no + 1)
-        continue
-      # left: the camera misses the way into a lane that just opens, so the way the car took is compared
+    for v in self._passing(visit, change):
+      if v.blinker_in(change):
+        yes, no = (yes + 1, no) if v.changed_in(change) else (yes, no + 1)
+    return yes, no
+
+  def _passing(self, visit, change):
+    return [v for v in self.visits if v.side == visit.side and v.passes_by(change)][-NEWEST:]
+
+  def _ways(self, visit, change):
+    """[(a visit with the blinker on there, where on it the place lies, how far apart its way is from the way of `visit`)]"""
+    out = []
+    for v in self._passing(visit, change):
       s = v.at(change)
       if s is None or not (v.bl[np.abs(v.s - s) <= ZONE_AFTER_M] > 0).any():
         continue
       apart = 0. if v is visit else path_apart(v, s, visit, change["s"])
       if apart is not None:
-        yes, no = (yes + 1, no) if apart <= SAME_PATH_M else (yes, no + 1)
-    return yes, no
+        out.append((v, s, apart))
+    return out
+
+  def apart_from(self, new, visit, change):
+    """How far the way of a new visit is from the ways that went into this lane before: the middle one of all of them [m], or None.
+    Against the one visit that made the place alone, a turn into the same lane was called wrong: 1.6 m from that one and
+    0.6..1.3 m from the seven others (0000005d, 657 s)."""
+    here = new.at(change)
+    if here is None:
+      return None
+    q = [path_apart(new, here, v, s) for v, s, apart in self._ways(visit, change) if apart <= SAME_PATH_M]
+    q = [x for x in q if x is not None]
+    return float(np.median(q)) if q else None
 
   def judged(self, visit, change):
     return (id(visit), change["s"]) in self.cache
@@ -477,8 +498,7 @@ class LaneMemory:
       else:                    # the driver changed lanes long after, long before, or not at all
         verdict = "early" if any(k > at for k in made) else "late" if made else "wrong"
         if side == LEFT:       # the camera may have missed it: the way the car took says it
-          here = visit.at(c)
-          apart = path_apart(visit, here, v, c["s"]) if here is not None else None
+          apart = self.memory.apart_from(visit, v, c)
           if apart is not None and apart <= SAME_PATH_M:
             verdict = "right"
           elif apart is None and verdict == "wrong":

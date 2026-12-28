@@ -212,6 +212,26 @@ def test_file_survives_a_cut_line_and_stays_small(monkeypatch):
     assert len(load()) == 8 and len(read().splitlines()) == 8
 
 
+def test_left_is_scored_against_all_the_earlier_ways_not_only_the_one_that_made_the_place():
+  def way(sideways, change=False):
+    """A visit whose way moves this far to the right [m] over the 25 m after the place, 100 m before the corner."""
+    points = [[s, LA + s / lm.M_PER_DEG, LO, 0., sideways / 25. if -100. < s <= -75. else 0., 1, 1] for s in range(-400, -10, 5)]
+    where = [{"s": -100., "la": LA - 100. / lm.M_PER_DEG, "lo": LO, "h": 0., "by": "car"}] if change else []
+    return Visit(LEFT, points, where)
+  m = Memory(None)
+  place = way(0., change=True)
+  m.visits = [place, way(1.), way(1.1), way(.9)]
+  c = place.changes[0]
+  assert m.judge(place, c) == (4, 0)
+  same, other = way(1.6), way(3.)
+  assert lm.path_apart(same, -100., place, -100.) > lm.SAME_PATH_M      # it was called wrong against this one alone
+  assert m.apart_from(same, place, c) < 1.
+  assert m.apart_from(other, place, c) > lm.SAME_PATH_M                 # another lane is still another lane
+  m.visits.append(other)                                                # and a visit that went elsewhere has no say
+  m.cache = {}
+  assert m.judge(place, c) == (4, 1) and m.apart_from(other, place, c) > lm.SAME_PATH_M
+
+
 def test_a_line_after_a_power_cut_is_not_lost():
   with tempfile.TemporaryDirectory() as folder:
     path = os.path.join(folder, "visits.jsonl")
