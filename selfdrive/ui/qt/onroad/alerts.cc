@@ -140,7 +140,7 @@ static void drawMemoryLaneArrow(QPainter &p, const QPointF &topleft, qreal size,
     edges.moveTo(x, 3);
     edges.lineTo(x, 97);
   }
-  for (qreal y : {4., 31., 58., 85.}) {
+  for (qreal y : {4., 31., 85.}) {   // the arrow crosses where the third would be
     middle.moveTo(50, y);
     middle.lineTo(50, y + 11);
   }

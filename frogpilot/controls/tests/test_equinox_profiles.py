@@ -125,7 +125,8 @@ def tap(card, monkeypatch, enabled):
   toggles = SimpleNamespace(distance_button_function=0, distance_long_button_function=0, distance_very_long_button_function=0,
                             lkas_button_function=0)
   CS = SimpleNamespace(buttonEvents=[], brakePressed=False, gasPressed=False, canValid=True, gearShifter=None, standstill=False, vEgo=0.)
-  FPCS = SimpleNamespace(distancePressed=False, speedSensorsDisagree=False, pauseLongitudinal=False)
+  FPCS = SimpleNamespace(distancePressed=False, speedSensorsDisagree=False, pauseLongitudinal=False, equinoxFuelCounter=0,
+                         equinoxDpfRegen=0, equinoxDpfSoot=0)
   return card.update(CS, FPCS, {"pandaStates": []}, toggles).trafficModeEnabled
 
 
