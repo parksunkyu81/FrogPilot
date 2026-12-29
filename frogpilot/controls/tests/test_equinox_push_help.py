@@ -53,6 +53,31 @@ def test_the_wheel_may_already_be_far_round(side):
 
 
 @SIDES
+def test_a_resting_hand_ends_a_lane_change_push(side):
+  h = th.EquinoxPushHelp()
+  run(h, 1., side, 2., wheel=10.)
+  out = run(h, 1., side, 0.8, wheel=10.)
+  assert out[round(th.PUSH_HELP_LIGHT_S / DT_CTRL) - 2] == (side, 0.)
+  assert out[round(th.PUSH_HELP_LIGHT_S / DT_CTRL)] == (0., 0.) and out[-1] == (0., 0.)
+  assert run(h, 0.1, side, 2., wheel=10.)[-1] == (side, 0.)                                           # a new push counts again
+
+
+@SIDES
+def test_short_dips_do_not_end_a_lane_change_push(side):
+  h = th.EquinoxPushHelp()
+  run(h, 1., side, 2., wheel=10.)
+  for _ in range(5):
+    assert all(d == side for d, _ in run(h, 0.2, side, 0.8, wheel=10.) + run(h, 0.1, side, 1.2, wheel=10.))
+
+
+@SIDES
+def test_a_resting_hand_keeps_the_help_in_a_turn(side):
+  h = th.EquinoxPushHelp()
+  run(h, 1., side, 2.)
+  assert run(h, 2., side, 0.8)[-1] == (side, pytest.approx(0.3, abs=0.01))                            # the hand is filtered (PATH_HELP_HAND_S)
+
+
+@SIDES
 def test_letting_go_ends_it(side):
   h = th.EquinoxPushHelp()
   run(h, 2., side, 2.)

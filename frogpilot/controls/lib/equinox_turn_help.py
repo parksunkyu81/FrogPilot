@@ -294,6 +294,10 @@ PUSH_HELP_RATE_S = 0.1                        # filter on the wheel's speed
 PUSH_HELP_BLINKER_S = 0.5                     # the lever may click back this long before the help ends
 PUSH_HELP_RISE = 1.5                          # of the full command per second
 PUSH_HELP_FALL = 3.0
+# While it is no turn, a hand under DRIVER_HELP_ON_NM (no press) for this long ends it, too. 00000060 at 258.6 s (2026-12-29):
+# after a push to the left the hand rested at under 1 Nm for 1 s and held the command at 0 all that time, with the plan
+# steering back to the right. The short dips of a push that goes on (0.05-0.2 s, 0000005f at 186-188 s) do not end it.
+PUSH_HELP_LIGHT_S = 0.3
 
 
 class EquinoxPushHelp:
@@ -312,6 +316,7 @@ class EquinoxPushHelp:
     self.direction = 0.0
     self.turning = False
     self.off_t = 0.0
+    self.light_t = 0.0
     self.blinker_off_t = 0.0
     self.push = 0.0
     self.floor = 0.0
@@ -337,6 +342,10 @@ class EquinoxPushHelp:
       return 0.0, 0.0
 
     self.turning |= turn_dir == self.direction or -wheel_deg * self.direction >= PUSH_HELP_WHEEL_DEG
+    self.light_t = self.light_t + DT_CTRL if not self.turning and push < DRIVER_HELP_ON_NM else 0.0
+    if self.light_t >= PUSH_HELP_LIGHT_S - 1e-6:
+      self.end()
+      return 0.0, 0.0
     if not self.turning:
       return self.direction, 0.0
     self.push = push if push <= PUSH_HELP_NM[0] else self.push + (push - self.push) * DT_CTRL / PATH_HELP_HAND_S
