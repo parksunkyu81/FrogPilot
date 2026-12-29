@@ -24,8 +24,8 @@ static constexpr double AFTER_OFF_MS = 30000.0;
 static constexpr float MIN_DISTANCE_M = 50.0f;     // not in P before setting off
 static constexpr float MIN_FUEL_L = 0.005f;
 
-static const char *const ROWS[] = {"총 운행 시간", "정지 시간", "운행 시간", "주행 거리", "연비", "연료비", "DPF 재생"};
-static constexpr int N_ROWS = 7;
+static const char *const ROWS[] = {"총 운행 시간", "정지 시간", "운행 시간", "주행 거리", "연비", "연료비", "퓨얼컷", "DPF 재생"};
+static constexpr int N_ROWS = 8;
 static constexpr int DPF_ROW = N_ROWS - 1;
 
 bool EquinoxTripSummary::on_screen_ = false;
@@ -42,6 +42,12 @@ static QString minutesText(int minutes) {
   return QString("%1시간 %2분").arg(minutes / 60).arg(minutes % 60);
 }
 
+// Seconds too while short: a drive across town has only a minute or two of fuel cut
+static QString cutText(int seconds) {
+  if (seconds >= 600) return minutesText(seconds / 60);
+  return seconds < 60 ? QString("%1초").arg(seconds) : QString("%1분 %2초").arg(seconds / 60).arg(seconds % 60);
+}
+
 QStringList EquinoxTripSummary::valuesOf(const Trip &trip, int won_per_liter) {
   // Whole minutes that add up: stopped is what the other two leave
   const int total = trip.total_s / 60;
@@ -49,6 +55,8 @@ QStringList EquinoxTripSummary::valuesOf(const Trip &trip, int won_per_liter) {
   const bool fuel_known = trip.fuel_l >= MIN_FUEL_L;
   const QString cost = won_per_liter > 0
     ? QLocale(QLocale::English).toString(static_cast<int>(std::lround(trip.fuel_l * won_per_liter))) + "원" : QString("--");
+  // The share of the moving time, as in the 페달 상태 tile
+  const int cut_pct = trip.moving_s > 0.0f ? std::clamp(static_cast<int>(std::lround(100.0f * trip.fuel_cut_s / trip.moving_s)), 0, 99) : 0;
   QStringList values = {
     minutesText(total),
     minutesText(total - moving),
@@ -56,6 +64,7 @@ QStringList EquinoxTripSummary::valuesOf(const Trip &trip, int won_per_liter) {
     QString::number(trip.distance_m / 1000.0f, 'f', 1) + " km",
     fuel_known ? QString::number(trip.distance_m / 1000.0f / trip.fuel_l, 'f', 1) + " km/L" : QString("--"),
     fuel_known ? QString("%1(%2 L)").arg(cost, QString::number(trip.fuel_l, 'f', 1)) : QString("--"),
+    QString("%1(%2%)").arg(cutText(static_cast<int>(trip.fuel_cut_s))).arg(cut_pct),
   };
   if (trip.dpf_s > 0.0f) {
     const int minutes = static_cast<int>(trip.dpf_s / 60.0f);
@@ -86,6 +95,7 @@ void EquinoxTripSummary::updateState() {
       trip_.moving_s = fp_car_state.getEquinoxTripMovingTime();
       trip_.distance_m = fp_car_state.getEquinoxTripDistance();
       trip_.fuel_l = fp_car_state.getEquinoxTripFuel();
+      trip_.fuel_cut_s = fp_car_state.getEquinoxTripFuelCutTime();
       trip_.dpf_s = fp_car_state.getEquinoxTripDpfTime();
       trip_.dpf_on = fp_car_state.getEquinoxDpfRegen() == 2;
       // startedMonoTime is hardwared's time.monotonic(), 0 while offroad
@@ -164,7 +174,8 @@ void EquinoxTripSummary::paintEvent(QPaintEvent *event) {
   p.setPen(Qt::white);
   p.drawText(QRect(0, 0, width(), HEAD_H), Qt::AlignCenter, "운행 요약");
 
-  const QColor value_colors[N_ROWS] = {Qt::white, QColor(255, 185, 15), QColor(124, 255, 124), Qt::white, Qt::white, Qt::white, QColor(255, 150, 30)};
+  const QColor value_colors[N_ROWS] = {Qt::white, QColor(255, 185, 15), QColor(124, 255, 124), Qt::white, Qt::white, Qt::white,
+                                        QColor(124, 255, 124), QColor(255, 150, 30)};
   for (int i = 0; i < N_ROWS && i < values_.size(); i++) {
     const QRect row(PAD, HEAD_H + i * ROW_H, width() - 2 * PAD, ROW_H);
     if (i > 0) p.fillRect(QRect(PAD, row.top(), row.width(), 2), QColor(255, 255, 255, 45));

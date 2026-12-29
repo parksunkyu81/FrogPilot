@@ -6,7 +6,7 @@
 
 #include "common/params.h"
 
-// Equinox custom: this drive's times, distance, fuel economy and fuel cost, at the
+// Equinox custom: this drive's times, distance, fuel economy, fuel cost and fuel cut, at the
 // bottom in place of the HUD's turn-info box and road name while the car is in P, and for 30 s after the ignition goes
 // off (the car is usually switched off within ten seconds of P). Gone at once in any
 // other gear, under an alert, or with a tap until the next P. The totals are
@@ -20,6 +20,7 @@ public:
     float moving_s = 0.0f;
     float distance_m = 0.0f;
     float fuel_l = 0.0f;    // 0 unknown
+    float fuel_cut_s = 0.0f;  // moving without fuel, part of moving_s
     float dpf_s = 0.0f;     // filter regeneration, 0 none
     bool dpf_on = false;    // and still going
   };
