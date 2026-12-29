@@ -49,6 +49,7 @@ ATC_RIGHT_TYPES = ("turn right", "fork right", "atc right")
 PROMPT_AUTO, PROMPT_TURN, PROMPT_MANUAL = "auto", "turn", "manual"
 # FrogPilot: the alert callbacks read these from frogpilotPlan.equinoxAtcPromptKind.
 PROMPT_KIND_IDS = {PROMPT_MANUAL: 0, PROMPT_AUTO: 1, PROMPT_TURN: 2}
+KNOWN_CORNER_ID = 3   # PROMPT_TURN at a corner the car remembers (equinox_turn_memory.py): it says so
 
 LINE2_AUTO = "깜빡이를 톡 치면 차가 옮깁니다"     # blinker off, a tap would move the car
 LINE2_MANUAL = "내비 안내 · 직접 옮겨 주세요"      # blinker off, it would not / label 직접 변경
@@ -92,10 +93,11 @@ def prompt_action(prompt: int, kind: str, lc_dir: int, armed: bool, changing: bo
 PROMPT_AUTO_SPEED_MIN = 15. / 3.6   # = equinox_desire.ATC_TAP_SPEED_MIN
 PROMPT_TURN_M = 60.
 TURN_PROMPT_M = 55.
+KNOWN_PROMPT_M, KNOWN_PROMPT_S = 12., 6.   # a remembered corner: this far before where the turn begins, some 4 s before the car starts it
 TURN_LANE_PROMPT_MIN_M = 110.
 TURN_NO_LANE_CHANGE_M = 100.   # = equinox_desire.ATC_TURN_NO_LANE_CHANGE_M
 LANE_VOICE_S = 1.              # the voice is asked for this long; soundd then plays it to its end
-LANE_VOICE_LONG_S = 2.8        # equinox_atc_lane_*_ko.wav: no "○○ 감속" before this
+LANE_VOICE_LONG_S = 2.8        # equinox_atc_lane_*_ko.wav, equinox_atc_known_*_ko.wav: no "○○ 감속" before this
 SLOW_VOICE_LONG_S = 2.1        # "○○ 감속" (up to 1.6 s, its box 2 s): the lane guide speaks after this
 
 
@@ -122,6 +124,7 @@ class AtcLaneGuide:
     self.last_want = BLINKER_NONE
     self.last_dist = 0.
     self.live_auto = False
+    self.known = False              # the turn ahead, or being made, is at a corner the car remembers
     self.to_say = False             # "○측 차선으로 이동, 깜빡이를 켜 주세요" is still to be spoken for this instruction
     self.voice_t = 0.
     self.state = {"kind": PROMPT_MANUAL, "voice": False, "line2": "", "line2_changed": False}
@@ -163,7 +166,8 @@ class AtcLaneGuide:
   def trigger_m(self, v_ego):
     return min(self.PROMPT_MAX_M, max(self.PROMPT_MIN_M, v_ego * self.PROMPT_AHEAD_S))
 
-  def update(self, atc_type, dist_m, v_ego, left_blinker, right_blinker, dt=DT_MDL, md=None, turn_info=0, other_voice=False):
+  def update(self, atc_type, dist_m, v_ego, left_blinker, right_blinker, dt=DT_MDL, md=None, turn_info=0, other_voice=False, known_m=0.):
+    """known_m: metres to where the car began this turn before, 0 for a corner it does not know."""
     in_instruction = atc_type.startswith(ATC_LEFT_TYPES + ATC_RIGHT_TYPES)
     room_ok = self._geometry(md) if (md is not None and in_instruction) else False
     want = BLINKER_NONE
@@ -176,6 +180,7 @@ class AtcLaneGuide:
     if want == BLINKER_NONE:
       self.away_t += dt
       if self.away_t >= self.REARM_S:
+        self.known = False
         self.prompted = False
         self.turn_prompted = False
       self.prompt = BLINKER_NONE
@@ -185,13 +190,16 @@ class AtcLaneGuide:
     if want != self.last_want or dist_m > max(self.last_dist, 0.) + self.NEW_INSTR_JUMP_M:
       self.prompted = False
       self.turn_prompted = False
+      self.known = False
       self.to_say = False
       self.prompt = BLINKER_NONE
     self.last_want = want
     self.last_dist = float(dist_m)
     is_turn = turn_info in (1, 2) or atc_type.startswith(("turn left", "turn right", "atc left", "atc right"))
     self.live_auto = self._tap_moves(want, v_ego, room_ok) and not is_turn
-    if is_turn and not self.turn_prompted and 0. < dist_m <= TURN_PROMPT_M:
+    at_known = 0. < known_m <= max(TURN_PROMPT_M, KNOWN_PROMPT_M + KNOWN_PROMPT_S * v_ego)
+    if is_turn and not self.turn_prompted and (0. < dist_m <= TURN_PROMPT_M or at_known):
+      self.known = known_m > 0.
       self.prompted = self.turn_prompted = True
       self.t = 0.
       self.prompt = want
@@ -342,8 +350,9 @@ class EquinoxAtc:
     md = sm["modelV2"]
     prompt = guide.update(atc_type, float(navi.xDistToTurn), v_ego, cs.leftBlinker, cs.rightBlinker,
                           md=md, turn_info=int(navi.xTurnInfo),
-                          other_voice=self.now - self.slow_voice_t < SLOW_VOICE_LONG_S)
-    if prompt != BLINKER_NONE and guide.kind != PROMPT_TURN and guide.state["voice"] and self.now - self.lane_voice_t > LANE_VOICE_LONG_S:
+                          other_voice=self.now - self.slow_voice_t < SLOW_VOICE_LONG_S,
+                          known_m=float(navi.turnMemoryDist) if frogpilot_toggles.equinox_turn_memory == 2 else 0.)
+    if prompt != BLINKER_NONE and (guide.kind != PROMPT_TURN or guide.known and guide.t < LANE_VOICE_S) and guide.state["voice"] and self.now - self.lane_voice_t > LANE_VOICE_LONG_S:
       self.lane_voice_t = self.now
     fpm = sm["frogpilotModelV2"]
     lc_state = md.meta.laneChangeState
@@ -394,7 +403,8 @@ class EquinoxAtc:
     plan.equinoxAtcVoiceInfo = int(self.voice_info)
     plan.equinoxAtcVoiceKph = int(self.voice_kph)
     plan.equinoxAtcPrompt = int(self.prompt)
-    plan.equinoxAtcPromptKind = PROMPT_KIND_IDS.get(state.get("kind"), 0)
+    kind = state.get("kind")
+    plan.equinoxAtcPromptKind = KNOWN_CORNER_ID if self.lane_guide.known and kind == PROMPT_TURN else PROMPT_KIND_IDS.get(kind, 0)
     plan.equinoxAtcPromptVoice = bool(state.get("voice"))
     plan.equinoxAtcPromptLine2 = str(state.get("line2") or "")
     plan.equinoxAtcPromptLine2Changed = bool(state.get("line2_changed"))

@@ -441,13 +441,20 @@ def custom_startup_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
 # Equinox custom: the 0.8.14 AutoTurnControl alerts (frogpilot/controls/lib/equinox_atc.py), with
 # 0.8.14's texts, priorities and voices. Their texts come in frogpilotPlan (equinoxAtc*): 0.8.14
 # read them from module globals of the process that made them.
+EQUINOX_KNOWN_CORNER = 3  # frogpilotPlan.equinoxAtcPromptKind: a turn the car remembers (equinox_turn_memory.py, set to On)
+
+
 def equinox_atc_prompt_alert(left: bool) -> AlertCallbackType:
   def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
     plan = sm["frogpilotPlan"]
     # The lane-move guide speaks its line instead of the 0.8.14 chime: the chime and the box alone
     # were missed (12-16: about 8 guides passed with no blinker, TASK-311).
     sound = FrogPilotAudibleAlert.equinoxAtcLaneLeft if left else FrogPilotAudibleAlert.equinoxAtcLaneRight
-    if plan.equinoxAtcPromptKind == 2:  # the turn stage: the blinker starts the turn
+    if plan.equinoxAtcPromptKind == EQUINOX_KNOWN_CORNER:
+      text1 = "저장된 좌회전" if left else "저장된 우회전"
+      text2 = "회전 준비" if (CS.leftBlinker if left else CS.rightBlinker) else "깜빡이를 켜 주세요"
+      sound = FrogPilotAudibleAlert.equinoxAtcKnownLeft if left else FrogPilotAudibleAlert.equinoxAtcKnownRight
+    elif plan.equinoxAtcPromptKind == 2:  # the turn stage: the blinker starts the turn
       text1, text2 = ("좌회전 준비" if left else "우회전 준비"), "내비 안내 · 깜빡이를 켜 주세요"
       sound = FrogPilotAudibleAlert.equinoxAtcTurnLeft if left else FrogPilotAudibleAlert.equinoxAtcTurnRight
     else:
@@ -520,7 +527,8 @@ def equinox_turning_alert(left: bool) -> AlertCallbackType:
   # 0.8.14 turn_in_progress_alert: under 10 km/h the car does not steer -> turn it yourself.
   # Not ported: its "핸들을 잡아 주세요" line from 0.8.14 controlsd's steering-limit tracking.
   def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
-    return Alert("좌회전 중" if left else "우회전 중", "직접 돌려 주세요" if CS.vEgo < 10 * CV.KPH_TO_MS else "",
+    known = "저장된 회전" if sm["frogpilotPlan"].equinoxAtcPromptKind == EQUINOX_KNOWN_CORNER else ""
+    return Alert("좌회전 중" if left else "우회전 중", "직접 돌려 주세요" if CS.vEgo < 10 * CV.KPH_TO_MS else known,
                  AlertStatus.normal, AlertSize.mid,
                  Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)
   return func

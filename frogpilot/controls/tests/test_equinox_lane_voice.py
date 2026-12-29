@@ -10,13 +10,14 @@ DT = .05
 LANE, TURN = atc.PROMPT_MANUAL, atc.PROMPT_TURN
 
 
-def approach(guide, v=20., start=400., name="atc", other_voice=lambda d: False, blinker=lambda d: False, side=BLINKER_RIGHT):
-  """Drives to the corner. Returns [(metres left, prompt, kind, voice asked)]."""
+def approach(guide, v=20., start=400., name="atc", other_voice=lambda d: False, blinker=lambda d: False, side=BLINKER_RIGHT, known=None):
+  """known: the corner is remembered, the turn begins so far before the navigation's point. Drives to the corner. Returns [(metres left, prompt, kind, voice asked)]."""
   way, out, d = "left" if side == BLINKER_LEFT else "right", [], start
   while d > 0.:
     on = blinker(d)
     prompt = guide.update(f"{name} {way}", d, v, on and side == BLINKER_LEFT, on and side == BLINKER_RIGHT,
-                          turn_info=0 if name == "fork" else 1 if side == BLINKER_LEFT else 2, other_voice=other_voice(d))
+                          turn_info=0 if name == "fork" else 1 if side == BLINKER_LEFT else 2, other_voice=other_voice(d),
+                          known_m=max(0., d - known) if known is not None and d <= 100. else 0.)
     out.append((d, prompt, guide.kind, bool(prompt and guide.state["voice"])))
     d -= v * DT
   return out
@@ -59,7 +60,7 @@ def slowing(slow_from, v=25., until=60.):
                   carState=SimpleNamespace(leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=False), modelV2=md,
                   frogpilotModelV2=SimpleNamespace(equinoxLaneChangeHoldReason=0, equinoxAutoLaneChangePending=False))
     sm.recv_time = {"equinoxNavi": t}
-    a.update(sm, t, v, 0., True, SimpleNamespace(equinox_atc=2, equinox_lane_change=True))
+    a.update(sm, t, v, 0., True, SimpleNamespace(equinox_atc=2, equinox_lane_change=True, equinox_turn_memory=0))
     a.finish_slowdown(True)
     speaks = bool(a.prompt) and a.lane_guide.state["voice"]
     lane += [t] if speaks and not asked else []
@@ -75,3 +76,45 @@ def test_the_lane_voice_and_the_slowing_never_speak_over_each_other():
     lane, slow = slowing(slow_from)
     assert len(lane) == 1 and len(slow) == 1
     assert lane[0] - slow[0] >= atc.SLOW_VOICE_LONG_S - DT if slow[0] < lane[0] else slow[0] - lane[0] >= atc.LANE_VOICE_LONG_S - DT
+
+
+@pytest.mark.parametrize("side", [BLINKER_LEFT, BLINKER_RIGHT])
+def test_a_remembered_corner_says_so_once_and_in_time(side):
+  guide, v, nav = atc.AtcLaneGuide(), 10., 20.
+  run = approach(guide, v, side=side, known=nav)
+  assert spoken(run) == [TURN] and guide.known
+  first = max(d for d, p, k, _ in run if p and k == TURN) - nav                            # before the place itself
+  assert first == pytest.approx(atc.KNOWN_PROMPT_M + atc.KNOWN_PROMPT_S * v, abs=1.)
+  assert (first - min(30., 12. + 2. * v)) / v > 3.5                                        # equinox_turn_memory.lead_m: the turn may start there
+  assert spoken(approach(guide, v, side=side)) == [TURN] and not guide.known               # the next corner is a new one: as ever
+
+
+def test_an_unknown_corner_is_as_before():
+  guide = atc.AtcLaneGuide()
+  run = approach(guide, 10.)
+  assert not guide.known and max(d for d, p, k, _ in run if p and k == TURN) <= atc.TURN_PROMPT_M
+
+
+def test_the_end_of_the_turn_forgets_the_corner():
+  guide = atc.AtcLaneGuide()
+  approach(guide, 10., known=20.)
+  for _ in range(round((guide.REARM_S + .1) / DT)):
+    guide.update("none", 0., 5., False, False)
+  assert not guide.known
+
+
+@pytest.mark.parametrize("mode, known", [(0, False), (1, False), (2, True)])
+def test_only_the_setting_on_says_it(mode, known):
+  line = lambda y: SimpleNamespace(y=[y] * 33)
+  md = SimpleNamespace(laneLines=[line(y) for y in (-5.4, -1.8, 1.8, 5.4)], laneLineProbs=[.9] * 4, roadEdges=[line(-7.), line(7.)],
+                       meta=SimpleNamespace(laneChangeState=0, laneChangeDirection=0))
+  sm = Messages(equinoxNavi=SimpleNamespace(atcType="turn right", atcDesiredSpeed=0., atcTargetSpeed=0., atcTargetTurnInfo=2, atcTargetDist=50., xDistToTurn=50.,
+                                            xTurnInfo=2, turnMemoryDist=30.),
+                carState=SimpleNamespace(leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=False), modelV2=md,
+                frogpilotModelV2=SimpleNamespace(equinoxLaneChangeHoldReason=0, equinoxAutoLaneChangePending=False))
+  sm.recv_time = {"equinoxNavi": 10.}
+  a, plan = atc.EquinoxAtc(), SimpleNamespace()
+  a.update(sm, 10., 8., 0., True, SimpleNamespace(equinox_atc=2, equinox_lane_change=True, equinox_turn_memory=mode))
+  a.fill(plan)
+  assert plan.equinoxAtcPrompt == BLINKER_RIGHT and plan.equinoxAtcPromptVoice
+  assert plan.equinoxAtcPromptKind == (atc.KNOWN_CORNER_ID if known else 2)

@@ -142,7 +142,7 @@ def _int(x):
 
 def run(x, code, settings=None, memory=None):
   """The answers of `code` (carcode.load) to the drive `x` (Inputs). settings: {turn_speed, turn_end, decel} to try other values.
-  memory(model frame, turn latched): equinoxNavi.turnMemoryStart for the next frame (turn_memory.py)."""
+  memory(model frame, turn latched): equinoxNavi.turnMemoryStart, turnMemoryDist for the next frame (turn_memory.py)."""
   s = settings or {}
   mode = x.param("EquinoxAtc", 2)
   turn_speed = s.get("turn_speed", x.param("EquinoxAtcTurnSpeed", 15))
@@ -157,14 +157,15 @@ def run(x, code, settings=None, memory=None):
   toggles = SimpleNamespace(
     lane_changes=bool(x.param("LaneChanges", 1)), nudgeless=bool(x.param("NudgelessLaneChange", 0)), equinox_lane_change=bool(x.param("EquinoxLaneChange", 1)),
     equinox_lane_change_low_speed=x.param("EquinoxLaneChangeLowSpeed", 40), equinox_turn_desire=bool(x.param("EquinoxTurnDesire", 1)), equinox_atc=mode,
-    equinox_camera=bool(x.param("EquinoxCamera", 0)), equinox_cam_decel_rate=x.param("EquinoxCamDecelRate", 16))
+    equinox_camera=bool(x.param("EquinoxCamera", 0)), equinox_cam_decel_rate=x.param("EquinoxCamDecelRate", 16),
+    equinox_turn_memory=0 if memory is None else 2)
   turn, helper = code.turn.AutoTurnControl(), code.desire.EquinoxDesireHelper()
   prompts, speed = code.atc.EquinoxAtc(), code.speed.EquinoxSpeedLimiter()
   speed.bump_log.update = lambda *a, **k: None           # it writes a file
   turn.nRoadLimitSpeed = limits[0] if len(limits) else 50.
   with_wheel = len(inspect.signature(turn.update).parameters)       # older versions do not take the wheel angle
   none = code.turn.NO_LIMIT_KPH
-  start = 0
+  start, begins = 0, 0.
   max_age = getattr(code.atc, "ATC_MSG_TIMEOUT_S", NAVI_TIMEOUT)
 
   cars = np.clip(np.searchsorted(x.car_t, x.model_t, side="right") - 1, 0, None)
@@ -206,7 +207,7 @@ def run(x, code, settings=None, memory=None):
       nav_type[i] = turn.atcType
       navi = SimpleNamespace(atcType=turn.atcType, atcDesiredSpeed=cap, atcTargetSpeed=target, atcTargetDist=far,
                              atcTargetTurnInfo=turn.target_turn_info() if hasattr(turn, "target_turn_info") else turn.xTurnInfo,
-                             xTurnInfo=turn.xTurnInfo, xDistToTurn=turn.xDistToTurn, active=int(n[N["active"]]), isHighway=bool(n[N["highway"]]), laneMemoryAhead=0,   # (read by the commits cbdd9739b and before)
+                             xTurnInfo=turn.xTurnInfo, xDistToTurn=turn.xDistToTurn, active=int(n[N["active"]]), isHighway=bool(n[N["highway"]]), laneMemoryAhead=0, turnMemoryDist=begins,   # (read by the commits cbdd9739b and before)
                              camType=int(n[N["cam_type"]]), camLimitSpeedLeftDist=int(n[N["cam_dist"]]), camLimitSpeed=int(n[N["cam_limit"]]),
                              sectionLimitSpeed=int(n[N["section_limit"]]), sectionLeftDist=int(n[N["section_dist"]]), bumpLeftDist=int(n[N["bump_dist"]]))
       sub["equinoxNavi"], sub.recv_time["equinoxNavi"] = navi, t
@@ -230,7 +231,7 @@ def run(x, code, settings=None, memory=None):
       model_out[i] = _int(helper.desire), _int(helper.turn_latched), helper.turn_heading_deg, meta.laneChangeState, helper.turn_by_driver
       model_end[i] = helper.turn_end_reason
       if memory is not None:
-        start = memory(i, _int(helper.turn_latched))
+        start, begins = memory(i, _int(helper.turn_latched))
       sub["modelV2"] = md
     elif navi is not None and "modelV2" in sub:
       c = _car(x.car[plan_car[i]])
@@ -240,6 +241,8 @@ def run(x, code, settings=None, memory=None):
       speed.update(sub, t, c.vEgo, diff, toggles, prompts.cap_kph, navi.atcTargetSpeed, navi.atcTargetDist)
       prompts.finish_slowdown(speed.atc_applied)
       kind_id = code.atc.PROMPT_KIND_IDS.get(prompts.lane_guide.state.get("kind"), 0)
+      if kind_id == 2 and getattr(prompts.lane_guide, "known", False):
+        kind_id = code.atc.KNOWN_CORNER_ID
       plan_out[i] = (prompts.prompt, kind_id, prompts.cap_kph, prompts.turn_slowdown_kph, prompts.voice_info, prompts.voice_kph, speed.cap_kph, speed.source)
   return SimpleNamespace(nav=nav_out, nav_type=nav_type, model=model_out, model_end=model_end, plan=plan_out)
 

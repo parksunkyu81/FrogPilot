@@ -269,7 +269,7 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxAtcVoiceInfo @54 :UInt8;  # "○○ 감속" spoken on this frame for this xTurnInfo, 0 none
   equinoxAtcVoiceKph @55 :UInt8;
   equinoxAtcPrompt @56 :UInt8;  # lane / turn prompt up: 0 none, 1 left, 2 right
-  equinoxAtcPromptKind @57 :UInt8;  # 0 manual, 1 auto (a tap moves the car), 2 turn
+  equinoxAtcPromptKind @57 :UInt8;  # 0 manual, 1 auto (a tap moves the car), 2 turn, 3 turn at a remembered corner
   equinoxAtcPromptVoice @58 :Bool;  # the prompt speaks: "○회전 깜빡이 변경" for a turn, else "○측 차선으로 이동, 깜빡이를 켜 주세요"
   equinoxAtcPromptLine2 @59 :Text;
   equinoxAtcPromptLine2Changed @60 :Bool;  # the second line changed: no second chime
@@ -423,6 +423,8 @@ struct FrogPilotSelfdriveState @0xf416ec09499d9d19 {
     equinoxGreenLight @37;  # 출발하세요
     equinoxDpfStart @38;  # DPF 재생 시작
     equinoxDpfEnd @39;  # DPF 재생 종료
+    equinoxAtcKnownLeft @40;  # 저장된 좌회전, 깜빡이를 켜 주세요 (a corner the turn memory knows)
+    equinoxAtcKnownRight @41;  # 저장된 우회전, 깜빡이를 켜 주세요
   }
 }
 
