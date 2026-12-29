@@ -532,6 +532,9 @@ ATC_TURN_RIGHT_EXTRA_M = 7.
 # at 43-48 m, the car steered 7-20 deg left from 40 m, and the driver pushed
 # it back at 28-33 m, which cancelled the turn for good (1680, 1699 s).
 ATC_TURN_LAST_LANE_M = 60.
+# At a corner where the car turned before, no distance above counts until that place is close (equinox_turn_memory.py, 2026-12-29, on
+# request): equinoxNavi.turnMemoryStart is the turn's side plus this. A turn already under way, by the wheel or latched, goes on.
+TURN_MEMORY_WAIT = 2
 
 
 def turn_start_m(v_ego, right=False):
@@ -1093,7 +1096,8 @@ class DesireHelper:
     if driver_st != side or not atc_dist > 0.:
       return False
     if carstate.vEgo >= ATC_TURN_LAUNCH_V:
-      return (atc_dist <= turn_start_m(carstate.vEgo, right=side == BLINKER_RIGHT) or
+      waits = self.turn_memory == side + TURN_MEMORY_WAIT and self.atc_wheel_frames < ATC_TURN_WHEEL_FRAMES
+      return ((atc_dist <= turn_start_m(carstate.vEgo, right=side == BLINKER_RIGHT) and not waits) or
               (self.turn_memory == side and self._memory_may_start(carstate, side)))
     sign = 1. if side == BLINKER_LEFT else -1.
     return (atc_dist <= ATC_TURN_FORCE_M and self.atc_wheel_frames >= ATC_TURN_WHEEL_FRAMES and
@@ -1862,6 +1866,8 @@ class DesireHelper:
       near_m = turn_start_m(v_ego, right="right" in self.atc_type)
       if carstate.steeringAngleDeg * (1. if instr_side == BLINKER_LEFT else -1.) <= -ATC_TURN_BEND_AWAY_DEG:
         start_m = min(start_m, near_m)
+      if instr_side != BLINKER_NONE and self.turn_memory == instr_side + TURN_MEMORY_WAIT:
+        start_m = 0.
       wheel_in_turn = (self.atc_wheel_frames >= ATC_TURN_WHEEL_FRAMES or
                        (self.atc_wheel_fresh and self.seen_frames >= ATC_TURN_SEEN_FRAMES))   # or the camera sees it
       if wheel_in_turn:
@@ -2097,7 +2103,8 @@ class EquinoxDesireHelper(DesireHelper):
     a standstill, which ended a turn under way for good; a turn already latched outlasts that, and an ATC
     turn (atc_turn_at_launch) or a cancelled one the driver makes (cancelled_turn_by_wheel) starts as the car
     moves off.
-    turn_memory: equinoxNavi.turnMemoryStart, the side of a known corner this close (_at_known_corner)."""
+    turn_memory: equinoxNavi.turnMemoryStart, the side of a known corner this close (_at_known_corner), or that side
+    plus TURN_MEMORY_WAIT while it is still too far."""
     self.turn_memory = int(turn_memory)
     active = lat_active or (lat_engaged and (self.turn_latched != TURN_NONE or
                                              self.atc_turn_at_launch(carstate, atc_type, atc_dist) or

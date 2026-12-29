@@ -170,7 +170,7 @@ def drive_again(item):
     def memory(i, latched, turns=turns, late=late):
       s[i].latched = latched
       turns.update(s[i])
-      late.append((turns.go, turns.left))
+      late.append((turns.out, turns.left))
       return late.popleft()
     m = atc_replay.run(x, code, memory=memory)
     # a signal the memory brought where there was none to come: on in the new, off in the old and for the next EARLIER_S too, and no turn follows

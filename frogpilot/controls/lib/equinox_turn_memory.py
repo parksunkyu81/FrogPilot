@@ -7,8 +7,10 @@ there before is known to about 3 m. So at a corner it knows, the memory says whe
 equinoxNavi.turnMemoryStart, with which equinox_desire.py starts the turn although the navigation's distance is still too long, up to
 SOONER_MAX_M sooner than that distance would.
 
-It only ever starts the turn desire sooner, never later, and only with the driver's blinker on. How far the car steers stays the camera
-model's: following the way driven before was tried and was worse (the design document, section 2).
+And until the car is that close, it says to wait: the navigation's distance alone does not start the turn at a corner it knows (WAIT).
+
+Both only with the driver's blinker on. How far the car steers stays the camera model's: following the way driven before was tried and was
+worse (the design document, section 2).
 
 With EquinoxTurnMemory On it does that, with Log (the default) it learns and writes down what it would have done, with Off nothing.
 
@@ -42,6 +44,7 @@ OFF, LOG, ON = 0, 1, 2             # EquinoxTurnMemory
 LEFT, RIGHT = "left", "right"
 SIDE = {1: LEFT, 2: RIGHT}         # xTurnInfo
 START = {LEFT: 1, RIGHT: 2}        # equinoxNavi.turnMemoryStart = equinox_desire BLINKER_LEFT / BLINKER_RIGHT
+WAIT = {LEFT: 3, RIGHT: 4}         # the same field: a known corner, still too far to start (equinox_desire.TURN_MEMORY_WAIT)
 SIGN = {LEFT: -1., RIGHT: 1.}      # curvature > 0 is to the right
 
 # *** a corner: turns to the same side that began at the same place, coming the same way ***
@@ -64,6 +67,11 @@ NAV_MAX_M = 100.
 # 8 m too early at 3 of them and 90% were within 12.8 m; with 10 m at none of 69, and 9.9 m.
 NAV_MATCH_M = 10.
 SPEED_MAX = 38 / 3.6               # a turn desire ends at 40 km/h (TURN_ABORT_SPEED)
+# Further than this before lead_m(v) the turn waits (2026-12-29, on request). The navigation starts it up to 60 m out, and the driver often
+# has to push the car back into its lane then, which cancels the turn: 7 of the 18 turns with the blinker on that day. The margin is for a
+# place that is remembered too late. In the replay of every drive 0, 5 and 10 m gave the same number of late signals; with 0 the memory
+# started more turns itself and forgot 3 more corners as the driver pushed, with 10 hardly a cancel was saved.
+WAIT_MARGIN_M = 5.
 
 # *** a turn was made ***
 POINT_M = 30.                      # the navigation's distance came down to this
@@ -71,6 +79,10 @@ WINDOW_BEFORE_M, WINDOW_AFTER_M = 60., 60.     # and this close to its point the
 TURN_DEG, TURN_M, START_DEG = 50., 60., 10.    # turned this far on this much road (a bend before it is not the turn). It began where it had turned START_DEG
 APPROACH_FAR_M, APPROACH_NEAR_M = 60., 8.      # the way in, by which the place is measured
 FIXES_MIN = 5
+# One long turn is one turn: the next one to the same side begins only after STRAIGHT_M with less than STRAIGHT_DEG of turning. Until
+# 2026-12-29 the second TURN_DEG of a turn of 100 deg and more was saved as a corner of its own, 8-40 m into the first one (42 of 306 lines).
+STRAIGHT_M, STRAIGHT_DEG = 10., 5.
+SAME_TURN_S = 6                    # so close after the line before, a line without "one" (saved before that) is the second half of that turn
 
 # *** it was wrong there ***
 PUSH_BACK_S = .2
@@ -169,7 +181,7 @@ class Memory:
       os.replace(tmp, self.path)
 
   def set(self, lines):
-    self.corners = []
+    self.corners, before = [], None
     for line in lines:
       try:
         q = json.loads(line)
@@ -177,6 +189,11 @@ class Memory:
           continue
         if q["nav"] is not None:
           q["nav"] = float(q["nav"])
+        if not q.get("forget"):
+          half = before is not None and before["side"] == q["side"] and 0 <= q["when"] - before["when"] <= SAME_TURN_S and not q.get("one")
+          before = q
+          if half:
+            continue
         self._file(q)
       except (ValueError, KeyError, TypeError):
         continue
@@ -220,12 +237,18 @@ class TurnMemory:
     self.fix_t = 0.
     self.points = []                 # navigation points: [side, d of the point, how close it came]
     self.turned_d = -1e9             # the last turn ended here
+    self.turning = None              # its side, until it has ended
     self.here = None                 # the corner ahead, while its instruction is up: {corner, left, start, ...}
     self.latched = 0
     self.stop()
 
   def stop(self):
-    self.go, self.left = 0, 0.
+    self.go, self.wait, self.left = 0, 0, 0.
+
+  @property
+  def out(self):
+    """equinoxNavi.turnMemoryStart"""
+    return self.go or self.wait
 
   def update(self, s):
     dt = 0. if self.t is None else s.t - self.t
@@ -290,6 +313,8 @@ class TurnMemory:
       if s.v <= SPEED_MAX and -LATE_M < left <= lead_m(s.v) and s.dist <= turn_start_m(s.v, right=side == RIGHT) + SOONER_MAX_M:
         self.here["said"] = self.d if self.here["said"] is None else self.here["said"]
         self.go = START[side] if self.mode == ON else 0
+      elif left > lead_m(s.v) + WAIT_MARGIN_M and self.mode == ON:
+        self.wait = WAIT[side]
     if self.here is not None:
       self._watch(s, dt)
 
@@ -320,13 +345,19 @@ class TurnMemory:
   # *** the turn was made ***
 
   def _made(self, s):
+    if self.turning is not None:
+      then = next((yaw for d, yaw in reversed(self.road) if self.d - d >= STRAIGHT_M), None)
+      if then is None or (self.yaw - then) * SIGN[self.turning] >= STRAIGHT_DEG:
+        self.turned_d = self.d
+      else:
+        self.turning = None
     for p in list(self.points):
       side, at, near = p
       if self.d - at > WINDOW_AFTER_M:
         self.points.remove(p)
       elif near <= POINT_M and self.d >= at - WINDOW_BEFORE_M and self._learn(s, side, at):
         self.points.remove(p)
-        self.turned_d = self.d
+        self.turned_d, self.turning = self.d, side
         self.here = None
         return
 
@@ -366,7 +397,7 @@ class TurnMemory:
     left, r = start - f[:, 0], math.radians(h)
     la = float(np.median(f[:, 2] + left * math.cos(r) / M_PER_DEG))
     lo = float(np.median(f[:, 3] + left * math.sin(r) / (M_PER_DEG * math.cos(math.radians(la)))))
-    return {"v": VERSION, "side": side, "when": s.when, "la": round(la, 7), "lo": round(lo, 7), "h": round(h, 1), "nav": round(at - start, 1)}
+    return {"v": VERSION, "side": side, "when": s.when, "la": round(la, 7), "lo": round(lo, 7), "h": round(h, 1), "nav": round(at - start, 1), "one": 1}
 
   def _write(self, s, event, **kw):
     self.log(json.dumps({"t": round(s.t, 2), "when": s.when, "event": event, **kw}, separators=(",", ":")))
@@ -393,7 +424,7 @@ def read_sample(sm, now, gps_service, wall):
 ERRORS_MAX = 5
 MODE_EVERY_S = 2.
 NOTHING = (0, 0., -1e9)
-_state = NOTHING           # (side to start the turn to, metres to where it begins, when this was so): from the thread to equinox_nda's loop
+_state = NOTHING           # (START or WAIT of the turn's side, metres to where it begins, when this was so): from the thread to equinox_nda's loop
 
 
 def state(now):
@@ -435,7 +466,7 @@ def record(sm, gps_service, turns, params=None, frames=None):
         turns.stop()
       elif sm.updated["frogpilotModelV2"]:
         turns.update(read_sample(sm, now, gps_service, time.time()))
-        _state = (turns.go, turns.left, now)
+        _state = (turns.out, turns.left, now)
     except Exception as e:
       errors += 1
       _state = NOTHING
