@@ -1694,7 +1694,8 @@ class FrogPilotVariables:
     # 1, 2: navigation lane prompts and turns through the lane change logic (needs EquinoxLaneChange);
     # 2, 3: the planner slows the car for the instruction (frogpilot_vcruise.py).
     toggle.equinox_atc = self.get_value("EquinoxAtc", cast=int, condition=CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and toggle.equinox_nda)
-    toggle.equinox_turn_memory = self.get_value("EquinoxTurnMemory", cast=int, condition=toggle.equinox_atc in (1, 2))
+    # Equinox custom: for the turn prompt (equinox_atc.py) and the driving screen's pin; the memory itself (equinox_turn_memory.py) reads the setting
+    toggle.equinox_turn_memory = self.get_value("EquinoxTurnMemory", cast=int, condition=CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and toggle.equinox_nda)
     # Equinox custom: the 0.8.14 TmapNDA speed camera / section / speed bump slowdown (P2). While it
     # is on and TmapNDA is linked, the speed limit controller's target is left out (frogpilot_vcruise).
     toggle.equinox_camera = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and toggle.equinox_nda and self.get_value("EquinoxCamera")
