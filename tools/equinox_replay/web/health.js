@@ -1,5 +1,6 @@
 "use strict";
 // The state of the car at the end of the last drive (health.py), with how each value went over the drives on this PC.
+// The window opens by itself when there is a problem the owner has not confirmed yet.
 const KPA_PER_PSI = 6.89476, psi = (kpa) => kpa / KPA_PER_PSI;
 const TIRES = ["왼쪽 앞", "오른쪽 앞", "왼쪽 뒤", "오른쪽 뒤"];
 const TIRE_LOW = 30, TIRE_DANGER = 26;       // [psi] TIRE_LOW_PSI, TIRE_DANGER_PSI in equinox_hud.cc
@@ -9,7 +10,9 @@ const CHARGE_LOW = 12.2, REST_LOW = 11.8, REST_DANGER = 11.5;
 const OIL_LOW = 20, OIL_DANGER = 5, FUEL_LOW = 8, FUEL_DANGER = 4, HOT = 105, HOT_DANGER = 115, SOOT_HIGH = 80;
 const STATES = { ok: ["좋음", "✓"], watch: ["확인 필요", "!"], bad: ["점검 필요", "✕"] };
 const limit = (v, low, danger) => v < danger ? "bad" : v < low ? "watch" : "ok";
-let H = null;
+const CODE_DRIVES = 20;                      // a trouble code that did not come back in so many drives is over
+const LEVEL = { watch: 1, bad: 2 };
+let H = null, problems = [], healthRead = 0;  // problems: [{key, name, text, level}] now
 
 const driveOf = (route) => app.drives.find((r) => r.route === route);
 const whenOf = (route) => { const r = driveOf(route); return r && r.start ? r.label : "시각 모름"; };
@@ -50,10 +53,14 @@ function tireStates(kpa) {
 
 function drawHealth() {
   const now = H.drives[H.drives.length - 1], found = [];
-  const told = (name, state) => { if (state && state !== "ok") found.push([name, state]); return state; };
+  problems = [];
+  const told = (name, state, key = null, text = "", note = null) => {
+    if (state && state !== "ok") { found.push([name, state]); if (key) problems.push({ key, name, text, note, level: LEVEL[state] }); }
+    return state;
+  };
 
   const [kpa, tireRoute] = lastOf((d) => d.tires), states = kpa && tireStates(kpa);
-  $("health-tires").replaceChildren(...TIRES.map((name, i) => el("div", { class: `tire t${i}` + (kpa ? ` ${told(name + " 타이어", states[i])}` : "") }, el("h3", {}, name),
+  $("health-tires").replaceChildren(...TIRES.map((name, i) => el("div", { class: `tire t${i}` + (kpa ? ` ${told(name + " 타이어", states[i], `tire${i}`, `공기압 ${psi(kpa[i]).toFixed(0)} psi`)}` : "") }, el("h3", {}, name),
     el("div", { class: "value" }, el("b", {}, kpa ? psi(kpa[i]).toFixed(0) : "--"), "psi"), el("p", {}, kpa ? `${kpa[i]} kPa` : "기록 없음"),
     ...pastLine((d) => d.tires && psi(d.tires[i]), " psi"))), el("img", { src: "/web/car_top.svg", alt: "위에서 본 차" }));
   $("health-tires-note").textContent = (tireRoute && tireRoute !== now.route ? `${whenOf(tireRoute)} 주행의 값. ` : "") + "주행이 끝났을 때 값이라, 식었을 때보다 1~3 psi 높게 나옵니다.";
@@ -65,13 +72,13 @@ function drawHealth() {
   }
   const [oil, oilRoute] = lastOf((d) => d.oil);
   if (oil !== null) {
-    const s = told("엔진오일", limit(oil, OIL_LOW, OIL_DANGER));
+    const s = told("엔진오일", limit(oil, OIL_LOW, OIL_DANGER), "oil", `남은 수명 ${oil.toFixed(0)}%`);
     cards.push(healthCard("엔진오일 수명", s, oil.toFixed(0), "%", ["계기판 값과 맞는지 아직 확인하지 않은 값입니다."], pastLine((d) => d.oil, "%"), oilRoute, oil));
   }
   const [charge, chargeRoute] = lastOf((d) => d.charge), [rest, restRoute] = lastOf((d) => d.rest);
   if (charge !== null || rest !== null) {
     const a = charge === null ? "ok" : limit(charge, CHARGE_LOW, 0), b = rest === null ? "ok" : limit(rest, REST_LOW, REST_DANGER);
-    const s = told("배터리", [a, b].includes("bad") ? "bad" : [a, b].includes("watch") ? "watch" : "ok");
+    const s = told("배터리", [a, b].includes("bad") ? "bad" : [a, b].includes("watch") ? "watch" : "ok", "battery", [charge !== null && `충전 중 ${charge.toFixed(1)} V`, rest !== null && `시동 걸기 전 ${rest.toFixed(1)} V`].filter(Boolean).join(", "));
     cards.push(healthCard("배터리", s, charge === null ? "--" : charge.toFixed(1), "V 충전 중 (시동 켜짐)", [rest !== null && `시동 걸기 전 ${rest.toFixed(1)} V (${whenOf(restRoute)})`], pastLine((d) => d.charge, " V", 1), chargeRoute));
   }
   const [km] = lastOf((d) => d.odometer), [soot, sootRoute] = lastOf((d) => d.soot);
@@ -83,26 +90,90 @@ function drawHealth() {
   }
   const [coolant, coolantRoute] = lastOf((d) => d.coolant), [outside] = lastOf((d) => d.outside);
   if (coolant !== null) {
-    const s = told("냉각수 온도", coolant >= HOT_DANGER ? "bad" : coolant >= HOT ? "watch" : "ok");
-    cards.push(healthCard("냉각수 온도", s, coolant.toFixed(0), "°C", [outside !== null && `바깥 온도 ${outside.toFixed(0)} °C`], pastLine((d) => d.coolant, " °C"), coolantRoute));
+    const top = Math.max(coolant, H.drives.find((d) => d.route === coolantRoute).hottest);
+    const s = told("냉각수 온도", top >= HOT_DANGER ? "bad" : top >= HOT ? "watch" : "ok", "coolant", `주행 중 최고 ${top} °C`);
+    cards.push(healthCard("냉각수 온도", s, coolant.toFixed(0), "°C", [`주행 중 최고 ${top} °C`, outside !== null && `바깥 온도 ${outside.toFixed(0)} °C`], pastLine((d) => d.coolant, " °C"), coolantRoute));
   }
   if (km !== null) {
     const first = H.drives.find((d) => d.odometer !== null);
     cards.push(healthCard("총 주행거리", null, Math.floor(km).toLocaleString("ko-KR"), "km", [`${whenOf(first.route).slice(0, 10)}부터 ${Math.round(km - first.odometer).toLocaleString("ko-KR")} km 주행`], pastLine((d) => d.odometer, " km")));
   }
   $("health-cards").replaceChildren(...cards);
+  drawCodes(told);
   const worst = found.some(([, s]) => s === "bad") ? "bad" : found.length ? "watch" : "ok";
   $("health-sum").replaceChildren(stateMark(worst), found.length ? ` ${found.map(([n]) => n).join(", ")}` : " 기준을 벗어난 값이 없습니다", el("small", {}, `${whenOf(now.route)} 주행이 끝났을 때 기준`));
 }
 
+const codeActive = (c) => c.current && c.ago < CODE_DRIVES;
+function drawCodes(told) {
+  const rows = H.codes.map((c) => {
+    const active = codeActive(c), level = c.lamp ? "bad" : "watch";
+    const text = c.exact ? c.text : `${c.text} (자세한 뜻은 코드로 찾아보세요)`, when = `${whenOf(c.route)} 주행`;
+    if (active) {
+      if ((H.seen[c.key] || 0) < LEVEL[level]) told(`고장 코드 ${c.code}`, level, c.key, `${c.module}: ${text} (${when})`, c.note);
+      else problems.push({ key: c.key, name: c.code, text, level: LEVEL[level] });
+    }
+    const [state, mark] = !active ? ["past", "지난 기록"] : c.lamp ? ["bad", "✕ 경고등 요청"] : ["watch", c.ago ? "! 최근에 있었음" : "! 지금 있음"];
+    return el("div", { class: "code" }, el("b", {}, c.code, ...(c.kind ? [el("small", {}, c.kind.toString(16).toUpperCase().padStart(2, "0"))] : [])),
+      el("div", {}, `${c.module}: ${text}`, el("small", {}, `마지막 ${when} · 주행 ${H.drives.length}번 중 ${c.drives}번`)), el("span", { class: `state ${state}` }, mark));
+  });
+  $("health-codes").replaceChildren(el("h3", {}, "고장 진단 코드"), ...(rows.length ? rows : [el("p", {}, "기록된 고장 코드가 없습니다.")]),
+    ...[...new Set(H.codes.map((c) => c.note).filter(Boolean))].map((note) => el("p", {}, `${H.codes.filter((c) => c.note === note).map((c) => c.code).filter((c, i, all) => all.indexOf(c) === i).join(", ")}: ${note}`)),
+    el("p", {}, "차의 제어기가 스스로 알린 코드와, OBD 장치가 물어본 엔진·변속기의 코드입니다. 재생기는 읽기만 하고 지우지 않습니다."));
+}
+
+const unconfirmed = () => problems.filter((p) => (H.seen[p.key] || 0) < p.level);
+function showAlert() {
+  const list = unconfirmed();
+  $("health-alert").hidden = !list.length;
+  $("health-alert").className = list.some((p) => p.level === LEVEL.bad) ? "bad" : "watch";
+  $("health-problems").replaceChildren(...list.map((p) => el("li", {}, el("b", {}, p.name), ` ${p.text}`, ...(p.note ? [el("small", {}, p.note)] : []))));
+}
+
+async function saveSeen(seen) {
+  const r = await fetch("/api/health/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(seen) });
+  if (!r.ok) throw new Error(`${r.status}`);
+  H.seen = seen;
+}
+
+// Called with every look at the program's state: count goes up when the logs were read again
+async function checkHealth(count) {
+  if (!count || count === healthRead) return;
+  const before = healthRead;
+  healthRead = count;
+  try {
+    const data = await (await get("/api/health")).json();
+    if (!data.drives.length) return;
+    H = data;
+    drawHealth();
+    // what is over is forgotten, so that it is told when it comes back; what got better may be told when it gets worse again
+    const now = Object.fromEntries(problems.filter((p) => H.seen[p.key]).map((p) => [p.key, Math.min(H.seen[p.key], p.level)]));
+    if (JSON.stringify(Object.entries(now).sort()) !== JSON.stringify(Object.entries(H.seen).sort())) { await saveSeen(now); drawHealth(); }
+    showAlert();
+    if (!unconfirmed().length) return;
+    pause();
+    $("health-body").hidden = false;
+    if (!$("health").open) $("health").showModal();
+    $("health").scrollTop = 0;
+  } catch { healthRead = before; }        // tried again with the next look
+}
+
 async function openHealth() {
   $("health").showModal();
+  $("health-alert").hidden = true;
   $("health-body").hidden = true;
   $("health-sum").textContent = "불러오는 중 …";
   try { H = await (await get("/api/health")).json(); } catch { $("health-sum").textContent = "차량 상태를 읽지 못했습니다. 재생기를 다시 켜 주세요."; return; }
   if (!H.drives.length) { $("health-sum").textContent = "아직 읽은 주행이 없습니다. 왼쪽 위의 작업이 끝난 뒤 다시 열어 주세요."; return; }
   $("health-body").hidden = false;
   drawHealth();
+  showAlert();
 }
 $("health-open").onclick = openHealth;
-$("health-close").onclick = () => $("health").close();
+$("health-close").onclick = $("health-later").onclick = () => $("health").close();
+$("health-seen").onclick = async () => {
+  try { await saveSeen(Object.fromEntries(problems.map((p) => [p.key, p.level]))); } catch { $("health-sum").textContent = "저장하지 못했습니다. 다시 눌러 주세요."; return; }
+  drawHealth();
+  showAlert();
+  $("health").close();
+};

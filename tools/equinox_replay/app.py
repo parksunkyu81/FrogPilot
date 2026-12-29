@@ -107,7 +107,7 @@ def overlay(f):
 class Work:
   """Reads new logs and keeps the scores up to date; the window shows how far it is."""
   def __init__(self):
-    self.state = {"step": "시작", "done": 0, "total": 0, "busy": True, "error": None}
+    self.state = {"step": "시작", "done": 0, "total": 0, "busy": True, "error": None, "health": 0}      # health: goes up when the state of the car was looked at
     self.results, self.atc = [], {}
     self.memory = None          # turn_memory.window()
     self.memory_state = {"busy": False, "error": None}
@@ -154,9 +154,9 @@ class Work:
         self.update()
         if failed:
           self.state["error"] = f"읽지 못한 구간 {len(failed)}개. 첫 번째: {failed[0]}"
+      self.health()                 # first: a problem of the car is told at once
       self.check_atc()
       self.trips()
-      self.health()
       self.turn_memory()
     except Exception as e:
       self.state["error"] = repr(e)[:300]
@@ -181,16 +181,17 @@ class Work:
           self.state["error"] = f"운행 요약 실패 {name}: {err}"
 
   def health(self):
-    """Tires, oil, battery and so on at the end of every drive."""
+    """Tires, oil, battery, trouble codes and so on of every drive."""
     jobs = health.todo()
-    if not jobs:
-      return
-    self.state.update(step="차량 상태 읽기", done=0, total=len(jobs))
-    with Pool(health.PROCESSES, initializer=ingest.low_priority) as pool:
-      for i, (name, err) in enumerate(pool.imap_unordered(health.job, jobs), 1):
-        self.state["done"] = i
-        if err:
-          self.state["error"] = f"차량 상태 읽기 실패 {name}: {err}"
+    if jobs:
+      self.state.update(step="차량 상태 읽기", done=0, total=len(jobs))
+      with Pool(health.PROCESSES, initializer=ingest.low_priority) as pool:
+        for i, (name, err) in enumerate(pool.imap_unordered(health.job, jobs), 1):
+          self.state["done"] = i
+          self.state["health"] += name == jobs[0][0]        # the newest drive: do not wait for the old ones
+          if err:
+            self.state["error"] = f"차량 상태 읽기 실패 {name}: {err}"
+    self.state["health"] += 1
 
   def turn_memory(self):
     """Where the turns began, drive by drive, and the drives that came to a known corner again with the memory."""
@@ -357,6 +358,14 @@ async def trip_one(request):
 
 async def car_health(_):
   return packed(await asyncio.to_thread(health.summary))
+
+
+async def car_seen(request):
+  """The problems the owner has confirmed: {"tire0": 1, "code:31:U026A": 1}."""
+  data = await request.json()
+  if not (isinstance(data, dict) and len(data) <= 200 and all(re.fullmatch(r"[\w:]{1,40}", k) and v in (1, 2) for k, v in data.items())):
+    raise web.HTTPBadRequest()
+  return web.json_response(await asyncio.to_thread(health.seen, data))
 
 
 async def memory(_):
@@ -716,7 +725,7 @@ def application():
     web.post("/api/sync/{what:check|start|stop}", sync_do),
     web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
-    web.get("/api/trip/{route}", trip_one), web.get("/api/health", car_health), web.get("/api/memory", memory), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
+    web.get("/api/trip/{route}", trip_one), web.get("/api/health", car_health), web.post("/api/health/seen", car_seen), web.get("/api/memory", memory), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),

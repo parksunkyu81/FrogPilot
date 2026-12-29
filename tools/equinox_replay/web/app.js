@@ -58,6 +58,7 @@ async function watchWork() {
     showSync(s.sync);
     if (s.limits) showLimits(s.limits);
     showMemoryState(s.memory);
+    checkHealth(w.health);
     if (s.version !== version) { await loadDrives(); if (!$("problems").hidden) loadProblems(); }
     $("work").textContent = w.busy ? `${w.step}${w.total ? ` ${w.done}/${w.total}` : ""} …` : (w.error || (app.drives.length ? `주행 ${app.drives.length}개` : "이 PC에 주행이 없습니다. '콤마3에서 받기'를 누르세요."));
     $("refresh").disabled = w.busy;
