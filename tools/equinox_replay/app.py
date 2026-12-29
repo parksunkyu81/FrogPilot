@@ -363,7 +363,7 @@ async def car_health(_):
 async def car_seen(request):
   """The problems the owner has confirmed: {"tire0": 1, "code:31:U026A": 1}."""
   data = await request.json()
-  if not (isinstance(data, dict) and len(data) <= 200 and all(re.fullmatch(r"[\w:]{1,40}", k) and v in (1, 2) for k, v in data.items())):
+  if not (isinstance(data, dict) and len(data) <= 200 and all(re.fullmatch(r"[\w:-]{1,40}", k) and v in (1, 2) for k, v in data.items())):
     raise web.HTTPBadRequest()
   return web.json_response(await asyncio.to_thread(health.seen, data))
 
