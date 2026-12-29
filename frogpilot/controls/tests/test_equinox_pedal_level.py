@@ -72,7 +72,7 @@ def answer(level, kph, share=1., firm_s=4., gas=False, press_s=1., **kwargs):
   push(level, kph, firm_s, share, **kwargs)
   for _ in range(round(press_s / DT)):
     step(level, AUTO, kph, gas=gas, brake=not gas, long_active=gas)
-  run(level, AUTO, kph, 1)  # a tap votes when it is let go
+  run(level, AUTO, kph, lvl.BRAKE_AGAIN_S + 1)  # a tap votes once no other brake press followed
 
 
 def votes(level):
@@ -90,6 +90,62 @@ def test_auto_steps_on_two_presses_of_a_kind(gas, want):
   run(level, AUTO, 45, 2)
   assert level.level == want
   assert level.auto.more == level.auto.less == 0.
+
+
+def tap(level, kph, press_s=1.):
+  for _ in range(round(press_s / DT)):
+    step(level, AUTO, kph, brake=True, long_active=False)
+
+
+@pytest.mark.parametrize("again_s, want", [(1., 0), (lvl.BRAKE_AGAIN_S - 1., 0), (lvl.BRAKE_AGAIN_S + 1., 1)])
+def test_a_tap_followed_by_more_braking_is_no_vote(again_s, want):
+  level = lvl.EquinoxPedalLevel(log=False)
+  run(level, AUTO, 45, 60)
+  push(level, 45, 4., 1.)
+  tap(level, 45)
+  assert votes(level) == (0, 0)  # not yet
+  run(level, AUTO, 45, again_s)
+  tap(level, 45, press_s=lvl.BRAKE_TAP_MAX_S + 1.)
+  run(level, AUTO, 45, 2 * lvl.BRAKE_AGAIN_S)
+  assert votes(level) == (0, want)
+  assert level.auto.counts["brake_again"] == 1 - want
+
+
+def test_slowing_down_in_two_touches_keeps_the_level():
+  level = lvl.EquinoxPedalLevel(log=False)
+  run(level, AUTO, 45, 60)
+  for _ in range(4):
+    push(level, 45, 4., 1.)
+    tap(level, 45)
+    run(level, AUTO, 45, 3)
+    tap(level, 45, press_s=3.)
+    run(level, AUTO, 45, 60)
+  assert level.level == "mid" and votes(level) == (0, 0)
+
+
+def test_gas_after_a_tap_keeps_both_votes():
+  level = lvl.EquinoxPedalLevel(log=False)
+  run(level, AUTO, 45, 60)
+  push(level, 45, 4., 1.)
+  tap(level, 45)
+  push(level, 45, 4., 1.)
+  step(level, AUTO, 45, gas=True)
+  run(level, AUTO, 45, lvl.BRAKE_AGAIN_S)
+  assert votes(level) == (1, 1)
+
+
+def test_a_waiting_tap_is_dropped_when_the_road_type_changes():
+  level = lvl.EquinoxPedalLevel(log=False)
+  run(level, AUTO, 90, 60)
+  run(level, AUTO, 90, lvl.ZONE_HOLD_S - 2, highway=True)
+  push(level, 90, 1., 1., highway=True)
+  city = level.auto
+  for _ in range(round(0.5 / DT)):
+    step(level, AUTO, 90, highway=True, brake=True, long_active=False)
+  run(level, AUTO, 90, 5, highway=True)
+  assert level.zone == "highway"
+  run(level, AUTO, 90, 60)
+  assert level.auto is city and votes(level) == (0, 0)
 
 
 def test_only_a_press_at_a_firm_request_votes():

@@ -14,7 +14,8 @@ It never touches the deceleration floor: this car cannot brake under openpilot.
 
 AUTO starts every drive at MID and steps one level at a time by how the driver answers
 openpilot's acceleration: a gas press while the plan asks for most of the level's ceiling votes
-"more", a short brake tap votes "less" (not in a crawling queue).
+"more", a short brake tap votes "less" (not in a crawling queue, and not when the driver brakes again
+within BRAKE_AGAIN_S).
 
 What counts as a vote was retuned on 2026-12-25 with one-hour virtual drives (tuning-log.md). With
 the 0.8.14 rules AUTO had not moved once in 12 h of engaged driving (12-16 to 12-25): 13 votes, and
@@ -22,6 +23,10 @@ over half of the engaged time, traffic lights included, was "jam" with no votes 
 wants another level only shows it at the ceiling, about 3 minutes of every engaged hour, so 2.5 votes
 inside a 10 minute half-life could not come together. Now only presses at a firm request count, two
 of a kind step the level, and votes fade with the time spent at such a request, not with the clock.
+
+12-26 to 12-29 drives (200 engaged min): AUTO went to LOW twice, and 5 of the 7 "less" votes cast at MID were the
+first touch of slowing down, with the brake pressed again within 8 s. A tap now waits BRAKE_AGAIN_S for that before it
+votes. Replay of the same drives: "less" votes 8 -> 2, steps to LOW 2 -> 0 (also 0 with a wait of 4 or 12 s).
 
 Since 2026-12-18 (TASK-400) AUTO keeps two of those learners: one for the motorway, starting at
 HIGH, and one for every other road, starting at MID (ZONE_*). The owner switched to HIGH by hand on
@@ -88,6 +93,7 @@ LEAD_CLOSING_MS = -0.5
 CLUSTER_S = 3.0               # presses this close together are one press
 BRAKE_TAP_MAX_S = 1.5
 BRAKE_TAP_KEEP_SPEED = 0.80   # a tap leaves the car at least this share of its speed
+BRAKE_AGAIN_S = 8.0           # another brake press this soon after a tap: the driver was slowing down, no vote
 BRAKE_MIN_V = 20.0 * KPH_TO_MS
 
 HALF_LIFE_S = 120.0           # votes halve every 2 min of firm requests, half an hour of engaged driving at MID
@@ -180,15 +186,17 @@ class PedalAutoLearner:
     self._prev_gas = False
     self._prev_brake = False
     self._pending_brake = None
+    self._waiting_tap = None  # a tap that votes "less" unless the driver brakes again
     self._last_decide_t = -1e9
     self._last_change_t = -1e9
     self._last_log_t = None
-    self.counts = {"more": 0, "less": 0, "brake_ignored": 0, "queue_skipped": 0, "steps": 0}
+    self.counts = {"more": 0, "less": 0, "brake_ignored": 0, "brake_again": 0, "queue_skipped": 0, "steps": 0}
 
   def resume(self, gas_pressed, brake_pressed):
     """Hand the pedal back to this learner after the other road type had it: no stale edges."""
     self._firm_s = 0.0
     self._pending_brake = None
+    self._waiting_tap = None
     self._prev_gas = bool(gas_pressed)
     self._prev_brake = bool(brake_pressed)
 
@@ -214,6 +222,17 @@ class PedalAutoLearner:
 
     gas_edge = gas and not self._prev_gas
     brake_edge = brake and not self._prev_brake
+
+    tap = self._waiting_tap
+    if tap is not None:
+      if brake_edge:
+        self._waiting_tap = None
+        self.counts["brake_again"] += 1
+        self._log(now, "brake_again", kph=round(tap["v"] * 3.6), after=round(now - tap["t"], 1))
+      elif now - tap["t"] >= BRAKE_AGAIN_S:
+        self._waiting_tap = None
+        self._vote(now, "less", tap["v"])
+
     fresh = now - self._last_pedal_t >= CLUSTER_S
     if gas_edge and fresh and self._firm_s >= FIRM_MIN_S:
       self._vote(now, "more", v_ego)
@@ -238,7 +257,7 @@ class PedalAutoLearner:
       elif not brake:
         self._pending_brake = None
         if v_ego >= BRAKE_TAP_KEEP_SPEED * pending["v"]:
-          self._vote(now, "less", pending["v"])
+          self._waiting_tap = {"t": now, "v": pending["v"]}
         else:
           self._ignored(now, pending, held, v_ego)
 
