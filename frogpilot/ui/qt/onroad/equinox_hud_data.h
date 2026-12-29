@@ -6,6 +6,7 @@
 
 #include "selfdrive/ui/ui.h"
 #include "frogpilot/ui/frogpilot_ui.h"
+#include "frogpilot/ui/qt/onroad/equinox_turn_memory_pin.h"
 
 // Equinox custom: every value the 0.8.14 HUD reads, filled once per frame from
 // FrogPilot's messages (docs/equinox/hud_port_design.md §3). The drawing code
@@ -119,6 +120,15 @@ struct EquinoxHudData {
 };
 
 void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles);
+
+// Equinox custom: the corner ahead the turn memory knows (equinoxNavi.turnMemoryDist)
+struct EquinoxTurnPin {
+  EquinoxTurnPinState state = EquinoxTurnPinState::None;
+  bool left = false;
+  int dist = 0;   // metres to where the turn begins, in steps of 5 (the place is known to about 3 m)
+};
+
+EquinoxTurnPin equinoxTurnPin(const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles);
 
 // Equinox custom: the blinker on the screen border and its lane-change label
 // (0.8.14 OnroadWindow::updateState, drawTurnSignals, laneChangeStage). One

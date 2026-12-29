@@ -249,8 +249,10 @@ void FrogPilotAnnotatedCameraWidget::updateState(const UIState &s, const FrogPil
   // Equinox custom: the 0.8.14 blinker strip and lane-change label replace FrogPilot's turn signals
   if (equinoxHud) {
     equinoxLaneStage.update(equinoxBlink, s, fs, frogpilot_toggles);
+    equinoxTurnMemory = equinoxTurnPin(s, fs, frogpilot_toggles);
   } else {
     equinoxBlink = EquinoxBlink();
+    equinoxTurnMemory = EquinoxTurnPin();
   }
 
   bool showSpeedLimits = frogpilot_toggles.value(QLatin1String("show_speed_limits")).toBool() || frogpilot_toggles.value(QLatin1String("speed_limit_controller")).toBool();
@@ -414,14 +416,15 @@ void FrogPilotAnnotatedCameraWidget::paintFrogPilotWidgets(QPainter &p) {
     paintCompass(p, compassPosition);
   }
 
-  if (!speedLimitChanged && frogpilot_toggles.value(QLatin1String("csc_status")).toBool()) {
-    if (cscTraining || (isCruiseSet && cscActive)) {
-      if (equinoxHud) {
-        paintEquinoxCurveSpeed(p);
-      } else {
-        paintCurveSpeedControl(p);
-      }
+  bool cscShown = !speedLimitChanged && frogpilot_toggles.value(QLatin1String("csc_status")).toBool() && (cscTraining || (isCruiseSet && cscActive));
+  if (cscShown) {
+    if (equinoxHud) {
+      paintEquinoxCurveSpeed(p);
+    } else {
+      paintCurveSpeedControl(p);
     }
+  } else if (equinoxHud) {
+    paintEquinoxTurnMemory(p);
   }
 
   if (!hideBottomIcons && !equinoxHud && lateralPaused) {
@@ -701,9 +704,109 @@ void FrogPilotAnnotatedCameraWidget::equinoxTileTapped(int tile) {
   }
 }
 
+// Equinox custom: a map pin height tall, its point at the bottom, with an arrow to the turn's side in it
+static void drawTurnPin(QPainter &p, qreal cx, qreal top, qreal height, bool left, const QColor &fill, const QColor &arrow) {
+  const qreal r = height * 0.385;
+  const qreal cy = top + r;
+  const qreal tip = top + height;
+
+  p.save();
+
+  QPainterPath pin;
+  pin.moveTo(cx, tip);
+  pin.cubicTo(cx - r * 0.35, top + height * 0.86, cx - r, cy + r * 0.75, cx - r, cy);
+  pin.arcTo(QRectF(cx - r, cy - r, 2 * r, 2 * r), 180, -180);
+  pin.cubicTo(cx + r, cy + r * 0.75, cx + r * 0.35, top + height * 0.86, cx, tip);
+  pin.closeSubpath();
+  p.setPen(Qt::NoPen);
+  p.setBrush(fill);
+  p.drawPath(pin);
+
+  // Drawn for a left turn in a 24-unit box around the pin's round part
+  const qreal k = r * 1.45 / 24;
+  p.translate(cx, cy + 1);
+  p.scale(left ? k : -k, k);
+  QPainterPath shaft;
+  shaft.moveTo(7, 11);
+  shaft.lineTo(7, 1);
+  shaft.quadTo(7, -4, 2, -4);
+  shaft.lineTo(-3, -4);
+  p.setBrush(Qt::NoBrush);
+  p.setPen(QPen(arrow, 4.2, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));
+  p.drawPath(shaft);
+  p.setPen(Qt::NoPen);
+  p.setBrush(arrow);
+  p.drawPolygon(QPolygonF({QPointF(-10.5, -4), QPointF(-2, -11), QPointF(-2, 3)}));
+
+  p.restore();
+}
+
+// Equinox custom: the corner ahead the turn memory knows, in the CSC box's place and size: the pin, and under it the
+// metres to where the turn begins or what is going on. While the CSC box is up the pin goes into that one instead.
+void FrogPilotAnnotatedCameraWidget::paintEquinoxTurnMemory(QPainter &p) {
+  QColor frame, background, arrow, pin = whiteColor();
+  QString text;
+  switch (equinoxTurnMemory.state) {
+    case EquinoxTurnPinState::Log:
+      frame = QColor(160, 166, 174);
+      background = blackColor(166);
+      arrow = QColor(69, 75, 82);
+      pin = QColor(201, 206, 212);
+      text = QString("기록 %1m").arg(equinoxTurnMemory.dist);
+      break;
+    case EquinoxTurnPinState::Blinker:
+      frame = QColor(255, 185, 15);
+      background = blackColor(175);
+      arrow = QColor(168, 104, 0);
+      text = "깜빡이";
+      break;
+    case EquinoxTurnPinState::Near:
+      frame = QColor(168, 110, 255);
+      background = QColor(58, 28, 120, 205);
+      arrow = QColor(90, 34, 196);
+      text = QString("%1m").arg(equinoxTurnMemory.dist);
+      break;
+    case EquinoxTurnPinState::Turning:
+      frame = QColor(0, 228, 48);
+      background = QColor(0, 100, 45, 205);
+      arrow = QColor(0, 128, 58);
+      text = "회전 시작";
+      break;
+    case EquinoxTurnPinState::None:
+    default:
+      return;
+  }
+
+  QRect boxRect(equinoxCscPosition, QSize(widget_size, widget_size));
+  QRect textRect = boxRect.adjusted(12, boxRect.height() * 3 / 5, -12, -8);
+
+  p.save();
+
+  p.setBrush(background);
+  p.setPen(QPen(frame, 10));
+  p.drawRoundedRect(boxRect, 24, 24);
+
+  drawTurnPin(p, boxRect.left() + widget_size / 2.0, boxRect.top() + 11, 84, equinoxTurnMemory.left, pin, arrow);
+
+  // The HUD's font: Inter has no Korean letters
+  QFont font("Open Sans");
+  font.setPixelSize(40);
+  font.setStyleName("Bold");
+  const int textWidth = QFontMetrics(font).horizontalAdvance(text);
+  if (textWidth > textRect.width()) {
+    font.setPixelSize(40 * textRect.width() / textWidth);
+  }
+  p.setFont(font);
+  p.setPen(QPen(whiteColor(), 6));
+  p.drawText(textRect, Qt::AlignCenter, text);
+
+  p.restore();
+}
+
 // Equinox custom: the CSC box, as large as the CEM box, on top of it (TASK-362;
 // TASK-153 had it left of the turn-info box): the curve icon in its upper part,
-// the target speed or "Training..." under it.
+// the target speed or "Training..." under it. At a corner the turn memory knows
+// the curve icon moves over for its pin.
 void FrogPilotAnnotatedCameraWidget::paintEquinoxCurveSpeed(QPainter &p) {
   QRect boxRect(equinoxCscPosition, QSize(widget_size, widget_size));
   QRect iconRect(boxRect.left(), boxRect.top() + 10, boxRect.width(), boxRect.height() * 3 / 5 - 10);
@@ -714,6 +817,10 @@ void FrogPilotAnnotatedCameraWidget::paintEquinoxCurveSpeed(QPainter &p) {
   QPixmap &curveSpeedImage = roadCurvature < 0 ? curveSpeedIcon : curveSpeedIconFlipped;
   QSize iconSize = curveSpeedImage.size().scaled(iconRect.size(), Qt::KeepAspectRatio);
   QRect iconDrawRect = QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, iconSize, iconRect);
+  const bool pinShown = equinoxTurnMemory.state != EquinoxTurnPinState::None;
+  if (pinShown) {
+    iconDrawRect = QRect(boxRect.left() + 15, iconRect.center().y() - 34, 68, 68);
+  }
 
   QString cscText;
   if (cscTraining) {
@@ -735,6 +842,9 @@ void FrogPilotAnnotatedCameraWidget::paintEquinoxCurveSpeed(QPainter &p) {
 
   p.setRenderHint(QPainter::SmoothPixmapTransform);
   p.drawPixmap(iconDrawRect, curveSpeedImage);
+  if (pinShown) {
+    drawTurnPin(p, boxRect.left() + 115, iconRect.center().y() - 29, 58, equinoxTurnMemory.left, whiteColor(), QColor(16, 16, 208));
+  }
 
   p.setFont(fitInterFont(40, QFont::Bold, textRect.width(), {cscText}));
   p.setPen(QPen(whiteColor(), 6));
