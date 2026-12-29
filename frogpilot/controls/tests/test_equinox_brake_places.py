@@ -171,6 +171,52 @@ def test_the_log_has_one_line_per_cue_and_no_coordinates():
   assert lines[0]["p"] == .3 and 6. < lines[0]["after"] < 9. and not {"la", "lo"} & set(lines[0])
 
 
+# *** the pin on the HUD ***
+
+def pins(each, length=700., **kw):
+  """[pin, s it was shown] in order, on a road of its own."""
+  b, out = places(), []
+
+  def frame(b_, s):
+    if out and out[-1][0] == b_.hud:
+      out[-1][1] += DT
+    else:
+      out.append([b_.hud, DT])
+    return each(s)
+  drive(b, 0, each=frame, length=length, **kw)
+  return [(k, round(s, 1)) for k, s in out if k != bp.HUD_NONE]
+
+
+def test_a_saved_brake_shows_its_pin_and_then_the_disc():
+  assert pins(lambda s: dict(brake=300. < s < 400.)) == [(bp.HUD_SAVED, bp.HUD_SAVED_S)]
+  assert pins(lambda s: dict(brake=300. < s < 303.)) == [(bp.HUD_SAVED, bp.HUD_SAVED_S)]
+  assert pins(lambda s: dict(brake=300. < s < 303., gas=s > 306.)) == [(bp.HUD_SAVED, .4)]
+  assert len(pins(lambda s: dict(brake=300. < s < 303. or 340. < s < 343.))) == 2
+
+
+def test_no_pin_for_a_brake_that_is_not_saved():
+  assert not pins(lambda s: dict(brake=300. < s < 320.), gps=False)
+  assert not pins(lambda s: dict(brake=300. < s < 320.), error=25.)
+
+
+def test_the_pins_of_a_cue_do_not_flicker_and_the_driver_ends_them():
+  short = pins(lambda s: dict(cue=300. < s < 302. or 308. < s < 310.))
+  assert len(short) == 1 and short[0][0] == bp.HUD_AHEAD and 1. < short[0][1] < 2.
+  assert pins(lambda s: dict(cue=300. < s < 340., eased=310. < s < 311.))[1] == (bp.HUD_EASING, bp.HUD_MIN_S)
+  assert [k for k, _ in pins(lambda s: dict(cue=300. < s < 340., eased=310. < s < 325.))] == [bp.HUD_AHEAD, bp.HUD_EASING, bp.HUD_AHEAD]
+  ended = pins(lambda s: dict(cue=300. < s < 305., eased=300. < s < 305., gas=s >= 305.))
+  assert len(ended) == 1 and ended[0][0] == bp.HUD_EASING and ended[0][1] <= .5
+  assert [k for k, _ in pins(lambda s: dict(cue=300. < s < 305., eased=300. < s < 305., brake=s >= 305.))] == [bp.HUD_EASING, bp.HUD_SAVED]
+
+
+def test_switching_it_off_takes_the_pin_away():
+  b = places()
+  drive(b, 0, length=300., each=lambda _, s: dict(cue=s > 280.))
+  assert b.hud == bp.HUD_AHEAD
+  b.update(b.t + DT, WALL, bp.OFF, V, False, False, None)
+  assert b.hud == bp.HUD_NONE
+
+
 # *** the cue in engine braking ***
 
 NO_LEAD = (False, 0., 0., 0.)

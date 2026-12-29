@@ -375,7 +375,8 @@ void EquinoxHud::updateState(const UIState &s, const FrogPilotUIState &fs, const
 // 엔진브레이크 only while the engine-brake ceiling really holds the pedal down; the driver's gas ends it, so 가속 wins.
 // 가속 -> 감속 waits 500 ms so a brief dip does not flash the red arrow.
 // drawBottomIcons shows 감속 as AUTO HOLD (A) while the electric park brake is on in D, and a leaf with the drive's fuel cut
-// share during fuel cut unless the driver is on a pedal; in P the tile shows the fuel left instead.
+// share during fuel cut unless the driver is on a pedal; in P the tile shows the fuel left instead. A pin of the remembered
+// braking places (equinox_brake_places.py) stands in for any of them but BOOST while there is one.
 void EquinoxHud::updatePedalIcon() {
   constexpr float PEDAL_ON = 0.03f, PEDAL_OFF = 0.015f;
   constexpr double PEDAL_DECEL_HOLD_MS = 500.;
@@ -939,6 +940,47 @@ static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColo
   p.restore();
 }
 
+// The remembered braking places in the 페달 상태 tile, a map pin in a box s high centred on c: solid with a plus for a brake just
+// saved, an outline for a known place ahead, solid with an arrow down while the place eases the pedal
+static void drawPlacePin(QPainter &p, QPointF c, float s, int place, const QColor &color) {
+  auto pt = [&](qreal x, qreal y) { return QPointF(c.x() + (x - 12) * s / 24, c.y() + (y - 12) * s / 24); };
+  // Round on top, r about (12, cy), and pointed at the bottom
+  auto pin = [&](qreal r, qreal cy, qreal shoulder, qreal tip) {
+    const QRectF round(pt(12 - r, cy - r), pt(12 + r, cy + r));
+    QPainterPath path(pt(12, cy - r));
+    path.arcTo(round, 90, 90);
+    path.cubicTo(pt(12 - r, shoulder), pt(12, tip), pt(12, tip));
+    path.cubicTo(pt(12, tip), pt(12 + r, shoulder), pt(12 + r, cy));
+    path.arcTo(round, 0, 90);
+    path.closeSubpath();
+    return path;
+  };
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setOpacity(1.0);
+  if (place == 2) {
+    p.setPen(QPen(color, s * 2.2 / 24, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(pin(6.8, 9.3, 14.3, 21.3));
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawEllipse(pt(12, 9.3), s * 2 / 24, s * 2 / 24);
+  } else {
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawPath(pin(8.5, 9.5, 15.5, 23.3));
+    p.setPen(QPen(Qt::black, s * 2.1 / 24, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+    p.setBrush(Qt::NoBrush);
+    p.drawLine(pt(12, 5.7), pt(12, 13.3));
+    if (place == 1) {
+      p.drawLine(pt(8.2, 9.5), pt(15.8, 9.5));
+    } else {
+      p.drawPolyline(QPolygonF() << pt(8.6, 10.1) << pt(12, 13.5) << pt(15.4, 10.1));
+    }
+  }
+  p.restore();
+}
+
 // Fuel cut in the 페달 상태 tile around c: a leaf and "13%"
 static void drawFuelCut(QPainter &p, QPointF c, int pct) {
   constexpr qreal LEAF = 0.62;
@@ -1166,11 +1208,20 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     // Also over 가속: a light pedal command can still leave the engine without fuel
     pedal_icon = PedalIcon::FuelCut;
   }
+  // The planner ends a pin on the driver's pedal too, a moment later than carState shows it
+  if (!data_.gas_pressed && pedal_state_ != PedalIcon::Boost) {
+    if (data_.brake_place == 1) pedal_icon = PedalIcon::PlaceSaved;
+    else if (data_.brake_place == 2 && !data_.brake_pressed) pedal_icon = PedalIcon::PlaceAhead;
+    else if (data_.brake_place == 3 && !data_.brake_pressed) pedal_icon = PedalIcon::PlaceEasing;
+  }
   QColor pedalStatusColor;
   switch (pedal_icon) {
     case PedalIcon::Accel: pedalStatusColor = TILE_GREEN; break;
+    case PedalIcon::PlaceSaved:
     case PedalIcon::Brake: pedalStatusColor = QColor(255, 185, 15, 255); break;
+    case PedalIcon::PlaceAhead: pedalStatusColor = QColor(200, 200, 200, 255); break;
     case PedalIcon::Boost: pedalStatusColor = QColor(225, 255, 239, 255); break;
+    case PedalIcon::PlaceEasing:
     case PedalIcon::EngineBrake: pedalStatusColor = QColor(60, 210, 240, 255); break;
     case PedalIcon::Hold: pedalStatusColor = data_.engaged ? QColor(61, 220, 107, 255) : QColor(200, 200, 200, 200); break;
     case PedalIcon::Decel:
@@ -1458,6 +1509,9 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   } else if (pedal_icon == PedalIcon::FuelCut) {
     cellTitle(c_state, "페달 상태");
     drawFuelCut(p, QPointF(c_state.center().x(), c_state.top() + HEAD_H + (CELL_H - HEAD_H) / 2.0), data_.fuel_cut_pct);
+  } else if (pedal_icon == PedalIcon::PlaceSaved || pedal_icon == PedalIcon::PlaceAhead || pedal_icon == PedalIcon::PlaceEasing) {
+    cellTitle(c_state, "페달 상태");
+    drawPlacePin(p, QPointF(c_state.center().x(), c_state.top() + HEAD_H + (CELL_H - HEAD_H) / 2.0), (CELL_H - HEAD_H) - 8, data_.brake_place, pedalStatusColor);
   } else {
     cellTitle(c_state, "페달 상태");
     constexpr int ICON_PAD = 8;

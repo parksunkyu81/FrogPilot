@@ -39,7 +39,7 @@ public:
   FrogPilotAnnotatedCameraWidget *frogpilot_nvg = nullptr;
 
 private:
-  enum class PedalIcon { Accel, Decel, Brake, Boost, EngineBrake, Hold, FuelCut };
+  enum class PedalIcon { Accel, Decel, Brake, Boost, EngineBrake, Hold, FuelCut, PlaceSaved, PlaceAhead, PlaceEasing };
 
   void drawHeader(QPainter &p);
   void drawSpeed(QPainter &p);

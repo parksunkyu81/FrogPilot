@@ -62,6 +62,11 @@ M_PER_DEG = 111320.
 GAP_S = 0.5
 OUTCOME_S = 8.
 
+# *** the pin in the HUD's 페달 상태 tile (frogpilotPlan.equinoxBrakePlace) ***
+HUD_NONE, HUD_SAVED, HUD_AHEAD, HUD_EASING = range(4)
+HUD_SAVED_S = 1.5                # after the press, then the brake disc is back
+HUD_MIN_S = 1.                   # three in four cues are under 0.5 s: shown as they are they would flicker
+
 
 def _wrap(deg):
   return (deg + 180.) % 360. - 180.
@@ -144,6 +149,7 @@ class BrakePlaces:
     self.t, self.when = None, 0
     self.saved = []                 # points settled, not written yet
     self.cue = None                 # the cue going on, or waiting for what the driver does
+    self.hud, self.hud_until, self.braking = HUD_NONE, 0., False
     self._drop()
 
   def start(self):
@@ -172,6 +178,7 @@ class BrakePlaces:
     if mode not in (LOG, ON):
       if self.t is not None:
         self.t = None
+        self.hud = HUD_NONE
         self._drop()
       return
     dt = 0. if self.t is None else now - self.t
@@ -181,8 +188,9 @@ class BrakePlaces:
     self.t = now
     self.d += max(v_ego, 0.) * dt
     self._gps(now, v_ego, gps)
-    self._learn(now, wall, v_ego, brake, gas, eased)
+    saved = self._learn(now, wall, v_ego, brake, gas, eased)
     self._look(now, v_ego)
+    self._show(now, brake, gas, cue, eased, saved)
     self._follow(now, wall, mode, v_ego, brake, gas, cue, eased, prob)
 
   # *** where the car is ***
@@ -207,6 +215,8 @@ class BrakePlaces:
   # *** this drive ***
 
   def _learn(self, now, wall, v_ego, brake, gas, eased):
+    """True when the road behind was kept with a brake."""
+    saved = False
     if self.when == 0 and wall > CLOCK_VALID:
       self.when = int(wall)
     if eased:
@@ -228,7 +238,9 @@ class BrakePlaces:
     if brake:
       while self.open:
         p = self.open.popleft()
-        self._settle(p, self.d - p[0] if self.d - p[0] <= BRAKE_MAX_M else None)
+        near = self.d - p[0] <= BRAKE_MAX_M
+        self._settle(p, self.d - p[0] if near else None)
+        saved = saved or (near and self.when > 0)
     while self.open and self.d - self.open[0][0] > BRAKE_MAX_M:
       eases = [e for e in self.eases if e["end"] >= self.open[0][0] and e["start"] <= self.open[0][0] + BRAKE_MAX_M]
       if any(self.d - e["start"] <= BRAKE_MAX_M for e in eases):
@@ -239,6 +251,7 @@ class BrakePlaces:
     if len(self.saved) >= WRITE_POINTS or (self.saved and v_ego < 0.1):
       points, self.saved = np.array(self.saved, POINT), []
       self.later(self.store.append, points)
+    return saved
 
   def _settle(self, p, metres):
     if self.when:
@@ -271,6 +284,26 @@ class BrakePlaces:
     r = math.radians(h)
     further = y[k] * math.cos(r) + x[k] * math.sin(r)                                      # that point lies this far ahead of the car
     return np.where(q["brake"][k] == NO_BRAKE, np.inf, q["brake"][k] + further)
+
+  # *** the HUD ***
+
+  def _show(self, now, brake, gas, cue, eased, saved):
+    """The driver's brake or gas ends the pins of a cue at once, only the gas that of a saved brake."""
+    held, pressed, self.braking = now < self.hud_until, brake and not self.braking, brake
+    if saved and pressed:                              # once a press: a long brake goes on saving the road it covers
+      self.hud, self.hud_until = HUD_SAVED, now + HUD_SAVED_S
+    elif gas or not (held and self.hud == HUD_SAVED):
+      if brake or gas:
+        self.hud = HUD_NONE
+      elif eased:
+        if self.hud != HUD_EASING:
+          self.hud, self.hud_until = HUD_EASING, now + HUD_MIN_S
+      elif held and self.hud == HUD_EASING:
+        pass
+      elif cue:
+        self.hud, self.hud_until = HUD_AHEAD, now + HUD_MIN_S      # runs on after it, so that short ones in a row are one pin
+      elif not held:
+        self.hud = HUD_NONE
 
   # *** the log: one line per cue ***
 

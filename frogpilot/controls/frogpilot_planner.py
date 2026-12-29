@@ -345,6 +345,8 @@ class FrogPilotPlanner:
         frogpilotPlan.equinoxEbProb = float(self.equinox_engine_brake.prob)
         frogpilotPlan.equinoxEbDepth = float(self.equinox_engine_brake.depth)
         frogpilotPlan.equinoxEbActive = bool(self.equinox_engine_brake.active)
+      if self.equinox_brake_places is not None:
+        frogpilotPlan.equinoxBrakePlace = self.equinox_brake_places.hud
 
     if self.frogpilot_following.equinox_follow_active:
       frogpilotPlan.equinoxFollowGapScale = float(self.frogpilot_following.equinox_follow.gap_scale)

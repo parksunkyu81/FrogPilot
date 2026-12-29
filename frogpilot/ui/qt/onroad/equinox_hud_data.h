@@ -38,6 +38,7 @@ struct EquinoxHudData {
   bool engaged = false;
   bool launch_active = false; // frogpilotPlan.equinoxLaunchActive
   bool engine_brake = false;  // frogpilotCarState.equinoxEbHolding: only while it holds the pedal down
+  int brake_place = 0;        // frogpilotPlan.equinoxBrakePlace: 0 none, 1 this brake was saved, 2 a remembered place ahead, 3 it eases the pedal
   bool long_active = false;   // ACC tile: engaged and not paused by MAIN (brake does not count)
   bool lat_active = false;    // LKAS tile
   float t_follow = 0.0f;

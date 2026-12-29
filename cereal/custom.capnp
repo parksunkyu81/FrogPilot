@@ -301,6 +301,7 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxEbProb @71 :Float32;  # chance that the driver brakes within 3 s
   equinoxEbDepth @72 :Float32;  # share of the hold pedal taken away at strength 1
   equinoxEbActive @73 :Bool;
+  equinoxBrakePlace @74 :UInt8;  # Equinox custom: the remembered braking places on the HUD, equinox_brake_places.py HUD_*
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {
