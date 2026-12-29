@@ -28,6 +28,7 @@ import cases
 import causes
 import device
 import fix
+import health
 import ingest
 import judge
 import limits
@@ -155,6 +156,7 @@ class Work:
           self.state["error"] = f"읽지 못한 구간 {len(failed)}개. 첫 번째: {failed[0]}"
       self.check_atc()
       self.trips()
+      self.health()
       self.turn_memory()
     except Exception as e:
       self.state["error"] = repr(e)[:300]
@@ -177,6 +179,18 @@ class Work:
         self.state["done"] = i
         if err:
           self.state["error"] = f"운행 요약 실패 {name}: {err}"
+
+  def health(self):
+    """Tires, oil, battery and so on at the end of every drive."""
+    jobs = health.todo()
+    if not jobs:
+      return
+    self.state.update(step="차량 상태 읽기", done=0, total=len(jobs))
+    with Pool(health.PROCESSES, initializer=ingest.low_priority) as pool:
+      for i, (name, err) in enumerate(pool.imap_unordered(health.job, jobs), 1):
+        self.state["done"] = i
+        if err:
+          self.state["error"] = f"차량 상태 읽기 실패 {name}: {err}"
 
   def turn_memory(self):
     """Where the turns began, drive by drive, and the drives that came to a known corner again with the memory."""
@@ -339,6 +353,10 @@ async def trip_one(request):
   if data is None:
     raise web.HTTPNotFound()
   return packed(data)
+
+
+async def car_health(_):
+  return packed(await asyncio.to_thread(health.summary))
 
 
 async def memory(_):
@@ -698,7 +716,7 @@ def application():
     web.post("/api/sync/{what:check|start|stop}", sync_do),
     web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
-    web.get("/api/trip/{route}", trip_one), web.get("/api/memory", memory), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
+    web.get("/api/trip/{route}", trip_one), web.get("/api/health", car_health), web.get("/api/memory", memory), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),

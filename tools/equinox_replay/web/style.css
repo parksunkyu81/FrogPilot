@@ -268,3 +268,36 @@ button.main:hover:enabled { background: #2a74cc; }
 .corner .state.apart, .corner .state.learning { color: var(--ink-2); }
 .corner-turn { grid-template-columns: 90px 1fr 1.4fr auto; border-top: 1px solid var(--line); cursor: default; }
 #corners p.low { color: var(--warning); }
+
+/* 차량 점검 */
+#health-open { width: 100%; margin-top: 6px; }
+#health { width: min(1180px, 95vw); max-height: 94vh; }
+#health h3 { margin: 0; font-size: 13px; }
+#health-sum { font-size: 15px; }
+#health-sum small { display: block; margin-top: 2px; }
+#health .state { font-weight: 600; white-space: nowrap; }
+#health .state.ok { color: #4fd363; }
+#health .state.watch { color: var(--warning); }
+#health .state.bad { color: #ff6b6b; }
+#health-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; }
+#health-car > img { display: block; width: 100%; margin-bottom: 8px; }
+#health-tires { display: grid; grid-template: "a c b" 1fr "d c e" 1fr / minmax(0, 1fr) 132px minmax(0, 1fr); gap: 10px; margin-top: 6px; }
+#health-tires img { grid-area: c; width: 100%; align-self: center; }
+.tire { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; align-self: center; }
+.t0 { grid-area: a; } .t1 { grid-area: b; } .t2 { grid-area: d; } .t3 { grid-area: e; }
+.tire.watch { border-color: var(--warning); } .tire.watch b { color: var(--warning); }
+.tire.bad { border-color: var(--critical); } .tire.bad b { color: #ff6b6b; }
+#health-tires-note, .part-card p, .tire p { color: var(--ink-2); font-size: 12px; margin: 2px 0; }
+#health-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; align-content: start; }
+.part-card { background: var(--raised); border-radius: 8px; padding: 10px 12px; }
+.part-card h3 { display: flex; justify-content: space-between; }
+#health .value { color: var(--ink-2); font-size: 13px; }
+#health .value b { color: var(--ink); font-size: 30px; line-height: 1.25; font-weight: 600; margin-right: 5px; font-variant-numeric: tabular-nums; }
+.gauge { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; margin: 4px 0; }
+.gauge i { display: block; height: 100%; background: var(--s1); }
+.gauge.watch i { background: var(--warning); } .gauge.bad i { background: var(--critical); }
+.past { position: relative; height: 30px; margin-top: 6px; }
+.past svg { width: 100%; height: 100%; display: block; }
+.past polyline { fill: none; stroke: var(--s1); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.past i { position: absolute; width: 7px; height: 7px; margin: -3.5px; border-radius: 50%; background: var(--ink); pointer-events: none; }
+@media (max-width: 900px) { #health-body { grid-template-columns: minmax(0, 1fr); } }

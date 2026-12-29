@@ -17,6 +17,7 @@
       <button id="refresh" title="새 로그를 읽고 점수를 다시 계산합니다">새로고침</button>
     </div>
     <button id="sync-open" title="콤마3에서 이 PC에 없는 주행을 받습니다">콤마3에서 받기</button>
+    <button id="health-open" title="타이어 공기압, 연료, 엔진오일, 배터리 등 차의 상태를 봅니다">차량 점검</button>
     <div class="tabs" id="views" role="tablist">
       <button role="tab" id="view-play" aria-selected="true">주행 재생</button>
       <button role="tab" id="view-problems" aria-selected="false">문제점</button>
@@ -157,6 +158,20 @@
   <p id="sync-result" role="alert"></p>
   <p><small>콤마3가 정차 중일 때 로그와 영상을 읽기만 합니다. 이 PC에 이미 있는 것은 다시 받지 않습니다. 최근 주행부터 받고, 하나가 끝날 때마다 목록에 나옵니다. 이 창을 닫아도 계속 받습니다.</small></p>
 </dialog>
+<dialog id="health">
+  <header><h2>차량 점검</h2><button id="health-close">닫기</button></header>
+  <p id="health-sum" role="status"></p>
+  <div id="health-body" hidden>
+    <div id="health-car">
+      <img src="/web/car_side.svg" alt="메탈릭 그레이 이쿼녹스 2020 옆모습 그림">
+      <h3>타이어 공기압</h3>
+      <div id="health-tires"></div>
+      <p id="health-tires-note"></p>
+    </div>
+    <div id="health-cards"></div>
+  </div>
+  <p><small>지금 이 순간의 값이 아니라, 받아 둔 마지막 주행의 기록입니다. 엔진 경고등과 정비 이력은 기록에 없어 나오지 않습니다.</small></p>
+</dialog>
 <dialog id="check">
   <header><h2>ATC 검사표</h2>
     <div class="tabs" role="tablist">
@@ -180,6 +195,7 @@
 <script src="/web/map.js"></script>
 <script src="/web/check.js"></script>
 <script src="/web/memory.js"></script>
+<script src="/web/health.js"></script>
 <script src="/web/problems.js"></script>
 <script src="/web/sync.js"></script>
 <script>begin();</script>
