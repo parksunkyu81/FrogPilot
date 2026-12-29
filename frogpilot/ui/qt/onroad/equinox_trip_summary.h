@@ -5,9 +5,10 @@
 #include <QWidget>
 
 #include "common/params.h"
+#include "frogpilot/ui/qt/widgets/equinox_trip_stats.h"
 
-// Equinox custom: this drive's times, distance, fuel economy, fuel cost and fuel cut, at the
-// bottom in place of the HUD's turn-info box and road name while the car is in P, and for 30 s after the ignition goes
+// Equinox custom: this drive's times, distance, fuel economy, fuel cost, fuel cut and braking beside this week's and this month's, at the
+// bottom in place of the HUD's turn-info box, road name and map while the car is in P, and for 30 s after the ignition goes
 // off (the car is usually switched off within ten seconds of P). Gone at once in any
 // other gear, under an alert, or with a tap until the next P. The totals are
 // frogpilotCarState.equinoxTrip* (frogpilot/controls/lib/equinox_trip.py).
@@ -21,10 +22,12 @@ public:
     float distance_m = 0.0f;
     float fuel_l = 0.0f;    // 0 unknown
     float fuel_cut_s = 0.0f;  // moving without fuel, part of moving_s
+    int brakes = 0;           // times the driver pressed the brake
     float dpf_s = 0.0f;     // filter regeneration, 0 none
     bool dpf_on = false;    // and still going
   };
   static QStringList valuesOf(const Trip &trip, int won_per_liter);   // the last row, DPF, only after a regeneration
+  static QStringList valuesOf(const EquinoxTripTotals::Period &period);        // the same rows, with DPF
 
   // Between this and EquinoxHud, which leaves out what stood here while this is up
   static bool onScreen() { return on_screen_; }
@@ -45,7 +48,8 @@ private:
   Params params_;
 
   Trip trip_;
-  QStringList values_;
+  EquinoxTripTotals totals_;
+  QStringList values_, week_, month_;
   int won_per_liter_ = 0;
   bool was_started_ = false;
   bool equinox_ = false;
@@ -53,4 +57,5 @@ private:
   bool dismissed_ = false;
   double park_since_ = 0.0;
   double off_since_ = -1.0;
+  double totals_read_ = 0.0;
 };

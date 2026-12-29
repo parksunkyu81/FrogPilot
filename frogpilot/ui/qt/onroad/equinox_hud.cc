@@ -2022,6 +2022,7 @@ QRect EquinoxHud::routeMapBox() const {
 }
 
 void EquinoxHud::drawRouteMap(QPainter &p) {
+  if (EquinoxTripSummary::onScreen()) return;   // in P, with the other navigation boxes
   if (!data_.nda_fresh || fpsm_ == nullptr) return;
   route_map_.draw(p, routeMapBox(), (*fpsm_)["equinoxNavi"].getEquinoxNavi(), data_.lc_state, data_.lc_dir);
 }

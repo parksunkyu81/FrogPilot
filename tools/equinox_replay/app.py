@@ -356,6 +356,14 @@ async def trip_one(request):
   return packed(data)
 
 
+async def trip_history(request):
+  """?price=1785: won per liter for the drives that do not know theirs."""
+  price = request.query.get("price", "0")
+  if not price.isdigit() or int(price) > 9999:
+    raise web.HTTPBadRequest()
+  return packed(await asyncio.to_thread(trip.sums, int(price)))
+
+
 async def car_health(_):
   return packed(await asyncio.to_thread(health.summary))
 
@@ -725,7 +733,7 @@ def application():
     web.post("/api/sync/{what:check|start|stop}", sync_do),
     web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
-    web.get("/api/trip/{route}", trip_one), web.get("/api/health", car_health), web.post("/api/health/seen", car_seen), web.get("/api/memory", memory), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
+    web.get("/api/trip/{route}", trip_one), web.get("/api/history", trip_history), web.get("/api/health", car_health), web.post("/api/health/seen", car_seen), web.get("/api/memory", memory), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),

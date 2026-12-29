@@ -270,7 +270,15 @@ button.main:hover:enabled { background: #2a74cc; }
 #corners p.low { color: var(--warning); }
 
 /* 차량 점검 */
-#health-open { width: 100%; margin-top: 6px; }
+#health-open, #history-open { width: 100%; margin-top: 6px; }
+#history h3 { font-size: 13px; margin: 14px 0 4px; }
+#history-note { color: var(--ink-2); font-size: 12px; }
+#history-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+#history-tiles div { background: var(--raised); border-radius: 8px; padding: 10px 12px; }
+#history-tiles span, #history-tiles small { display: block; color: var(--ink-2); font-size: 12px; }
+#history-tiles b { font-size: 26px; line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; }
+#history-table { margin-top: 10px; overflow-x: auto; }
+#history-table td, #history-table th { white-space: nowrap; }
 #health { width: min(1180px, 95vw); max-height: 94vh; }
 #health h3 { margin: 0; font-size: 13px; }
 #health-sum { font-size: 15px; }

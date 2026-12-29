@@ -73,6 +73,7 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   equinoxTripDpfTime @43 :Float32;  # Equinox custom: this drive, s of filter regeneration, 0 none (equinox_dpf.py)
   equinoxFuelCut @44 :Bool;  # Equinox custom: the engine gets no fuel while coasting, held a little for the HUD (equinox_trip.py)
   equinoxTripFuelCutTime @45 :Float32;  # Equinox custom: this drive, s moving without fuel, part of equinoxTripMovingTime
+  equinoxTripBrakes @46 :UInt16;  # Equinox custom: this drive, times the driver pressed the brake while moving (equinox_trip.py)
 
   enum DoorLockStatus {
     unavailable @0;

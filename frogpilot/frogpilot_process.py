@@ -14,6 +14,7 @@ from openpilot.system.hardware import PC
 from openpilot.frogpilot.assets.theme_manager import ThemeManager
 from openpilot.frogpilot.common import frogpilot_api, frogpilot_backups, frogpilot_functions, frogpilot_paths, frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.frogpilot_planner import FrogPilotPlanner
+from openpilot.frogpilot.controls.lib import equinox_trip_history
 from openpilot.frogpilot.controls.lib.speed_limit_filler import upload_speed_limits
 from openpilot.frogpilot.system.frogpilot_stats import reset_stats, send_stats
 from openpilot.frogpilot.system.frogpilot_tracking import FrogPilotTracking
@@ -404,6 +405,9 @@ def frogpilot_thread():
   previous_update_checks_period = None
 
   frogpilot_paths.ERROR_LOG_PATH.unlink(missing_ok=True)
+
+  # Equinox custom: keeps every drive's totals, for the sums by week and month
+  threading.Thread(target=equinox_trip_history.run, args=(sm, Params(return_defaults=True)), daemon=True).start()
 
   while True:
     sm.update()

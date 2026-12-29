@@ -85,3 +85,19 @@ def test_fuel_cut_time_is_part_of_the_moving_time():
   cut(trip, 130, 10, True, can_valid=False)
   assert trip.moving_time == pytest.approx(100, abs=0.05)
   assert trip.fuel_cut_time == pytest.approx(20, abs=0.05)
+
+
+def test_brake_presses_count_once_and_only_while_moving():
+  trip = EquinoxTrip()
+  def brake(now, pressed, standstill=False, can_valid=True):
+    trip.update(now, 10.0, standstill, can_valid, 0, brake_pressed=pressed)
+  for i, pressed in enumerate([False, True, True, False, True, False]):
+    brake(i / 100, pressed)
+  assert trip.brakes == 2
+  brake(1.0, True, standstill=True)      # pressed at a standstill, and still held as the car creeps
+  brake(1.1, True)
+  assert trip.brakes == 2
+  brake(1.2, True, can_valid=False)
+  brake(1.3, False, can_valid=False)
+  brake(1.4, True)
+  assert trip.brakes == 2

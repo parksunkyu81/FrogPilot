@@ -10,6 +10,7 @@
 #include "selfdrive/ui/qt/widgets/prime.h"
 
 #include "frogpilot/ui/qt/onroad/equinox_trip_summary.h"
+#include "frogpilot/ui/qt/widgets/equinox_trip_stats.h"
 #include "frogpilot/ui/qt/widgets/drive_stats.h"
 #include "frogpilot/ui/qt/widgets/drive_summary.h"
 #include "frogpilot/ui/qt/widgets/model_review.h"
@@ -200,12 +201,21 @@ OffroadHome::OffroadHome(QWidget* parent) : QFrame(parent) {
     FrogPilotDriveSummary *drive_summary = new FrogPilotDriveSummary(this);
     left_widget->addWidget(drive_summary);
 
-    QObject::connect(drive_summary, &FrogPilotDriveSummary::panelClosed, [left_widget]() {
-      left_widget->setCurrentIndex(0);
-    });
-
     FrogPilotModelReview *model_review = new FrogPilotModelReview(this);
     left_widget->addWidget(model_review);
+
+    // Equinox custom: its own trip history stands here instead of comma's statistics, and at once after a drive
+    const int equinox_stats = left_widget->addWidget(new EquinoxTripStats(this));
+    auto home_panel = [equinox_stats]() {
+      return frogpilotUIState()->frogpilot_scene.frogpilot_toggles.value(QLatin1String("equinox_hud")).toBool() ? equinox_stats : 0;
+    };
+    QObject::connect(frogpilotUIState(), &FrogPilotUIState::togglesUpdated, this, [=]() {
+      if (left_widget->currentIndex() == 0 || left_widget->currentIndex() == equinox_stats) left_widget->setCurrentIndex(home_panel());
+    });
+
+    QObject::connect(drive_summary, &FrogPilotDriveSummary::panelClosed, [=]() {
+      left_widget->setCurrentIndex(home_panel());
+    });
 
     QObject::connect(model_review, &FrogPilotModelReview::driveRated, [left_widget]() {
       left_widget->setCurrentIndex(1);
@@ -239,10 +249,10 @@ OffroadHome::OffroadHome(QWidget* parent) : QFrame(parent) {
     QObject::connect(random_events_summary, &FrogPilotDriveSummary::panelClosed, [right_stack]() {
       right_stack->setCurrentIndex(0);
     });
-    QObject::connect(uiState(), &UIState::offroadTransition, [left_widget, model_review, right_stack](bool offroad) {
+    QObject::connect(uiState(), &UIState::offroadTransition, [left_widget, model_review, right_stack, home_panel](bool offroad) {
       static bool previously_onroad = false;
       if (offroad && previously_onroad) {
-        left_widget->setCurrentIndex(model_review->reviewReady() ? 2 : 1);
+        left_widget->setCurrentIndex(model_review->reviewReady() ? 2 : std::max(1, home_panel()));
         if (frogpilotUIState()->frogpilot_scene.frogpilot_toggles.value("random_events").toBool()) {
           right_stack->setCurrentIndex(1);
         }

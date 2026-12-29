@@ -17,6 +17,7 @@
       <button id="refresh" title="새 로그를 읽고 점수를 다시 계산합니다">새로고침</button>
     </div>
     <button id="sync-open" title="콤마3에서 이 PC에 없는 주행을 받습니다">콤마3에서 받기</button>
+    <button id="history-open" title="주행을 모아 주별, 월별 연비와 연료비, 퓨얼컷, 브레이크 횟수를 봅니다">운행 기록</button>
     <button id="health-open" title="타이어 공기압, 연료, 엔진오일, 배터리 등 차의 상태를 봅니다">차량 점검</button>
     <div class="tabs" id="views" role="tablist">
       <button role="tab" id="view-play" aria-selected="true">주행 재생</button>
@@ -141,6 +142,18 @@
   <canvas id="trend-chart" height="260"></canvas>
   <div id="trend-table"></div>
 </dialog>
+<dialog id="history">
+  <header><h2>운행 기록</h2><button id="history-close">닫기</button></header>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="history-week" aria-selected="true">주간</button>
+    <button role="tab" id="history-month" aria-selected="false">월간</button>
+  </div>
+  <p id="history-note" role="status"></p>
+  <div id="history-tiles"></div>
+  <h3 id="history-title"></h3>
+  <canvas id="history-chart" height="190"></canvas>
+  <div id="history-table"></div>
+</dialog>
 <dialog id="sync">
   <header><h2>콤마3에서 받기</h2><button id="sync-close">닫기</button></header>
   <p id="sync-where" role="status"></p>
@@ -204,6 +217,7 @@
 <script src="/web/map.js"></script>
 <script src="/web/check.js"></script>
 <script src="/web/memory.js"></script>
+<script src="/web/history.js"></script>
 <script src="/web/health.js"></script>
 <script src="/web/problems.js"></script>
 <script src="/web/sync.js"></script>

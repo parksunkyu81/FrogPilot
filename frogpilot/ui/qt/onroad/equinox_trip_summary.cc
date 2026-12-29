@@ -12,10 +12,14 @@
 #include "selfdrive/ui/ui.h"
 #include "frogpilot/ui/frogpilot_ui.h"
 
-static constexpr int BOX_W = 640;
-static constexpr int HEAD_H = 78;
-static constexpr int ROW_H = 88;
-static constexpr int PAD = 38;
+static constexpr int PAD = 30;
+static constexpr int LABEL_W = 240;
+static constexpr int TRIP_W = 310;
+static constexpr int PERIOD_W = 230;               // this week, this month
+static constexpr int BOX_W = 2 * PAD + LABEL_W + TRIP_W + 2 * PERIOD_W;
+static constexpr int HEAD_H = 72;
+static constexpr int COLUMN_H = 52;                // the columns' names
+static constexpr int ROW_H = 70;                   // with all nine rows it still ends below the CAPTURE button
 static constexpr int RADIUS = 24;
 static constexpr int BOTTOM_MARGIN = 53;           // the speed panel's, before the HUD has said where
 
@@ -24,15 +28,15 @@ static constexpr double AFTER_OFF_MS = 30000.0;
 static constexpr float MIN_DISTANCE_M = 50.0f;     // not in P before setting off
 static constexpr float MIN_FUEL_L = 0.005f;
 
-static const char *const ROWS[] = {"총 운행 시간", "정지 시간", "운행 시간", "주행 거리", "연비", "연료비", "퓨얼컷", "DPF 재생"};
-static constexpr int N_ROWS = 8;
+static const char *const ROWS[] = {"총 운행 시간", "정지 시간", "운행 시간", "주행 거리", "연비", "연료비", "퓨얼컷", "브레이크 /10km", "DPF 재생"};
+static constexpr int N_ROWS = 9;
 static constexpr int DPF_ROW = N_ROWS - 1;
 
 bool EquinoxTripSummary::on_screen_ = false;
 QPoint EquinoxTripSummary::bottom_centre_;
 
 EquinoxTripSummary::EquinoxTripSummary(QWidget *parent, QWidget *sidebar) : QWidget(parent), sidebar_(sidebar) {
-  setFixedSize(BOX_W, HEAD_H + DPF_ROW * ROW_H);
+  setFixedSize(BOX_W, HEAD_H + COLUMN_H + DPF_ROW * ROW_H);
   setVisible(false);
   QObject::connect(uiState(), &UIState::uiUpdate, this, [this]() { updateState(); });
 }
@@ -65,12 +69,30 @@ QStringList EquinoxTripSummary::valuesOf(const Trip &trip, int won_per_liter) {
     fuel_known ? QString::number(trip.distance_m / 1000.0f / trip.fuel_l, 'f', 1) + " km/L" : QString("--"),
     fuel_known ? QString("%1(%2 L)").arg(cost, QString::number(trip.fuel_l, 'f', 1)) : QString("--"),
     QString("%1(%2%)").arg(cutText(static_cast<int>(trip.fuel_cut_s))).arg(cut_pct),
+    equinoxTimes(trip.distance_m > 0.0f ? 10000.0f * trip.brakes / trip.distance_m : -1.0f),
   };
   if (trip.dpf_s > 0.0f) {
     const int minutes = static_cast<int>(trip.dpf_s / 60.0f);
     values << QString(trip.dpf_on ? "동작 중(%1)" : "동작함(%1)").arg(minutes > 0 ? minutesText(minutes) : QString("1분 미만"));
   }
   return values;
+}
+
+QStringList EquinoxTripSummary::valuesOf(const EquinoxTripTotals::Period &period) {
+  if (period.drives == 0) return QStringList(QVector<QString>(N_ROWS, "--").toList());
+  const int total = static_cast<int>(period.total_s / 60.0f);
+  const int moving = std::min(total, static_cast<int>(std::lround(period.moving_s / 60.0f)));
+  return {
+    minutesText(total),
+    minutesText(total - moving),
+    minutesText(moving),
+    QString::number(period.distance_m / 1000.0f, 'f', period.distance_m < 100000.0f ? 1 : 0) + " km",
+    equinoxKmPerLiter(period.km_l),
+    equinoxWon(period.won),
+    equinoxPercent(period.cut_pct),
+    equinoxTimes(period.brakes_10km),
+    minutesText(static_cast<int>(period.dpf_s / 60.0f)),
+  };
 }
 
 void EquinoxTripSummary::updateState() {
@@ -96,6 +118,7 @@ void EquinoxTripSummary::updateState() {
       trip_.distance_m = fp_car_state.getEquinoxTripDistance();
       trip_.fuel_l = fp_car_state.getEquinoxTripFuel();
       trip_.fuel_cut_s = fp_car_state.getEquinoxTripFuelCutTime();
+      trip_.brakes = fp_car_state.getEquinoxTripBrakes();
       trip_.dpf_s = fp_car_state.getEquinoxTripDpfTime();
       trip_.dpf_on = fp_car_state.getEquinoxDpfRegen() == 2;
       // startedMonoTime is hardwared's time.monotonic(), 0 while offroad
@@ -130,17 +153,29 @@ void EquinoxTripSummary::present() {
   if (!isVisible()) won_per_liter_ = params_.getInt("EquinoxFuelPrice");
 
   const QStringList values = valuesOf(trip_, won_per_liter_);
-  if (values.size() != values_.size()) setFixedSize(BOX_W, HEAD_H + values.size() * ROW_H);
+  if (values.size() != values_.size()) setFixedSize(BOX_W, HEAD_H + COLUMN_H + values.size() * ROW_H);
+
+  // The car writes them down again as it comes into P, a moment before this shows
+  const double now = millis_since_boot();
+  bool changed = false;
+  if (!isVisible() || now - totals_read_ >= 1000.0) {
+    totals_read_ = now;
+    changed = totals_.refresh();
+    if (changed || week_.isEmpty()) {
+      week_ = valuesOf(totals_.week);
+      month_ = valuesOf(totals_.month);
+    }
+  }
 
   const int left = sidebar_->isVisible() ? sidebar_->width() : 0;
-  QPoint at((left + parentWidget()->width()) / 2, parentWidget()->height() - BOTTOM_MARGIN);
-  if (!bottom_centre_.isNull()) at = parentWidget()->mapFromGlobal(bottom_centre_);
-  move(std::clamp(at.x() - width() / 2, left, parentWidget()->width() - width()), at.y() - height());
+  const int bottom = bottom_centre_.isNull() ? parentWidget()->height() - BOTTOM_MARGIN : parentWidget()->mapFromGlobal(bottom_centre_).y();
+  // In the middle of the screen, not of the turn-info box: that one moves with what stands beside it
+  move((left + parentWidget()->width() - width()) / 2, bottom - height());
 
   // Switching between the driving screen and home raises that page
   if (parentWidget()->children().last() != this) raise();
 
-  if (values != values_) {
+  if (changed || values != values_) {
     values_ = values;
     update();
   }
@@ -161,7 +196,7 @@ void EquinoxTripSummary::paintEvent(QPaintEvent *event) {
   QPainterPath box;
   box.addRoundedRect(QRectF(rect()), RADIUS, RADIUS);
   p.setClipPath(box);
-  p.fillRect(rect(), QColor(17, 17, 17, 240));
+  p.fillRect(rect(), Qt::black);
   p.fillRect(QRect(0, 0, width(), HEAD_H), QColor(25, 75, 165));
 
   auto font = [](int size) {
@@ -175,15 +210,30 @@ void EquinoxTripSummary::paintEvent(QPaintEvent *event) {
   p.drawText(QRect(0, 0, width(), HEAD_H), Qt::AlignCenter, "운행 요약");
 
   const QColor value_colors[N_ROWS] = {Qt::white, QColor(255, 185, 15), QColor(124, 255, 124), Qt::white, Qt::white, Qt::white,
-                                        QColor(124, 255, 124), QColor(255, 150, 30)};
+                                        QColor(124, 255, 124), Qt::white, QColor(255, 150, 30)};
+  const QColor grey(201, 206, 211);
+  const int trip_left = PAD + LABEL_W, week_left = trip_left + TRIP_W, month_left = week_left + PERIOD_W;
+  auto cell = [&p](int left, int w, int top, int h, const QString &text) {
+    p.drawText(QRect(left, top, w, h), Qt::AlignCenter, text);
+  };
+  p.setFont(font(32));
+  p.setPen(grey);
+  cell(trip_left, TRIP_W, HEAD_H, COLUMN_H, "이번 운행");
+  cell(week_left, PERIOD_W, HEAD_H, COLUMN_H, "이번 주");
+  cell(month_left, PERIOD_W, HEAD_H, COLUMN_H, "이번 달");
+
   for (int i = 0; i < N_ROWS && i < values_.size(); i++) {
-    const QRect row(PAD, HEAD_H + i * ROW_H, width() - 2 * PAD, ROW_H);
-    if (i > 0) p.fillRect(QRect(PAD, row.top(), row.width(), 2), QColor(255, 255, 255, 45));
-    p.setFont(font(38));
-    p.setPen(QColor(201, 206, 211));
-    p.drawText(row, Qt::AlignLeft | Qt::AlignVCenter, ROWS[i]);
-    p.setFont(font(48));
+    const int top = HEAD_H + COLUMN_H + i * ROW_H;
+    p.fillRect(QRect(PAD, top, width() - 2 * PAD, 2), QColor(255, 255, 255, 45));
+    p.setFont(font(34));
+    p.setPen(grey);
+    p.drawText(QRect(PAD, top, LABEL_W, ROW_H), Qt::AlignLeft | Qt::AlignVCenter, ROWS[i]);
+    p.setFont(font(40));
     p.setPen(value_colors[i]);
-    p.drawText(row, Qt::AlignRight | Qt::AlignVCenter, values_[i]);
+    cell(trip_left, TRIP_W, top, ROW_H, values_[i]);
+    p.setFont(font(36));
+    p.setPen(QColor(225, 228, 231));
+    cell(week_left, PERIOD_W, top, ROW_H, week_[i]);
+    cell(month_left, PERIOD_W, top, ROW_H, month_[i]);
   }
 }
