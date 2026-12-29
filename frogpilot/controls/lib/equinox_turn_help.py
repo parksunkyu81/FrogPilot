@@ -155,17 +155,22 @@ def plan_floor(direction, desired_curvature, v_ego, roll, torque_from_lateral_ac
 # Only this turn's own point counts, and a turn that came near stays near until it is over: on 2026-12-24 (00000040
 # 867 s) the point passed 45 m before the junction and the instruction moved on to a left turn 149 m ahead. That
 # distance was taken for the right turn still latched, and the car steered left for 3 s just before it.
+# A turn the memory started (equinox_turn_memory.py) is far until the place where the car turned before is TURN_KNOWN_NEAR_M ahead. It
+# counted as near from its start, 18-30 m before that place: on 2026-12-29 (0000005e 1314 s) the lane bent to the right before a left turn,
+# the car went straight on, and the driver pushed it back into the lane, which cancelled the turn.
 TURN_FAR_LAT_ACCEL = 0.4         # m/s^2
+TURN_KNOWN_NEAR_M = 10.0
 TURN_RELEASE_LAT_JERK = 0.4      # m/s^3
 TURN_RELEASE_S = 3.0             # the limit is gone after this
 TURN_PULSE_GAP_S = 0.2           # the desire drops to none for 0.1 s when it is pulsed again: keep the hold through it
 TURN_LIMIT_MIN_SPEED = 3.0       # m/s, for lateral accel -> curvature
 
 
-def turn_is_far(atc_type, atc_dist, start_m, turn_dir):
-  """The navigation point of a turn to this side is known and still further out than where the turn can begin."""
+def turn_is_far(atc_type, atc_dist, start_m, turn_dir, known_m=None):
+  """The navigation point of a turn to this side is known and still further out than where the turn can begin.
+  known_m: metres to where the car began this turn before, while the memory says to start it."""
   side = ("turn left", "atc left") if turn_dir < 0.0 else ("turn right", "atc right")
-  return turn_dir != 0.0 and atc_type.startswith(side) and atc_dist > start_m
+  return turn_dir != 0.0 and atc_type.startswith(side) and atc_dist > start_m and (known_m is None or known_m > TURN_KNOWN_NEAR_M)
 
 
 class EquinoxTurnOppositeLimit:

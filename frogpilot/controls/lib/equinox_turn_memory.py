@@ -4,7 +4,8 @@
 docs/equinox/turn_memory_design.md. The turn desire starts a set distance before the navigation's point, but that point is not where a
 car starts to turn: 14 m off at the median, and at some corners the desire came as the driver was turning already. Where the car turned
 there before is known to about 3 m. So at a corner it knows, the memory says when the car is lead_m(v) before that place:
-equinoxNavi.turnMemoryStart, with which equinox_desire.py starts the turn although the navigation's distance is still too long.
+equinoxNavi.turnMemoryStart, with which equinox_desire.py starts the turn although the navigation's distance is still too long, up to
+SOONER_MAX_M sooner than that distance would.
 
 It only ever starts the turn desire sooner, never later, and only with the driver's blinker on. How far the car steers stays the camera
 model's: following the way driven before was tried and was worse (the design document, section 2).
@@ -52,8 +53,16 @@ SPREAD_M = 6.                      # they have to agree: half of them within thi
 # *** when to start ***
 LEAD_BASE_M, LEAD_S, LEAD_MIN_M, LEAD_MAX_M = 12., 2., 18., 30.
 LATE_M = 8.                        # still said this far after the place
+# 2026-12-29 (0000005e, the first drive with it On): it started two left turns 21 and 19 m sooner than the navigation's distance would have,
+# 40 m before the car turned, and the driver pushed one back. In the replay of every drive (knowing only the drives before) this limit
+# and NAV_MATCH_M leave 7 of the 8 late turns it had helped, and no signal it brings comes over 30 m before the car turns. Starting only
+# where turn_start_m would be late was tried too: it left 2 of the 8, as the turn can also start late for other reasons.
+SOONER_MAX_M = 10.                 # no further than this before turn_start_m
 NAV_MAX_M = 100.
-NAV_MATCH_M = 30.                  # the navigation's point lies where it lay before: it is this turn
+# The navigation's point has to lie where it lay before. It is this turn then, and the place is right: at both of those turns the point was
+# 11-12 m further out than before and the place 12 m too early. 83 turns at known corners, 2026-11..12, 20 m before the place: with 30 m the place was more than
+# 8 m too early at 3 of them and 90% were within 12.8 m; with 10 m at none of 69, and 9.9 m.
+NAV_MATCH_M = 10.
 SPEED_MAX = 38 / 3.6               # a turn desire ends at 40 km/h (TURN_ABORT_SPEED)
 
 # *** a turn was made ***
@@ -278,7 +287,7 @@ class TurnMemory:
         self.here = {"corner": corner, "said": None, "used": False, "push_t": 0.}
       self.here["at"] = self.d + left
       self.left = left
-      if s.v <= SPEED_MAX and -LATE_M < left <= lead_m(s.v):
+      if s.v <= SPEED_MAX and -LATE_M < left <= lead_m(s.v) and s.dist <= turn_start_m(s.v, right=side == RIGHT) + SOONER_MAX_M:
         self.here["said"] = self.d if self.here["said"] is None else self.here["said"]
         self.go = START[side] if self.mode == ON else 0
     if self.here is not None:

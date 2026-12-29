@@ -9,6 +9,7 @@ import pytest
 
 from cereal import log
 from openpilot.frogpilot.controls.lib import equinox_turn_memory as tm
+from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
 from openpilot.frogpilot.controls.lib.equinox_turn_memory import LEFT, RIGHT, Memory, TurnMemory, record
 
 DT, V = .05, 8.
@@ -73,29 +74,46 @@ def test_a_corner_is_learned_where_the_car_turned(side, nav):
 
 
 @pytest.mark.parametrize("side", [LEFT, RIGHT])
-@pytest.mark.parametrize("nav", [10., 30.])
+@pytest.mark.parametrize("nav", [10., 25., 35.])
 def test_it_says_when_from_the_second_turn_on(side, nav):
   turns = learned(1, side=side, nav=nav)
   assert not again(turns, side=side, nav=nav)                 # once is not enough
   said = again(turns, side=side, nav=nav)
-  assert abs(max(said) - tm.lead_m(V)) < 3. and min(said) > -tm.LATE_M - 3.
+  assert abs(max(said) - min(tm.lead_m(V), turn_start_m(V, right=side == RIGHT) + tm.SOONER_MAX_M - nav)) < 3. and min(said) > -tm.LATE_M - 3.
   e = turns.events[-1]
-  assert e["event"] == "turn" and e["turns"] == 2 and abs(e["off"]) < 2. and e["said"] > 20. and not e["used"] and e["learned"]
+  assert e["event"] == "turn" and e["turns"] == 2 and abs(e["off"]) < 2. and e["said"] > 6. and not e["used"] and e["learned"]
+
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+@pytest.mark.parametrize("nav", [-10., 10., 40.])
+def test_never_much_sooner_than_the_navigations_distance(side, nav):
+  turns = learned(3, side=side, nav=nav)
+  said = again(turns, side=side, nav=nav)
+  assert max(said) + nav < turn_start_m(V, right=side == RIGHT) + tm.SOONER_MAX_M + 1.
+
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+@pytest.mark.parametrize("further, known", [(6., True), (15., False), (-6., True), (-15., False)])
+def test_the_navigations_point_has_to_lie_where_it_lay(side, further, known):
+  """15 m elsewhere: the place it remembers is as doubtful as the point (0000005e 1337 s)."""
+  turns = learned(3, side=side, nav=40.)
+  assert bool(again(turns, side=side, nav=40. + further)) == known
+  assert (turns.events[-1]["turns"] == 3) == known
 
 
 @pytest.mark.parametrize("mode", [tm.LOG, tm.OFF])
 def test_only_when_on_it_says_so(mode):
-  turns = learned()
+  turns = learned(nav=35.)
   turns.mode = mode
-  assert not again(turns)
+  assert not again(turns, nav=35.)
   if mode == tm.LOG:
-    assert turns.events[-1]["said"] > 20.                    # and it is written down
+    assert turns.events[-1]["said"] > 10.                    # and it is written down
 
 
 @pytest.mark.parametrize("why", [{"gps": False}, {"error": 20.}, {"aside": 60.}, {"info": 0}, {"info": 1}, {"info": 3}, {"nav": 60.}, {"v": 12.}])
 def test_it_stays_silent(why):
   """No fix, a poor one, another road, no turn, the other side, a fork, another point of the navigation, too fast."""
-  assert again(learned(3)) and not again(learned(3), **why)
+  assert again(learned(3, nav=35.), nav=35.) and not again(learned(3, nav=35.), **{"nav": 35., **why})
 
 
 def test_turns_that_do_not_agree_are_not_used():
@@ -114,12 +132,12 @@ def test_the_middle_of_the_newest_turns():
 
 
 def test_corners_far_away_cost_nothing(monkeypatch):
-  turns = learned(2)
+  turns = learned(2, nav=35.)
   for i in range(1, 300):
     turns.memory._file({"v": 1, "side": RIGHT, "when": 0, "la": LA + i * .003, "lo": LO, "h": 0., "nav": 10.})
   looked, whole = [], tm._seen_from
   monkeypatch.setattr(tm, "_seen_from", lambda *a: (looked.append(1), whole(*a))[1])
-  assert len(turns.memory.corners) == 300 and again(turns)
+  assert len(turns.memory.corners) == 300 and again(turns, nav=35.)
   assert len(looked) < 500                     # one corner on some 300 frames, not 300 corners
 
 
@@ -131,8 +149,8 @@ def test_no_turn_teaches_nothing():
 
 @pytest.mark.parametrize("side", [LEFT, RIGHT])
 def test_pushing_back_forgets_the_corner(side):
-  turns = learned(3, side=side, nav=40.)
-  assert again(turns, side=side, nav=40., latch=True, push_at=.3)
+  turns = learned(3, side=side, nav=33.)
+  assert again(turns, side=side, nav=33., latch=True, push_at=.3)
   assert turns.events[0] == {**turns.events[0], "event": "forgot", "why": "pushed back"} and not turns.memory.corners[0].ready
 
 

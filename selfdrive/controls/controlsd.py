@@ -231,9 +231,9 @@ class Controls:
       if CC.latActive:
         fp_model, navi = self.sm['frogpilotModelV2'], self.sm['equinoxNavi']
         turn_dir = turn_dir_from_desire(fp_model.equinoxDesire)
+        known_m = navi.turnMemoryDist if navi.turnMemoryStart == (1 if turn_dir < 0.0 else 2) else None   # equinox_turn_memory.py
         far = (turn_dir != 0.0 and navi_fresh(self.sm, time.monotonic()) and
-               navi.turnMemoryStart != (1 if turn_dir < 0.0 else 2) and  # a known corner is this close (equinox_turn_memory.py)
-               turn_is_far(str(navi.atcType), navi.xDistToTurn, turn_start_m(CS.vEgo, right=turn_dir > 0.0), turn_dir))
+               turn_is_far(str(navi.atcType), navi.xDistToTurn, turn_start_m(CS.vEgo, right=turn_dir > 0.0), turn_dir, known_m))
         new_desired_curvature = self.equinox_turn_limit.update(new_desired_curvature, CS.vEgo, turn_dir, far,
                                                                str(fp_model.equinoxTurnEndReason) == "cancel", fp_model.equinoxTurnLatched != 0)
       else:

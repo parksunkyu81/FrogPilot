@@ -53,6 +53,20 @@ def test_far_only_with_a_navigation_turn_ahead():
   assert not th.turn_is_far("atc left", 149., start, 1.) and not th.turn_is_far("turn right prepare", 149., start, -1.)   # the next turn
 
 
+@pytest.mark.parametrize("side", [1., -1.])
+def test_a_turn_the_memory_started_may_follow_the_lane_until_its_place(side):
+  """0000005e 1314 s: 29 m before the place, the point 56 m ahead and the lane bending the other way."""
+  v = 36. / 3.6
+  atc, start = "turn right" if side > 0 else "turn left", turn_start_m(v, right=side > 0)
+  far = lambda known: th.turn_is_far(atc, 56., start, side, known)
+  assert far(29.) and far(None) and not far(th.TURN_KNOWN_NEAR_M) and not far(-3.)
+  assert not th.turn_is_far(atc, start - 1., start, side, 29.)          # near by the navigation's distance: near
+  limit = th.EquinoxTurnOppositeLimit()
+  assert max(run(limit, 1., side, side, far=far(29.), v=v)) == pytest.approx(th.TURN_FAR_LAT_ACCEL)
+  assert max(run(limit, 1., side, side, far=far(9.), v=v)) == 0.
+  assert max(run(limit, 1., side, side, far=far(29.), v=v)) == 0.       # and it stays near
+
+
 def test_standstill_is_finite():
   assert abs(th.EquinoxTurnOppositeLimit().update(-AWAY, 0., 1., True, False, True)) <= AWAY
 
