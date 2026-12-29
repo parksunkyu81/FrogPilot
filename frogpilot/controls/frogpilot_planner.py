@@ -17,6 +17,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import A_CHANGE_COST, DANGER_ZONE_COST, J_EGO_COST, STOP_DISTANCE
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.controls.lib import equinox_brake_places
 from openpilot.frogpilot.controls.lib.conditional_experimental_mode import ConditionalExperimentalMode
 from openpilot.frogpilot.controls.lib.equinox_coast_learner import PARAM_KEY as EQUINOX_COAST_PARAM, EquinoxCoastLearner
 from openpilot.frogpilot.controls.lib.equinox_engine_brake import EquinoxEngineBrake
@@ -92,11 +93,19 @@ class FrogPilotPlanner:
     except Exception:
       cloudlog.exception("equinox_engine_brake: not loaded")
       self.equinox_engine_brake = None
+    # Equinox custom: where the driver braked on the drives before, a cue for it (docs/equinox/brake_places_design.md). The bench keeps nothing
+    self.equinox_brake_places = None if equinox_bench or self.equinox_engine_brake is None else equinox_brake_places.BrakePlaces().start()
 
   @property
   def equinox_pedal_eased(self):
     # Equinox custom: engine braking really holds the pedal down, or did a moment ago. The learners skip the driver's gas then
     return self.equinox_engine_brake is not None and self.equinox_engine_brake.eased_recently(time.monotonic())
+
+  def update_equinox_brake_places(self, v_ego, sm, frogpilot_toggles):
+    car_state, engine_brake = sm["carState"], self.equinox_engine_brake
+    self.equinox_brake_places.update(time.monotonic(), time.time(), frogpilot_toggles.equinox_brake_places, v_ego, car_state.brakePressed,
+                                     car_state.gasPressed, equinox_brake_places.read_gps(sm, self.gps_location_service), cue=engine_brake.place_cue,
+                                     eased=engine_brake.place_leads and sm["frogpilotCarState"].equinoxEbHolding, prob=engine_brake.prob)
 
   def update_equinox_engine_brake(self, long_control_active, v_ego, sm, frogpilot_toggles):
     car_state, model, radar = sm["carState"], sm["modelV2"], sm["radarState"]
@@ -114,7 +123,8 @@ class FrogPilotPlanner:
       sm["longitudinalPlan"].aTarget, lead_one, lead_two, leads_v3, list(model.velocity.t), list(model.velocity.x),
       model.action.desiredAcceleration, list(predictions.brakeDisengageProbs), list(predictions.gasDisengageProbs),
       list(predictions.brake3MetersPerSecondSquaredProbs), sm["carOutput"].actuatorsOutput.gas, self.equinox_coast.coast_decel,
-      held=sm["frogpilotCarState"].equinoxEbHolding)
+      held=sm["frogpilotCarState"].equinoxEbHolding, place=self.equinox_brake_places.strength if self.equinox_brake_places is not None else 0.,
+      use_place=frogpilot_toggles.equinox_brake_places == equinox_brake_places.ON)
 
   def update(self, now, time_validated, sm, frogpilot_toggles):
     self.accel_pressed = sm["frogpilotCarState"].accelPressCount > self.accel_press_count
@@ -182,6 +192,14 @@ class FrogPilotPlanner:
       except Exception:
         cloudlog.exception("equinox_stop_coast: shadow disabled")
         self.equinox_stop_coast = None
+
+    # Equinox custom: the places the driver brakes at. A failure ends them for the drive and nothing else
+    if frogpilot_toggles.equinox_pedal and self.equinox_brake_places is not None and self.equinox_engine_brake is not None:
+      try:
+        self.update_equinox_brake_places(v_ego, sm, frogpilot_toggles)
+      except Exception:
+        cloudlog.exception("equinox_brake_places: disabled")
+        self.equinox_brake_places = None
 
     # Equinox custom: engine braking. A failure turns it off for the drive (no pedal ceiling)
     if frogpilot_toggles.equinox_pedal and self.equinox_engine_brake is not None:

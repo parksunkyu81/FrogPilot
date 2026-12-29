@@ -3325,6 +3325,22 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>&lt;b&gt;브레이크를 밟을 것 같을 때 콤마 페달을 미리 살짝 줄여, 엔진브레이크가 감속을 일부 맡게 합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;D 기어로 25 km/h 이상 달릴 때, 주행 모델과 앞차의 움직임으로 보아 약 3초 안에 브레이크를 밟을 것 같으면 동작합니다. "편안한"은 더 가속하지 않기만 하고, "균형"은 페달을 최대 35%까지, "적극"은 최대 50%까지 줄이며 조금 더 오래 유지합니다. 이 기능이 페달을 완전히 떼는 일은 없으며, 가스나 브레이크를 밟거나 앞차가 멀어지면 풀립니다. 브레이크등은 켜지지 않고, 브레이크는 여전히 운전자가 밟습니다. 끄기에서는 기록만 합니다.</translation>
     </message>
     <message>
+        <source>Log Only</source>
+        <translation>기록만</translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation>켜기</translation>
+    </message>
+    <message>
+        <source>Remembered Braking Places</source>
+        <translation>자주 감속하는 곳 기억</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Remember where you brake on the roads you drive often, so engine braking starts there earlier.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Log Only" (the default) learns and writes down what it would have done; driving stays as it is. "On": where you braked on most of at least two earlier drives, and the driving model sees some chance of it too, "Comma Pedal Engine Braking" starts up to about 8 seconds before the place, as strong as set there. It needs that setting to be on, GPS, D and 25 km/h or more. It never takes the pedal fully off and lets go when you press a pedal. Braking is still yours. The places stay on this device.</source>
+        <translation>&lt;b&gt;자주 다니는 길에서 브레이크를 밟던 곳을 기억해, 그곳에서 엔진브레이크를 더 일찍 시작합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"기록만"(기본값)은 배우고, 켰다면 어떻게 했을지 적기만 합니다. 주행은 그대로입니다. "켜기"는 전에 두 번 이상 지나며 대부분 브레이크를 밟았던 곳이고 주행 모델도 브레이크 가능성을 조금이라도 볼 때, 그곳 약 8초 앞부터 "콤마 페달 엔진브레이크"를 거기서 정한 세기로 시작합니다. 그 설정이 켜져 있어야 하고, GPS와 D 기어, 25 km/h 이상이 필요합니다. 페달을 완전히 떼는 일은 없으며, 가스나 브레이크를 밟으면 풀립니다. 브레이크는 여전히 운전자가 밟습니다. 기억한 장소는 이 기기에만 저장됩니다.</translation>
+    </message>
+    <message>
         <source>Balanced</source>
         <translation>균형</translation>
     </message>

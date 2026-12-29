@@ -7,7 +7,9 @@ import json
 import math
 import os
 import sys
+import tempfile
 import types
+from pathlib import Path
 
 import carcode
 from config import REPO
@@ -111,7 +113,9 @@ def run_file(path, rev):
     for case in cases(f):
       patch = MonkeyPatch()
       try:
-        f(**case, **({"monkeypatch": patch} if "monkeypatch" in wants else {}))
+        with tempfile.TemporaryDirectory() as folder:
+          given = {"monkeypatch": patch, "tmp_path": Path(folder)}
+          f(**case, **{k: v for k, v in given.items() if k in wants})
         out["passed"] += 1
       except Exception as e:
         out["failed"].append(f"{name}{case or ''}: {e!r}"[:300])

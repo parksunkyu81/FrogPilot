@@ -10,6 +10,7 @@ This module decides the strength s (0..1), 20 Hz in the planner:
   s = max((p - 0.15) / 0.35, (r - 0.45) / 0.75), filtered
   p counts from 0.40 instead while the plan accelerates with no lead within 4 s. The car's own acceleration raises p, so
   at 0.15 the ceiling switched itself on and off every 2 s on an empty road (12-24 evening drives). r is unchanged.
+  Places the driver braked at before (equinox_brake_places.py) are one more cue: s = the place's strength while p >= PLACE_PROB.
   It starts over s = 0.15 (p over 0.20, or 0.45 on that free road; r over 0.56) and ends under 0.05.
 The GM carcontroller turns it into a pedal ceiling, hold pedal x (1 - depth x s), and controlsd keeps the accel
 integrator from winding up under it. The ceiling can only lower the pedal.
@@ -44,6 +45,9 @@ FREE_P_START = 0.40         # in place of P_RANGE[0] while accelerating on a fre
 FREE_GAP_S = 4.
 FREE_PLAN_ACCEL = 0.1       # m/s^2
 MIN_SPEED_MS = 25. / 3.6
+# The driver braked here on most of the drives before: counts once the model sees some chance too. Replay of 12-26..29: with it the place saves
+# 5.1 % more friction energy for 30 s an engaged hour; a lower P_RANGE alone costs 77 s for that (docs/equinox/brake_places_design.md)
+PLACE_PROB = 0.12
 LEAD_OPENING_MS = 0.5       # the lead is pulling away: catching up has the pedal (equinox_catch_up.py)
 
 GRAVITY = 9.81
@@ -128,6 +132,8 @@ class EquinoxEngineBrake:
     self.ratio = 0.
     self.depth = 0.
     self.active = False       # the pedal ceiling is in force
+    self.place_cue = False    # a place the driver brakes at asks for engine braking, whether it is used or only logged
+    self.place_leads = False  # ... it is used and asks for more than the other cues
     self.last_held_t = -1e9   # ... and the request was over it, so the pedal was really held down
     self.v_rel_history = deque(maxlen=LV_HISTORY)
     self.run = None           # the activation going on, for the log
@@ -141,12 +147,13 @@ class EquinoxEngineBrake:
 
   def reset(self):
     self.strength = self.prob = self.ratio = 0.
-    self.active = False
+    self.active = self.place_cue = self.place_leads = False
 
   def update(self, now, dt, level, allowed, v_ego, a_ego, gas, brake, pitch, a_target, lead, lead_two, leads_v3, model_v_t, model_v_x,
-             model_accel, brake_probs, gas_probs, hard_brake_probs, pedal_cmd, coast_fn, held=False):
+             model_accel, brake_probs, gas_probs, hard_brake_probs, pedal_cmd, coast_fn, held=False, place=0., use_place=False):
     """Once per planner frame. allowed: openpilot has the pedal, in D, with fresh messages. pitch: None when not known.
-    held: frogpilotCarState.equinoxEbHolding, the ceiling holds the pedal down."""
+    held: frogpilotCarState.equinoxEbHolding, the ceiling holds the pedal down.
+    place: equinox_brake_places strength (0..1). use_place: False works out place_cue for the log and nothing else."""
     if held:
       self.last_held_t = now
     level = level if level in DEPTH else OFF
@@ -165,9 +172,14 @@ class EquinoxEngineBrake:
       self.ratio = needed_ratio(x[INPUTS.index('need')], coast_fn(v_ego), pitch) if lead[0] else 0.
       want = max((self.prob - prob_start(v_ego, a_target, lead)) / (P_RANGE[1] - P_RANGE[0]),
                  (self.ratio - R_RANGE[0]) / (R_RANGE[1] - R_RANGE[0]))
+      place = _clip(place, 0., 1.) if self.prob >= PLACE_PROB else 0.
       if v_ego < MIN_SPEED_MS or (lead[0] and lead[2] > LEAD_OPENING_MS):
-        want = 0.
+        want = place = 0.
       want = _clip(want, 0., 1.)
+      self.place_cue = place > START_STRENGTH
+      self.place_leads = use_place and self.place_cue and place > want
+      if use_place:
+        want = max(want, place)
       tau = RISE_TAU_S if want > self.strength else FALL_TAU_S[level]
       self.strength += (want - self.strength) * min(dt / tau, 1.)
       self.active = level != OFF and self._on()

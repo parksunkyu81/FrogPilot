@@ -900,6 +900,7 @@ SETTING_LABELS = {
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
   "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "On"}},
   "EquinoxStopCoast": {"name": "Comma Pedal Stop Coasting", "values": {0: "Off", 1: "Log Only"}},
+  "EquinoxBrakePlaces": {"name": "Remembered Braking Places", "values": {0: "Off", 1: "Log Only", 2: "On"}},
   "EquinoxEngineBrakeLevel": {"name": "Comma Pedal Engine Braking", "values": {0: "Off", 1: "Relaxed", 2: "Balanced", 3: "Active"}},
   "EquinoxTrafficMode": {"name": "Traffic Driving Profile"},
   "ExperimentalMode": {"name": "Experimental Mode"},
@@ -1734,6 +1735,8 @@ class FrogPilotVariables:
     toggle.equinox_stop_coast = self.get_value("EquinoxStopCoast", cast=int, condition=toggle.equinox_pedal)
     # Equinox custom: engine braking (docs/equinox/engine_brake_activation_design.md). 0 = worked out and logged only
     toggle.equinox_engine_brake = self.get_value("EquinoxEngineBrakeLevel", cast=int, condition=toggle.equinox_pedal)
+    # Equinox custom: the places the driver brakes at, one more cue for it (docs/equinox/brake_places_design.md). 1 = learned and logged only
+    toggle.equinox_brake_places = self.get_value("EquinoxBrakePlaces", cast=int, condition=toggle.equinox_pedal)
 
     toggle.long_pitch = self.get_value("LongPitch", condition=toggle.openpilot_longitudinal and toggle.car_make == "gm" and not toggle.is_gm_cc_only)
 
