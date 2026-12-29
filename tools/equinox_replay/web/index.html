@@ -67,7 +67,7 @@
       <header><h2>지나온 길 <small>위쪽이 북쪽</small></h2>
         <div class="row"><button id="map-in" title="확대">＋</button><button id="map-out" title="축소">－</button><button id="map-all">전체</button><button id="map-follow">차 따라가기</button><button id="map-big">크게</button></div></header>
       <canvas id="map" aria-label="지나온 길 지도. 길을 누르면 그 시점으로 이동합니다"></canvas>
-      <p id="map-key"><span><i class="dot"></i>이 주행의 회전 (주황 테두리도)</span><span id="map-key-corners" hidden><span><i class="mark"></i>기억한 회전 시작 위치</span><span><i class="mark apart"></i>위치가 안 맞아 아직 안 씀</span></span></p>
+      <p id="map-key"><span><i class="dot"></i>이 주행의 회전 (주황 테두리도)</span><span id="map-key-taps" hidden><i class="flag"></i>이상하다고 누른 곳</span><span id="map-key-corners" hidden><span><i class="mark"></i>기억한 회전 시작 위치</span><span><i class="mark apart"></i>위치가 안 맞아 아직 안 씀</span></span></p>
       <p id="place-now"></p>
     </section>
     <section id="atc">
@@ -86,6 +86,7 @@
 </main>
 
 <aside id="info">
+  <section id="why" hidden aria-label="원인과 해결책"></section>
   <section id="score">
     <h2>종합 주행 품질</h2>
     <div id="total"><b>-</b><span></span></div>
@@ -217,6 +218,7 @@
 <script src="/web/map.js"></script>
 <script src="/web/check.js"></script>
 <script src="/web/memory.js"></script>
+<script src="/web/why.js"></script>
 <script src="/web/history.js"></script>
 <script src="/web/health.js"></script>
 <script src="/web/problems.js"></script>

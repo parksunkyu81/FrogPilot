@@ -80,6 +80,7 @@ async function openDrive(route) {
   if (mine !== opening) return;
   D = d;
   R = app.drives.find((r) => r.route === route);
+  showWhy(null);
   const by = {};
   for (const [t, k, v] of D.texts) (by[k] ??= { t: [], v: [] }, by[k].t.push(t), by[k].v.push(v));
   D.by = by;
@@ -227,6 +228,7 @@ function playClip(from, to, title, text, moment = null) {
   $("clip-title").textContent = title;
   $("clip-text").textContent = [text, `문제 구간 ${mmss(from)}~${mmss(to)} (${Math.max(1, Math.round(to - from))}초)`].filter(Boolean).join(" · ");
   $("clip").hidden = false;
+  showWhy(moment);
   seek(clip.a, true);
 }
 function leaveClip() { clip = null; $("clip").hidden = true; if (D) D.redo = null; }

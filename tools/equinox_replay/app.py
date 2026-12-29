@@ -39,6 +39,7 @@ import score
 import sync
 import trip
 import turn_memory
+import why
 from config import CACHE, HERE, ROUTE_RE, SEGMENT_RE, local_videos
 from drive import COL, Drive, available
 
@@ -259,6 +260,7 @@ class Work:
 
 work = Work()
 jobs = fix.Jobs()
+asking = why.Ask()
 comma = sync.Sync(work.arrived)
 LOOK = 180.                 # [s] between two quiet looks for new drives
 
@@ -670,6 +672,55 @@ async def fix_do(request):
   return web.json_response({"ok": True})
 
 
+# *** why did this scene feel wrong? ***
+
+async def scene(q):
+  """The moment at (kind, route, t), whether it is an open problem, and the other navigation problems of its drive."""
+  try:
+    kind, route, t = str(q["kind"]), checked(ROUTE_RE, str(q["route"])), float(q["t"])
+  except (KeyError, ValueError):
+    raise web.HTTPBadRequest() from None
+  found, others = None, []
+  for p in await asyncio.to_thread(listed):
+    for m in p["moments"] + p["aside"]:
+      if m["route"] == route and p["id"] == kind and abs(m["t"] - t) < .06:
+        found = {**m, "kind": kind, "title": p["title"]}, m in p["moments"]
+      elif m["route"] == route and problems.KINDS[p["id"]][2]:
+        others.append({**m, "kind": p["id"], "cause": None})
+  if found is None:
+    raise web.HTTPNotFound()
+  return *found, others
+
+
+async def why_look(request):
+  """?kind=mark&route=...&t=...: what the log shows of the scene, and what the AI said of it before."""
+  m, is_open, others = await scene(request.query)
+  return packed({"key": m["key"], "open": is_open, "ask": asking.read(m["key"]), **await asyncio.to_thread(why.look, m, others)})
+
+
+async def why_state(request):
+  return packed(asking.read(request.query.get("key", "")))
+
+
+async def why_ask(request):
+  """{"kind", "route", "t", "note": what felt wrong}"""
+  body = await request.json()
+  m, _, others = await scene(body)
+  note = body.get("note") or ""
+  if not isinstance(note, str):
+    raise web.HTTPBadRequest()
+  try:
+    await asyncio.to_thread(asking.start, m, note.strip()[:1000], others)
+  except fix.FixError as e:
+    return refused(e)
+  return packed(asking.read(m["key"]))
+
+
+async def why_stop(_):
+  await asyncio.to_thread(asking.stop)
+  return web.json_response({"ok": True})
+
+
 async def refresh(_):
   work.start()
   return web.json_response({"ok": True})
@@ -738,6 +789,7 @@ def application():
     web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),
     web.get("/api/again", again_state), web.post("/api/again", again_start), web.get("/api/again/{file}", again_lines),
+    web.get("/api/why", why_look), web.get("/api/why/ask", why_state), web.post("/api/why/ask", why_ask), web.post("/api/why/stop", why_stop),
     web.get("/api/own", get_own), web.post("/api/own/{route}", set_own),
   ])
   return app

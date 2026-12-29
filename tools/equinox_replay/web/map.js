@@ -95,6 +95,7 @@ function drawMap() {
   const marks = [[p[0], `출발 ${clock(p[0][0])}`], [p[p.length - 1], `도착 ${clock(p[p.length - 1][0])}`]];
   const turns = ((R && R.turns) || []).map((q) => [...P(p[lower(time, q.t - D.t0)]), q]), [cx, cy] = P(here);
   for (const [x, y] of [...turns, ...marks.map(([q]) => P(q)), [cx, cy]]) taken.push([x - 7, y - 7, x + 7, y + 7]);
+  taken.push(...tapBoxes(w, h));
   for (const [q, text] of marks) {
     const [x, y] = P(q);
     g.fillStyle = C.ink; g.strokeStyle = MAP.halo; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.stroke();
@@ -117,6 +118,7 @@ function drawMap() {
     g.beginPath(); g.moveTo(x + 5 * s, y - 1); g.lineTo(x + 1.5 * s, y - 4); g.lineTo(x + 1.5 * s, y + 2); g.closePath(); g.fill();
     if (metres < 4) [[0, 18], [0, -18], [44, 0], [-44, 0]].some(([dx, dy]) => label(`${SIDES[c.side]} ${c.n}번${c.ready ? "" : ", 안 맞음"}`, x + dx, y + dy, 11, C.ink));
   }
+  drawTaps(g, w, h, label, clock);
   const size = [15, 13.5, 12.5, 12, 11, 11], deepest = metres > 60 ? 1 : metres > 14 ? 2 : metres > 6 ? 3 : 5;
   const names = tiles.flatMap(([d, lon, lat]) => (d.place || []).map(([kind, name, [x, y]]) => [kind, name, ...toScreen(lon + x * UNIT, lat + y * UNIT, w, h)]));
   for (const [kind, name, x, y] of names.sort((a, b) => a[0] - b[0])) if (kind <= deepest) label(name, x, y, size[kind], kind === 5 ? "#8fb8e8" : MAP.label, kind <= 1);
@@ -206,6 +208,11 @@ function showMapState() { $("map-all").setAttribute("aria-pressed", M.all); $("m
       drawMap(); showMapState();
       return;
     }
+    const tap = tapAt(...spot(e), c.clientWidth, c.clientHeight);
+    if (tap) {
+      c.style.cursor = "pointer";
+      return showTip(tapTip(tap), e.clientX, e.clientY);
+    }
     const mark = markAt(e);
     if (mark) {
       c.style.cursor = "pointer";
@@ -219,7 +226,8 @@ function showMapState() { $("map-all").setAttribute("aria-pressed", M.all); $("m
     rows.push([null, `${D.gps[i][1].toFixed(5)}, ${D.gps[i][2].toFixed(5)}`, "위도, 경도"]);
     showTip(rows, e.clientX, e.clientY);
   });
-  c.addEventListener("pointerup", (e) => { const moved = from && from[4]; from = null; if (!D || moved || D.gps.length < 2) return; const mark = markAt(e);
+  c.addEventListener("pointerup", (e) => { const moved = from && from[4]; from = null; if (!D || moved || D.gps.length < 2) return; const mark = markAt(e), tap = tapAt(...spot(e), c.clientWidth, c.clientHeight);
+    if (tap) { hideTip(); return openTap(tap); }
     if (mark && mark.corner) { hideTip(); return openCorner(mark.corner); }
     if (mark) return seek(mark.turn.t - D.t0, playing);
     const i = nearest(e); if (i >= 0) seek(D.gps[i][0], playing); });

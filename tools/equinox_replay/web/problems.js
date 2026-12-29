@@ -161,6 +161,17 @@ $("fix-go").onclick = async () => {
   try { await post("/api/fix", request()); picked.clear(); $("fix-note").value = ""; drawProblems(); await loadJobs(); $("fix-jobs").scrollIntoView({ behavior: "smooth" }); }
   catch (e) { say(e); drawBar(); }
 };
+// from the panel of causes: one scene is chosen and what was found is written down, the owner presses the button
+async function toFix(key, note) {
+  recent = 0; onDay = ""; area = "전체"; picked = new Set([key]);
+  showView("problems");
+  await loadProblems();
+  picked = new Set(P && P.problems.some((p) => p.moments.some((m) => m.key === key)) ? [key] : []);
+  $("fix-note").value = note.slice(0, 2000);
+  drawProblems();
+  $("fix-bar").scrollIntoView({ block: "end" });
+  $("fix-go").focus();
+}
 $("fix-copy").onclick = async () => {
   say("");
   try { await navigator.clipboard.writeText((await post("/api/brief", request())).text); $("fix-copy").textContent = "복사했습니다"; setTimeout(() => { $("fix-copy").textContent = "요청문 복사"; }, 2000); }

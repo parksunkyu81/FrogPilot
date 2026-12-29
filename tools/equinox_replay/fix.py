@@ -48,6 +48,7 @@ WORDS = ("fixed", "unknown", "limit", *causes.WHY)      # what the AI may say of
 AGAIN = "장면만 된다. rerun으로 그 장면을 고친 코드로 다시 달려 문제가 없어지는지 본다. 앞차와 모델의 계획은 로그 그대로라, 마지막 확인은 실제 주행이다."
 JOB_RE = re.compile(r"\d{8}-\d{6}")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+AI_ENV = {"PYTHONDONTWRITEBYTECODE": "1", "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")}      # `python` is this one
 
 
 FixError = ship.ShipError
@@ -75,11 +76,52 @@ def command(path):
   return ["cmd", "/c", path] if path.lower().endswith((".cmd", ".bat")) else [sys.executable, path] if path.endswith(".py") else [path]
 
 
-def arguments(path):
+def arguments(path, tools="Read,Grep,Glob,Edit,Write,Bash", commands=("look ", "test", "check", "rerun "), turns=MAX_TURNS):
   """The task itself goes in through stdin. --restricted and the list of tools keep the AI to the files of the copy and to fixtool.py."""
   return [*command(path), "-p", "--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config", "--permission-mode", "acceptEdits",
-          "--permission-prompts", "none", "--max-turns", str(MAX_TURNS), "--tools", "Read,Grep,Glob,Edit,Write,Bash",
-          "--allowedTools", *(f"Bash(python {TOOL} {k}*)" for k in ("look ", "test", "check", "rerun "))]
+          "--permission-prompts", "none", "--max-turns", str(turns), "--tools", tools,
+          "--allowedTools", *(f"Bash(python {TOOL} {k}*)" for k in commands)]
+
+
+def end(process):
+  """The AI and all it has started."""
+  if process is not None and process.poll() is None:
+    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False, creationflags=NO_WINDOW) if os.name == "nt" else process.kill()
+
+
+def talk(args, text, folder, env, logs, say, started):
+  """Gives the task to Claude Code, which works in the folder. logs: where its words are kept. say() hears what it does, started() gets the
+  process. The last words of the AI; FixError when it did not get there."""
+  result, tail = None, ""
+  with open(os.path.join(logs, "ai.jsonl"), "w", encoding="utf8") as log, open(os.path.join(logs, "ai.err"), "wb") as err:
+    process = subprocess.Popen(args, cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, creationflags=NO_WINDOW)
+    started(process)
+    try:
+      process.stdin.write(text.encode("utf8"))
+      process.stdin.close()
+    except OSError:
+      pass                                     # it ended at once: the exit code and ai.err say why
+    for raw in process.stdout:
+      line = raw.decode("utf8", "replace").strip()
+      log.write(line + "\n")
+      tail = line or tail
+      try:
+        m = json.loads(line)
+      except ValueError:
+        continue
+      if isinstance(m, dict):
+        if m.get("type") == "result":
+          result = m
+        for t in told(m, folder):
+          say(t)
+    code = process.wait()
+  if result is None or result.get("is_error") or code != 0:
+    why = (result or {}).get("result") or (result or {}).get("subtype")
+    if not why:
+      with open(os.path.join(logs, "ai.err"), encoding="utf8", errors="replace") as f:
+        why = f.read()[-300:].strip() or tail[-300:]
+    raise FixError(f"AI가 끝까지 일하지 못했습니다: {why}")
+  return str(result.get("result") or "")
 
 
 def ai_state():
@@ -257,6 +299,11 @@ class Job:
     self.save(scene_base=drivecode.code_id(self.tree))
     self.scenes(full=False)
 
+  def started(self, process):
+    self.process = process
+    if self.stop_asked:
+      self.kill()
+
   def ask_ai(self):
     self.step("ai")
     text = brief(self.data["moments"], self.data["note"])
@@ -265,42 +312,17 @@ class Job:
     path = claude()
     if path is None:
       raise FixError("Claude Code가 이 PC에 설치되어 있지 않습니다.")
-    env = clean_env() | {"EQUINOX_FIX_TREE": self.tree, "EQUINOX_FIX_BASE": self.data["base"], "EQUINOX_FIX_SCENE_BASE": self.data["scene_base"], "PYTHONDONTWRITEBYTECODE": "1",
-                         "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")}
-    result, tail = None, ""
-    with open(os.path.join(self.dir, "ai.jsonl"), "w", encoding="utf8") as log, open(os.path.join(self.dir, "ai.err"), "wb") as err:
-      self.process = subprocess.Popen(arguments(path), cwd=self.tree, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, creationflags=NO_WINDOW)
-      if self.stop_asked:
-        self.kill()
-      try:
-        self.process.stdin.write(text.encode("utf8"))
-        self.process.stdin.close()
-      except OSError:
-        pass                                     # it ended at once: the exit code and ai.err say why
-      for raw in self.process.stdout:
-        line = raw.decode("utf8", "replace").strip()
-        log.write(line + "\n")
-        tail = line or tail
-        try:
-          m = json.loads(line)
-        except ValueError:
-          continue
-        if isinstance(m, dict):
-          if m.get("type") == "result":
-            result = m
-          for t in told(m, self.tree):
-            self.say(t)
-      code = self.process.wait()
-    self.process = None
+    env = clean_env() | AI_ENV | {"EQUINOX_FIX_TREE": self.tree, "EQUINOX_FIX_BASE": self.data["base"], "EQUINOX_FIX_SCENE_BASE": self.data["scene_base"]}
+    try:
+      words = talk(arguments(path), text, self.tree, env, self.dir, self.say, self.started)
+    except FixError:
+      if not self.stop_asked:
+        raise
+    finally:
+      self.process = None
     if self.stop_asked:
       raise FixError("멈춤")
-    if result is None or result.get("is_error") or code != 0:
-      why = (result or {}).get("result") or (result or {}).get("subtype")
-      if not why:
-        with open(os.path.join(self.dir, "ai.err"), encoding="utf8", errors="replace") as f:
-          why = f.read()[-300:].strip() or tail[-300:]
-      raise FixError(f"AI가 끝까지 일하지 못했습니다: {why}")
-    answer, title, fixed, said = split_answer(str(result.get("result") or ""))
+    answer, title, fixed, said = split_answer(words)
     keys = {(m["route"][:8], round(m["t"], 1)): m["key"] for m in self.data["moments"]}
     self.save(answer=answer[:8000], title=title, causes={keys[k]: c for k, c in said.items() if k in keys}, addressed=None if fixed is None else [m["key"] for m in self.data["moments"] if (m["route"][:8], round(m["t"], 1)) in fixed])
 
@@ -354,9 +376,7 @@ class Job:
     return out
 
   def kill(self):
-    p = self.process
-    if p is not None and p.poll() is None:
-      subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, check=False, creationflags=NO_WINDOW) if os.name == "nt" else p.kill()
+    end(self.process)
 
   def stop(self):
     self.stop_asked = True

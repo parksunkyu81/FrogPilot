@@ -326,3 +326,33 @@ button.main:hover:enabled { background: #2a74cc; }
 .code div small { display: block; }
 #health .state.past { color: var(--ink-2); font-weight: 400; }
 @media (max-width: 900px) { #health-body { grid-template-columns: minmax(0, 1fr); } }
+
+/* 원인과 해결책: why.js */
+#map-key .flag { width: 11px; height: 11px; background: #ff4d5e; clip-path: polygon(0 0, 18% 0, 100% 32%, 18% 64%, 18% 100%, 0 100%); }
+#why { border: 1px solid #ff4d5e; flex: none; }
+#why header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#why header h2 { font-size: 15px; margin: 0; }
+#why header button { padding: 2px 9px; }
+#why h3 { color: var(--ink); margin: 12px 0 4px; }
+#why ul { margin: 0; padding: 0; list-style: none; }
+#why .cause { border-top: 1px solid var(--line); padding: 7px 0; }
+#why .cause b { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+#why .cause p, #why .answer p { margin: 3px 0; font-size: 13px; }
+#why .cause p i, #why .answer p i { font-style: normal; color: var(--ink-2); margin-right: 6px; }
+#why .case-badge { margin-left: 0; flex: none; }
+#why .case-badge.over { background: #5a1c1d; color: #ffb3b3; }
+#why .case-badge.high { background: #14432a; color: #8fe3ae; }
+#why .case-badge.middle { background: #4a3a10; color: #ffd98a; }
+#why .changes { font-size: 13px; }
+#why .changes li { display: grid; grid-template-columns: 58px 1fr; gap: 6px; padding: 1px 0; cursor: pointer; }
+#why .changes li:hover { background: var(--raised); }
+#why .changes li span:first-child { color: var(--ink-2); text-align: right; font-variant-numeric: tabular-nums; }
+#why textarea { width: 100%; font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; resize: vertical; }
+#why .row { margin-top: 6px; flex-wrap: wrap; align-items: center; }
+#why .answer { background: var(--raised); border-radius: 8px; padding: 9px 11px; }
+#why .answer p { white-space: pre-wrap; overflow-wrap: anywhere; }
+#why .answer .solution { border-left: 3px solid var(--good); padding-left: 9px; }
+#why .answer h4 { margin: 9px 0 2px; font-size: 12px; color: var(--ink-2); }
+#why .log { max-height: 130px; overflow-y: auto; font-size: 12px; color: var(--ink-2); background: var(--page); border-radius: 6px; padding: 6px 9px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#why .bad { color: #ff8a8a; }
+#why .cmd { overflow-wrap: anywhere; font-size: 12px; }
