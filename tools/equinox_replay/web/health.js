@@ -8,6 +8,8 @@ const TIRE_APART = 28;                       // [kPa] about 4 psi: one tire this
 // Only what is clearly out of line. In 79 drives charging was 12.5-15.1 V (the generator is let down at times) and the battery 12.1 V or more with the key on
 const CHARGE_LOW = 12.2, REST_LOW = 11.8, REST_DANGER = 11.5;
 const OIL_LOW = 20, OIL_DANGER = 5, FUEL_LOW = 8, FUEL_DANGER = 4, HOT = 105, HOT_DANGER = 115, SOOT_HIGH = 80;
+// The particulate filter. The regenerations in the logs took 7.9-9.6 min, left 25-31 % of soot and came every 174-228 km, the last two 53 and 96 km
+const BURN_OFTEN = 100, BURN_LONG = 15, BURN_LEFT = 50;      // [km] twice in a row, [min], [%]
 const STATES = { ok: ["좋음", "✓"], watch: ["확인 필요", "!"], bad: ["점검 필요", "✕"] };
 const limit = (v, low, danger) => v < danger ? "bad" : v < low ? "watch" : "ok";
 const CODE_DRIVES = 20;                      // a trouble code that did not come back in so many drives is over
@@ -81,13 +83,7 @@ function drawHealth() {
     const s = told("배터리", [a, b].includes("bad") ? "bad" : [a, b].includes("watch") ? "watch" : "ok", "battery", [charge !== null && `충전 중 ${charge.toFixed(1)} V`, rest !== null && `시동 걸기 전 ${rest.toFixed(1)} V`].filter(Boolean).join(", "));
     cards.push(healthCard("배터리", s, charge === null ? "--" : charge.toFixed(1), "V 충전 중 (시동 켜짐)", [rest !== null && `시동 걸기 전 ${rest.toFixed(1)} V (${whenOf(restRoute)})`], pastLine((d) => d.charge, " V", 1), chargeRoute));
   }
-  const [km] = lastOf((d) => d.odometer), [soot, sootRoute] = lastOf((d) => d.soot);
-  if (km !== null) {
-    const known = H.regen && H.regen.odometer <= km, since = known ? Math.round(km - H.regen.odometer) : null;
-    const high = soot !== null && sootRoute === now.route && soot >= SOOT_HIGH;
-    cards.push(healthCard("DPF (매연 필터)", null, known ? `${since}` : "--", "km 전에 재생", [known && (H.regen.route ? `마지막 재생: ${whenOf(H.regen.route)} 주행` : "그 주행의 기록은 이 PC에 없습니다"),
-      soot !== null && `매연 ${soot}%` + (sootRoute === now.route ? "" : ` (${whenOf(sootRoute)})`) + (high ? ", 곧 재생할 수 있음" : "")], pastLine((d) => d.soot, "%")));
-  }
+  const [km] = lastOf((d) => d.odometer);
   const [coolant, coolantRoute] = lastOf((d) => d.coolant), [outside] = lastOf((d) => d.outside);
   if (coolant !== null) {
     const top = Math.max(coolant, H.drives.find((d) => d.route === coolantRoute).hottest);
@@ -99,9 +95,44 @@ function drawHealth() {
     cards.push(healthCard("총 주행거리", null, Math.floor(km).toLocaleString("ko-KR"), "km", [`${whenOf(first.route).slice(0, 10)}부터 ${Math.round(km - first.odometer).toLocaleString("ko-KR")} km 주행`], pastLine((d) => d.odometer, " km")));
   }
   $("health-cards").replaceChildren(...cards);
+  drawFilter(told, now);
   drawCodes(told);
   const worst = found.some(([, s]) => s === "bad") ? "bad" : found.length ? "watch" : "ok";
   $("health-sum").replaceChildren(stateMark(worst), found.length ? ` ${found.map(([n]) => n).join(", ")}` : " 기준을 벗어난 값이 없습니다", el("small", {}, `${whenOf(now.route)} 주행이 끝났을 때 기준`));
+}
+
+const minutes = (s) => `${Math.round(s / 60)}분`;
+function drawFilter(told, now) {
+  const { burns, left, mean, cold, warm, with_cold, with_warm } = H.dpf, seen = burns.filter((b) => b.route), last = burns[burns.length - 1], logged = seen[seen.length - 1];
+  const row = (name, state, value, note) => el("div", { class: "check" }, el("h4", {}, name), el("div", {}, el("b", {}, value), ...(note ? [el("small", {}, note)] : [])), state ? stateMark(state) : "");
+  const rows = [], [soot, sootRoute] = lastOf((d) => d.soot), dates = (b) => `${whenOf(b.route)} 주행`;
+  if (soot !== null) rows.push(row("매연량", null, `${soot}%`, (sootRoute === now.route ? "" : `${dates({ route: sootRoute })}의 값. `) + (soot >= SOOT_HIGH ? "곧 재생합니다. 재생이 시작되면 끝날 때까지(약 10분) 시동을 끄지 마세요." : "100%가 되면 재생을 시작합니다.")));
+  if (last) {
+    const driven = Math.round(lastOf((d) => d.odometer)[0] - last.odometer);
+    rows.push(row("마지막 재생", null, `${driven} km 전`, (last.route ? dates(last) : "그 주행의 기록은 이 PC에 없습니다") + (left === null || !mean ? "" : left ? `. 다음 재생은 약 ${left} km 뒤로 예상 (최근 간격 평균 ${mean} km)` : `. 최근 간격 평균 ${mean} km를 넘어 언제든 시작할 수 있습니다`)));
+  }
+  if (logged) {
+    const cut = seen.filter((b) => b.cut).length, long = logged.length / 60 > BURN_LONG;
+    const s = told("DPF 재생 중단", logged.cut ? "bad" : "ok", "dpf-cut", `${dates(logged)}에서 재생이 끝나기 전에 시동이 꺼졌습니다. 다음 주행은 10분 넘게 이어서 달려 주세요.`);
+    rows.push(row("재생 중 시동 끔", s, logged.cut ? "중간에 끊김" : "끝까지 마침", `기록된 재생 ${seen.length}번 중 ${cut}번 끊김`));
+    if (!logged.cut) rows.push(row("재생에 걸린 시간", told("DPF 재생 시간", long ? "watch" : "ok", "dpf-long", `마지막 재생에 ${minutes(logged.length)} 걸렸습니다. 이 차는 보통 8~10분입니다.`), minutes(logged.length), `지난 재생: ${seen.map((b) => minutes(b.length)).join(", ")}`));
+    if (logged.after !== null) rows.push(row("재생 뒤 남은 매연", logged.cut ? null : told("DPF 재생 뒤 매연", logged.after > BURN_LEFT ? "watch" : "ok", "dpf-left", `재생 뒤에도 매연이 ${logged.after}% 남았습니다. 이 차는 보통 25~31%입니다.`), `${logged.after}%`, `지난 재생: ${seen.map((b) => b.after === null ? "모름" : `${b.after}%`).join(", ")}`));
+  }
+  const gaps = burns.map((b) => b.km).filter((v) => v !== null);
+  if (gaps.length) {
+    const often = gaps.length > 1 && gaps.slice(-2).every((v) => v < BURN_OFTEN), share = (c, w) => Math.round(c / (c + w) * 100);
+    const s = told("DPF 재생이 잦음", often ? "watch" : "ok", "dpf-often", `최근 두 번 ${gaps.slice(-2).join(" km, ")} km 만에 재생했습니다. 짧은 거리만 달리면 매연이 빨리 쌓입니다.`);
+    rows.push(row("재생 간격", s, `${gaps[gaps.length - 1]} km`, `지난 간격: ${gaps.join(", ")} km`));
+    if (with_cold + with_warm > 0) rows.push(row("찬 엔진으로 달린 시간", null, `${share(with_cold, with_warm)}%`, `지난 재생 간격 동안 ${minutes(with_cold)} (냉각수 75 °C 아래). 매연은 거의 이때만 쌓입니다.` + (cold + warm > 0 ? ` 이번 재생 뒤로는 ${minutes(cold)}, ${share(cold, warm)}%` : "")));
+  }
+  const oils = seen.filter((b) => b.oil && b.oil[0] !== null && b.oil[1] !== null).map((b) => b.oil[0] - b.oil[1]);
+  if (oils.length) rows.push(row("재생과 엔진오일", null, `한 번에 수명 ${(oils.reduce((a, v) => a + v, 0) / oils.length).toFixed(1)}% 감소`, `기록된 재생 ${oils.length}번의 평균. 재생이 잦을수록 엔진오일을 일찍 갈아야 합니다.`));
+  const [pressure, pressureRoute] = lastOf((d) => d.pressure || null), all = H.drives.map((d) => d.pressure).filter(Boolean);
+  if (pressure !== null) rows.push(row("필터 앞뒤 압력 차", null, `최고 ${pressure} kPa`, `${dates({ route: pressureRoute })}. 지난 주행 ${Math.min(...all)}~${Math.max(...all)} kPa. 세게 가속할수록 높고, 비슷하게 달려도 계속 높아지면 막히는 것일 수 있습니다.`));
+  const codes = H.codes.filter((c) => c.dpf);
+  rows.push(row("DPF 고장 코드", codes.some(codeActive) ? "bad" : "ok", codes.length ? codes.map((c) => c.code).join(", ") : "없음", codes.length ? "아래 고장 진단 코드를 보세요." : ""));
+  $("health-dpf").replaceChildren(el("h3", {}, "DPF (매연 필터) 점검"), ...rows, ...pastLine((d) => d.soot, "% 매연"),
+    el("p", {}, "매연량, 재생 뒤 남은 매연, 압력 차는 OBD 장치를 꽂은 주행에만 있습니다. 필터에 쌓인 재의 양은 기록에 없습니다."));
 }
 
 const codeActive = (c) => c.current && c.ago < CODE_DRIVES;

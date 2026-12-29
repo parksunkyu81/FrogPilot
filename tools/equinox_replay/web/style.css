@@ -306,6 +306,11 @@ button.main:hover:enabled { background: #2a74cc; }
 #health-alert.bad h3 { color: #ff6b6b; }
 #health-alert ul { margin: 6px 0 10px; padding-left: 18px; }
 #health-alert li small { display: block; }
+#health-dpf { background: var(--raised); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+#health-dpf p { color: var(--ink-2); font-size: 12px; margin: 6px 0 0; }
+.check { display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.check h4 { margin: 0; font-size: 13px; font-weight: 400; color: var(--ink-2); }
+.check b { font-weight: 600; } .check small { display: block; }
 #health-codes { background: var(--raised); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
 #health-codes p { color: var(--ink-2); font-size: 12px; margin: 6px 0 0; }
 .code { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
