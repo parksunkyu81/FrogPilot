@@ -172,12 +172,9 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.lead_target_d = static_cast<int>(frogpilot_plan.getDesiredFollowDistance());
 }
 
-EquinoxTurnPin equinoxTurnPin(const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles) {
+void updateEquinoxTurnPin(EquinoxTurnPinHold &pin, const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles) {
   const SubMaster &sm = *(s.sm);
   const SubMaster &fpsm = *(fs.sm);
-
-  EquinoxTurnPin pin;
-  if (!ndaFresh(fpsm)) return pin;
 
   const auto &car_state = sm["carState"].getCarState();
   const auto &navi = fpsm["equinoxNavi"].getEquinoxNavi();
@@ -194,16 +191,15 @@ EquinoxTurnPin equinoxTurnPin(const UIState &s, const FrogPilotUIState &fs, cons
   EquinoxTurnPinInput in;
   in.mode = toggles.value(QLatin1String("equinox_turn_memory")).toInt();
   in.can_start = eq_lc && steering && (atc == 1 || atc == 2) && toggles.value(QLatin1String("equinox_turn_desire")).toBool();
-  in.side = navi.getXTurnInfo();
-  in.dist = navi.getTurnMemoryDist();
+  if (ndaFresh(fpsm)) {
+    in.side = navi.getXTurnInfo();
+    in.dist = navi.getTurnMemoryDist();
+  }
   in.blinker_left = car_state.getLeftBlinker();
   in.blinker_right = car_state.getRightBlinker();
   in.latched = eq_lc ? fp_model.getEquinoxTurnLatched() : 0;
 
-  pin.state = equinoxTurnPinState(in);
-  pin.left = in.side == 1;
-  pin.dist = std::max(5, 5 * static_cast<int>(std::lround(in.dist / 5.0f)));
-  return pin;
+  pin.update(in, nanos_since_boot() * 1e-9);
 }
 
 QColor equinoxLaneStageColor(int stage) {

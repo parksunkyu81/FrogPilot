@@ -85,7 +85,7 @@ private:
   void paintEquinoxTurnMemory(QPainter &p);
 
   EquinoxLaneStage equinoxLaneStage;
-  EquinoxTurnPin equinoxTurnMemory;  // the corner ahead the turn memory knows
+  EquinoxTurnPinHold equinoxTurnMemory;  // the corner ahead the turn memory knows
   void paintPausedIcon(QPainter &p, const QPoint &position, const QPixmap &icon);
   void paintPedalIcons(QPainter &p);
   void paintPendingSpeedLimit(QPainter &p);

@@ -122,13 +122,7 @@ struct EquinoxHudData {
 void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles);
 
 // Equinox custom: the corner ahead the turn memory knows (equinoxNavi.turnMemoryDist)
-struct EquinoxTurnPin {
-  EquinoxTurnPinState state = EquinoxTurnPinState::None;
-  bool left = false;
-  int dist = 0;   // metres to where the turn begins, in steps of 5 (the place is known to about 3 m)
-};
-
-EquinoxTurnPin equinoxTurnPin(const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles);
+void updateEquinoxTurnPin(EquinoxTurnPinHold &pin, const UIState &s, const FrogPilotUIState &fs, const QJsonObject &toggles);
 
 // Equinox custom: the blinker on the screen border and its lane-change label
 // (0.8.14 OnroadWindow::updateState, drawTurnSignals, laneChangeStage). One
