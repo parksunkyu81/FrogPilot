@@ -1,6 +1,6 @@
 import pytest
 
-from openpilot.frogpilot.controls.lib.equinox_trip import COUNTER_SIZE, LITERS_PER_COUNT, EquinoxTrip
+from openpilot.frogpilot.controls.lib.equinox_trip import COUNTER_SIZE, CUT_OFF_TIME, CUT_ON_TIME, LITERS_PER_COUNT, EquinoxTrip
 
 
 def run(trip, start, seconds, v_ego, counter=0, rate=0, can_valid=True):
@@ -50,3 +50,38 @@ def test_a_gap_adds_at_most_a_second():
   trip.update(0, 10, False, True, 0)
   trip.update(50, 10, False, True, 0)
   assert trip.moving_time == 1
+
+
+def cut(trip, start, seconds, fuel_cut, v_ego=10.0, can_valid=True):
+  shown = []
+  for i in range(int(seconds * 100)):
+    trip.update(start + i / 100, v_ego, v_ego == 0, can_valid, 0, fuel_cut)
+    shown.append(trip.fuel_cut)
+  return shown
+
+
+def test_fuel_cut_shows_after_a_moment_and_stays_one():
+  trip = EquinoxTrip()
+  assert not any(cut(trip, 0, 5, False))
+  assert cut(trip, 5, 3, True).index(True) == pytest.approx(CUT_ON_TIME * 100, abs=1)
+  assert cut(trip, 8, 3, False).index(False) == pytest.approx(CUT_OFF_TIME * 100, abs=1)
+
+
+def test_fuel_cut_flicker_neither_shows_nor_hides():
+  trip = EquinoxTrip()
+  cut(trip, 0, 5, False)
+  assert not any(cut(trip, 5, CUT_ON_TIME - 0.05, True))
+  assert not any(cut(trip, 6, 5, False))
+  cut(trip, 11, 3, True)
+  assert all(cut(trip, 14, CUT_OFF_TIME - 0.05, False))
+  assert all(cut(trip, 14.5, 3, True))
+
+
+def test_fuel_cut_time_is_part_of_the_moving_time():
+  trip = EquinoxTrip()
+  cut(trip, 0, 80, False)
+  cut(trip, 80, 20, True)
+  cut(trip, 100, 30, True, v_ego=0.0)
+  cut(trip, 130, 10, True, can_valid=False)
+  assert trip.moving_time == pytest.approx(100, abs=0.05)
+  assert trip.fuel_cut_time == pytest.approx(20, abs=0.05)

@@ -322,7 +322,8 @@ void EquinoxHud::updateState(const UIState &s, const FrogPilotUIState &fs, const
 // pedal command actually sent (or the driver's gas), otherwise 감속 (coasting).
 // 엔진브레이크 only while the engine-brake ceiling really holds the pedal down; the driver's gas ends it, so 가속 wins.
 // 가속 -> 감속 waits 500 ms so a brief dip does not flash the red arrow.
-// drawBottomIcons shows 감속 as AUTO HOLD (A) while the electric park brake is on in D; in P the tile shows the drive time instead.
+// drawBottomIcons shows 감속 as AUTO HOLD (A) while the electric park brake is on in D, and a leaf with the drive's fuel cut
+// share during fuel cut unless the driver is on a pedal; in P the tile shows the fuel left instead.
 void EquinoxHud::updatePedalIcon() {
   constexpr float PEDAL_ON = 0.03f, PEDAL_OFF = 0.015f;
   constexpr double PEDAL_DECEL_HOLD_MS = 500.;
@@ -886,6 +887,46 @@ static void drawPedalIcon(QPainter &p, QPointF c, float s, int kind, const QColo
   p.restore();
 }
 
+// Fuel cut in the 페달 상태 tile around c: a leaf and "13%"
+static void drawFuelCut(QPainter &p, QPointF c, int pct) {
+  constexpr qreal LEAF = 0.62;
+  constexpr int NUMBER_PX = 41, SIGN_PX = 25, GAP = 2;
+  auto pt = [&](qreal x, qreal y) { return QPointF(c.x() - 38 + x * LEAF, c.y() + y * LEAF); };
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setOpacity(1.0);
+
+  const QColor green(97, 208, 103);
+  QPainterPath leaf(pt(-26, 28));
+  leaf.cubicTo(pt(-46, -14), pt(-14, -36), pt(34, -34));
+  leaf.cubicTo(pt(40, 16), pt(8, 44), pt(-26, 28));
+  p.setPen(Qt::NoPen);
+  p.setBrush(green);
+  p.drawPath(leaf);
+  // The vein is cut out of the leaf, the stalk goes on outside it
+  p.setBrush(Qt::NoBrush);
+  QPainterPath vein(pt(-29, 28));
+  vein.cubicTo(pt(-18, 12), pt(-3, 1), pt(17, -16));
+  p.setPen(QPen(QColor(0, 0, 0), 5.5 * LEAF, Qt::SolidLine, Qt::RoundCap));
+  p.drawPath(vein);
+  p.setPen(QPen(green, 5.5 * LEAF, Qt::SolidLine, Qt::RoundCap));
+  p.drawLine(pt(-36, 38), pt(-28, 27));
+
+  const QColor white(255, 255, 255, 245);
+  const QString number = QString::number(pct);
+  configFont(p, "Noto Sans KR", SIGN_PX, "Bold");
+  const int sign_w = QFontMetrics(p.font()).horizontalAdvance("%");
+  configFont(p, "Noto Sans KR", NUMBER_PX, "Bold");
+  const int number_w = QFontMetrics(p.font()).horizontalAdvance(number);
+  const QPointF at(c.x() + 25 - (number_w + GAP + sign_w) / 2.0, c.y() + 0.36 * NUMBER_PX);
+  p.setPen(white);
+  p.drawText(at, number);
+  configFont(p, "Noto Sans KR", SIGN_PX, "Bold");
+  p.setPen(white);
+  p.drawText(at + QPointF(number_w + GAP, 0), "%");
+  p.restore();
+}
+
 // The car from above with each wheel's pressure beside it, whole psi, no title.
 // Wheels green, numbers white; both orange, then red, when low; grey "--" unknown.
 static void drawTireBox(QPainter &p, const QRectF &box, const int (&psi)[4]) {
@@ -1069,6 +1110,9 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   if (pedal_state_ == PedalIcon::Decel && data_.park_brake &&
       data_.gear_shifter == static_cast<int>(cereal::CarState::GearShifter::DRIVE)) {
     pedal_icon = PedalIcon::Hold;
+  } else if (data_.fuel_cut && !data_.gas_pressed && pedal_state_ != PedalIcon::Brake && pedal_state_ != PedalIcon::Boost) {
+    // Also over 가속: a light pedal command can still leave the engine without fuel
+    pedal_icon = PedalIcon::FuelCut;
   }
   QColor pedalStatusColor;
   switch (pedal_icon) {
@@ -1359,6 +1403,9 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     } else {
       cellValue(c_state, "--", QColor(150, 150, 150), "88(88)L");
     }
+  } else if (pedal_icon == PedalIcon::FuelCut) {
+    cellTitle(c_state, "페달 상태");
+    drawFuelCut(p, QPointF(c_state.center().x(), c_state.top() + HEAD_H + (CELL_H - HEAD_H) / 2.0), data_.fuel_cut_pct);
   } else {
     cellTitle(c_state, "페달 상태");
     constexpr int ICON_PAD = 8;

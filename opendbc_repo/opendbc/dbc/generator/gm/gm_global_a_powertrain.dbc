@@ -258,6 +258,7 @@ BO_ 967 EVDriveMode: 4 XXX
 BO_ 977 ECMCruiseControl: 8 K20_ECM
  SG_ CruiseActive : 39|1@0+ (1,0) [0|3] "" NEO
  SG_ CruiseSetSpeed : 19|12@0+ (0.0625,0) [0|0] "km/h" NEO
+ SG_ EquinoxFuelCut : 22|1@0+ (1,0) [0|1] "" NEO
 
 BO_ 1001 ECMVehicleSpeed: 8 K20_ECM
  SG_ VehicleSpeed : 7|16@0+ (0.01,0) [0|0] "mph"  NEO
@@ -333,6 +334,7 @@ CM_ SG_ 562 FrictionBrakeUnavailable "1 when ACC brake control is unavailable. S
 CM_ SG_ 497 SystemPowerMode "Describes ignition";
 CM_ SG_ 497 SystemBackUpPowerMode "Describes ignition + preconditioning mode, noisy";
 CM_ SG_ 501 EquinoxGear "Equinox custom: the gear the transmission is in (1..), found from engine RPM / speed in 2026-12-15 logs";
+CM_ SG_ 977 EquinoxFuelCut "Equinox custom: no injection while coasting; found by matching FuelCounter standing still in the logs of 5 drives (98 % of the samples)";
 CM_ BO_ 1017 "Equinox custom: fuel used since some start, wraps about every 2 L; found by matching OBD PID 0x9D in the logs, see equinox_trip.py for the scale";
 CM_ BO_ 1233 "Equinox custom: tank level, found by its steady fall over the logs of 14 drives (50 % to 33 %); a full tank not yet seen";
 CM_ BO_ 1322 "Equinox custom: layout taken from Tire_Pressure_Sensors_LS in gm_global_a_lowspeed_1818125.dbc, which the logs fit; wheel order not yet compared with the cluster";

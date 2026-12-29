@@ -11,23 +11,41 @@ MAX_COUNTER_STEP = 1 << 20  # 0.125 L between two messages is no fuel use but a 
 
 MAX_DT = 1.0  # s
 
+# Fuel cut for the HUD: some are only a few tenths of a second long, and one can drop out for a moment
+CUT_ON_TIME = 0.3   # s before it shows
+CUT_OFF_TIME = 0.5  # s it stays after the end
+
 
 class EquinoxTrip:
   def __init__(self):
     self.moving_time = 0.0  # s
     self.distance = 0.0     # m
     self.fuel = 0.0         # L, 0 until some is used
+    self.fuel_cut_time = 0.0  # s moving without fuel, every bit of it
+    self.fuel_cut = False     # for the HUD
 
     self.previous_counter = 0
     self.previous_time = None
+    self.cut_changed_at = None
 
-  def update(self, now, v_ego, standstill, can_valid, fuel_counter):
+  def update(self, now, v_ego, standstill, can_valid, fuel_counter, fuel_cut=False):
     dt = min(max(now - self.previous_time, 0.0), MAX_DT) if self.previous_time is not None else 0.0
     self.previous_time = now
 
     if can_valid and not standstill:
       self.moving_time += dt
       self.distance += max(v_ego, 0.0) * dt
+      if fuel_cut:
+        self.fuel_cut_time += dt
+
+    if fuel_cut == self.fuel_cut:
+      self.cut_changed_at = None
+    else:
+      if self.cut_changed_at is None:
+        self.cut_changed_at = now
+      if now - self.cut_changed_at >= (CUT_ON_TIME if fuel_cut else CUT_OFF_TIME):
+        self.fuel_cut = fuel_cut
+        self.cut_changed_at = None
 
     # 0: no message yet
     if fuel_counter > 0:

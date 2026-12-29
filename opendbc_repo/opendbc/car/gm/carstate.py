@@ -15,6 +15,8 @@ STANDSTILL_THRESHOLD = 10 * 0.0311
 TIRE_PRESSURE_TIMEOUT_NS = 10_000_000_000
 # Equinox custom: AcceleratorPedal (0x1A1) comes at 40 Hz
 DPF_REGEN_TIMEOUT_NS = 1_000_000_000
+# Equinox custom: ECMCruiseControl (0x3D1) comes at 10 Hz
+FUEL_CUT_TIMEOUT_NS = 1_000_000_000
 # Equinox custom: a 4 byte answer to "read 0x336A", the soot in the particulate filter
 DPF_SOOT_HEADER = 0x0462336A
 
@@ -244,6 +246,11 @@ class CarState(CarStateBase):
 
       self.fp_ret.equinoxFuelCounter = int(pt_cp.vl["EquinoxFuelUsed"]["FuelCounter"])
       self.fp_ret.equinoxFuelLevel = pt_cp.vl["EquinoxFuelLevel"]["FuelLevel"]
+
+      # Fuel cut as the CAN has it now. FrogPilotCard holds and times it (equinox_trip.EquinoxTrip).
+      cut_ts = pt_cp.ts_nanos["ECMCruiseControl"]["EquinoxFuelCut"]
+      cut_fresh = cut_ts > 0 and now_ts - cut_ts < FUEL_CUT_TIMEOUT_NS
+      self.fp_ret.equinoxFuelCut = cut_fresh and pt_cp.vl["ECMCruiseControl"]["EquinoxFuelCut"] != 0
 
       # Particulate filter, as the CAN has it now: 0 not seen, 1 off, 2 regenerating, and the soot if an OBD device
       # just asked for it (0 none, an empty filter 1). FrogPilotCard debounces and keeps them (equinox_dpf.EquinoxDpf).

@@ -59,6 +59,10 @@ struct EquinoxHudData {
 
   float fuel_level_pct = 0.0f;  // the tank, 0 unknown (연료 잔량, the 페달 상태 tile in P)
 
+  // No fuel goes into the engine (coasting), and the share of this drive's moving time that was so, %
+  bool fuel_cut = false;
+  int fuel_cut_pct = 0;
+
   // Gear / RPM tile column after 페달 상태 / 페달 강도 (TASK-250, TASK-275): frogpilotCarState's
   // Equinox gear (0 unknown), the gear being shifted to, and the engine speed
   bool gear_seen = false;

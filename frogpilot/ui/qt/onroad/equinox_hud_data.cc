@@ -92,6 +92,10 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.gear = fp_car_state.getEquinoxGear();
   d.gear_target = fp_car_state.getEquinoxGearTarget();
   d.fuel_level_pct = d.gear_seen ? fp_car_state.getEquinoxFuelLevel() : 0.0f;
+  d.fuel_cut = d.gear_seen && fp_car_state.getEquinoxFuelCut();
+  const float moving_s = fp_car_state.getEquinoxTripMovingTime();
+  d.fuel_cut_pct = moving_s > 0.0f
+    ? std::clamp(static_cast<int>(std::lround(100.0f * fp_car_state.getEquinoxTripFuelCutTime() / moving_s)), 0, 99) : 0;
   d.park_brake = fp_car_state.getEquinoxParkBrake();
   d.engine_rpm = static_cast<int>(std::lround(fp_car_state.getEquinoxEngineRpm()));
 

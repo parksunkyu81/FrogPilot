@@ -135,12 +135,15 @@ class FrogPilotCard:
     frogpilotCarState.trafficModeEnabled = self.traffic_mode_enabled
     frogpilotCarState.vEgo = carState.vEgo
 
-    # Equinox custom: totals of this drive for the summary shown in P
+    # Equinox custom: totals of this drive for the summary shown in P, and the fuel cut for the HUD
     if self.equinox_trip is not None:
-      self.equinox_trip.update(time.monotonic(), carState.vEgo, carState.standstill, carState.canValid, frogpilotCarState.equinoxFuelCounter)
+      self.equinox_trip.update(time.monotonic(), carState.vEgo, carState.standstill, carState.canValid, frogpilotCarState.equinoxFuelCounter,
+                              frogpilotCarState.equinoxFuelCut)
       frogpilotCarState.equinoxTripMovingTime = self.equinox_trip.moving_time
       frogpilotCarState.equinoxTripDistance = self.equinox_trip.distance
       frogpilotCarState.equinoxTripFuel = self.equinox_trip.fuel
+      frogpilotCarState.equinoxFuelCut = self.equinox_trip.fuel_cut
+      frogpilotCarState.equinoxTripFuelCutTime = self.equinox_trip.fuel_cut_time
 
     # Equinox custom: the car state has what the CAN says now, the HUD and the voices need it debounced and timed
     if self.equinox_dpf is not None:
