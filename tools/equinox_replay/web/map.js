@@ -224,10 +224,11 @@ function showMapState() { $("map-all").setAttribute("aria-pressed", M.all); $("m
     if (mark) return seek(mark.turn.t - D.t0, playing);
     const i = nearest(e); if (i >= 0) seek(D.gps[i][0], playing); });
   c.addEventListener("pointerleave", hideTip);
+  new ResizeObserver(drawMapSoon).observe(c);
   $("map-in").onclick = () => zoomMap(1.6);
   $("map-out").onclick = () => zoomMap(1 / 1.6);
   $("map-all").onclick = () => { M.all = true; if (D) drawMap(); showMapState(); };
   $("map-follow").onclick = () => { if (M.all) M.scale = Math.max(M.scale, 6e4); M.all = false; M.follow = true; if (D) drawMap(); showMapState(); };
-  $("map-big").onclick = () => { M.big = !M.big; document.body.classList.toggle("map-big", M.big); $("map-big").textContent = M.big ? "작게" : "크게"; if (D) draw(); };
+  $("map-big").onclick = () => { M.big = !M.big; document.body.classList.toggle("map-big", M.big); $(M.big ? "beside" : "info").append($("places-box")); $("map-big").textContent = M.big ? "작게" : "크게"; if (D) draw(); };
   showMapState();
 })();

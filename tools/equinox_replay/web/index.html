@@ -27,6 +27,8 @@
 </aside>
 
 <main>
+  <div id="top">
+  <div id="player">
   <div id="stage">
     <video id="va" muted playsinline preload="auto"></video>
     <video id="vb" muted playsinline preload="auto"></video>
@@ -56,6 +58,21 @@
     <label>속도 <select id="rate"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select>배</label>
     <label><input type="checkbox" id="show-overlay" checked> 경로 표시</label>
     <span id="clock"></span>
+  </div>
+  </div>
+  <div id="beside">
+    <section id="map-box">
+      <header><h2>지나온 길 <small>위쪽이 북쪽</small></h2>
+        <div class="row"><button id="map-in" title="확대">＋</button><button id="map-out" title="축소">－</button><button id="map-all">전체</button><button id="map-follow">차 따라가기</button><button id="map-big">크게</button></div></header>
+      <canvas id="map" aria-label="지나온 길 지도. 길을 누르면 그 시점으로 이동합니다"></canvas>
+      <p id="map-key"><span><i class="dot"></i>이 주행의 회전 (주황 테두리도)</span><span id="map-key-corners" hidden><span><i class="mark"></i>기억한 회전 시작 위치</span><span><i class="mark apart"></i>위치가 안 맞아 아직 안 씀</span></span></p>
+      <p id="place-now"></p>
+    </section>
+    <section id="atc">
+      <h2>ATC 지금</h2>
+      <dl id="atc-now"></dl>
+    </section>
+  </div>
   </div>
   <canvas id="scrub" height="46" aria-label="주행 전체. 누르면 그 시점으로 이동합니다"></canvas>
   <div id="graphs">
@@ -88,17 +105,8 @@
     </div>
     <div id="list"></div>
   </section>
-  <section id="atc">
-    <h2>ATC 지금</h2>
-    <dl id="atc-now"></dl>
-  </section>
-  <section id="map-box">
-    <h2>지나온 길 <small>위쪽이 북쪽</small></h2>
-    <div class="row"><button id="map-in" title="확대">＋</button><button id="map-out" title="축소">－</button><button id="map-all">전체</button><button id="map-follow">차 따라가기</button><button id="map-big">크게</button></div>
-    <canvas id="map" aria-label="지나온 길 지도. 길을 누르면 그 시점으로 이동합니다"></canvas>
-    <p id="map-key"><span><i class="dot"></i>이 주행의 회전 (주황 테두리도)</span><span id="map-key-corners" hidden><span><i class="mark"></i>기억한 회전 시작 위치</span><span><i class="mark apart"></i>위치가 안 맞아 아직 안 씀</span></span></p>
-    <p id="place-now"></p>
-    <h3>지나온 위치</h3>
+  <section id="places-box">
+    <h2>지나온 위치</h2>
     <div id="places"></div>
   </section>
 </aside>

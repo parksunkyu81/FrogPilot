@@ -53,7 +53,7 @@ main canvas, #info canvas, dialog canvas { width: 100%; display: block; }
 #scrub { cursor: pointer; background: var(--surface); border-radius: 6px; flex: none; }
 #graphs { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
 #graphs section { min-width: 0; }
-#graphs section, #info section { background: var(--surface); border-radius: 8px; padding: 8px 10px; }
+#graphs section, #info section, #beside section { background: var(--surface); border-radius: 8px; padding: 8px 10px; }
 .legend { float: right; font-weight: 400; font-size: 12px; color: var(--ink-2); }
 .legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin: 0 5px 0 12px; }
 
@@ -105,11 +105,20 @@ th:first-child, td:first-child { text-align: left; }
 
 h3 { font-size: 12px; font-weight: 600; margin: 8px 0 2px; color: var(--ink-2); }
 button[aria-pressed=true] { border-color: var(--s1); background: var(--track); }
-#map-box .row { margin-bottom: 6px; }
+/* beside the video: the map, as tall as is left, and the ATC under it */
+#top { display: grid; gap: 10px; grid-template-columns: minmax(0, calc(52vh * 526 / 330)) minmax(336px, 1fr); flex: none; }
+#player, #beside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#map-box { flex: 1; display: flex; flex-direction: column; }
+#map-box header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 12px; margin-bottom: 6px; }
+#map-box header h2 { margin: 0; }
+#atc { container-type: inline-size; }
+#atc dt, #atc dd { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }     /* one line each: the map keeps its height */
+@container (min-width: 430px) { #atc-now { grid-template-columns: 62px .96fr 62px 1.04fr; } }
+@media (max-width: 1480px) { #top { grid-template-columns: minmax(0, 1fr); } #map { flex-basis: 260px !important; } }
 #map-box .row button { padding: 3px 9px; font-size: 12px; }
-#map { height: 250px; border-radius: 6px; touch-action: none; }
+#map { flex: 1 1 0; min-height: 150px; border-radius: 6px; touch-action: none; }
 #place-now { white-space: pre-line; font-size: 12px; min-height: 34px; }
-#places { max-height: 190px; overflow-y: auto; }
+#places { max-height: 260px; overflow-y: auto; }
 #places .item[aria-current=true] { background: var(--raised); box-shadow: inset 3px 0 0 var(--s1); padding-left: 8px; }
 #map-key, #map-key-corners { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 #map-key { font-size: 12px; color: var(--ink-2); }
@@ -117,14 +126,15 @@ button[aria-pressed=true] { border-color: var(--s1); background: var(--track); }
 #map-key .dot { border-radius: 50%; background: var(--s2); }
 #map-key .mark { background: #007d65; transform: rotate(45deg); }
 #map-key .mark.apart { background: #6f6f6f; }
-.map-big #map-box { position: fixed; inset: 10px; z-index: 4; display: grid; grid-template: auto auto auto 1fr / minmax(0, 1fr) 320px; gap: 4px 12px; border: 1px solid var(--line); }
-.map-big #map-box > h2 { grid-area: 1 / 1; }
-.map-big #map-box > .row { grid-area: 1 / 2; margin: 0; }
-.map-big #map { grid-area: 2 / 1 / 5 / 2; height: 100%; }
-.map-big #map-key { grid-area: 2 / 2; }
-.map-big #place-now { grid-area: 3 / 2; font-size: 14px; }
-.map-big #map-box > h3 { display: none; }
-.map-big #places { grid-area: 4 / 2; max-height: none; min-height: 0; }
+/* the big map: over everything, the rest in a column at its right */
+.map-big #beside { position: fixed; inset: 10px; z-index: 4; display: grid; grid-template: repeat(4, auto) minmax(0, 1fr) / minmax(0, 1fr) 330px; gap: 4px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.map-big #map-box { display: contents; }
+.map-big #beside > *, .map-big #map-box > * { grid-column: 2; }
+.map-big #map { grid-area: 1 / 1 / 6 / 2; height: 100%; min-height: 0; }
+.map-big #place-now { font-size: 14px; }
+.map-big #atc, .map-big #places-box { padding: 8px 0; }
+.map-big #places-box { display: flex; flex-direction: column; min-height: 0; }
+.map-big #places { max-height: none; min-height: 0; }
 
 .verdict { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
 .verdict::before { content: attr(data-mark); font-weight: 700; }

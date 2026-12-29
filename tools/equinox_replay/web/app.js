@@ -354,11 +354,11 @@ function drawOverlay() {
 const ATC = (s) => {
   if (!s || s === "none") return "없음";
   const side = /left/.test(s) ? "좌" : /right/.test(s) ? "우" : "";
-  const kind = /^turn/.test(s) ? `${side}회전` : /fork/.test(s) ? `${side}측 갈림길` : /^atc/.test(s) ? `${side}측 차선으로` : /uturn|u-turn/.test(s) ? "유턴" : s;
+  const kind = /^turn/.test(s) ? `${side}회전` : /fork/.test(s) ? `${side}측 갈림길` : /^atc/.test(s) ? `${side}측 차선으로` : /uturn|u-turn/.test(s) ? "유턴" : /straight/.test(s) ? "직진" : s;
   return kind + (/prepare/.test(s) ? " 준비" : "");
 };
 const SIGNAL = (x) => x > 0 ? (x === 1 ? "좌회전 켜짐" : "우회전 켜짐") : "꺼짐";
-const TURN = { 1: "좌회전", 2: "우회전", 3: "왼쪽 갈림길", 4: "오른쪽 갈림길", 7: "유턴" };
+const TURN = { 1: "좌회전", 2: "우회전", 3: "왼쪽 갈림길", 4: "오른쪽 갈림길", 5: "로터리", 6: "요금소", 7: "유턴", 8: "도착" };
 
 function drawHud() {
   const v = at("v") * 3.6, set = at("v_set"), cap = at("cap");
@@ -371,7 +371,7 @@ function drawHud() {
   const rows = [["안내", info > 0 ? `${TURN[info] || "안내 " + info} ${at("dist").toFixed(0)}m` : "없음"], ["단계", ATC(textAt("atc"))],
     ["속도", acap > 0 && acap < 200 ? `상한 ${acap.toFixed(0)}` + (target > 0 ? ` → 목표 ${target.toFixed(0)}km/h` : "km/h") : "제한 없음"],
     ["회전 신호", SIGNAL(latch)], ...(D.latchPc ? [["지금 코드", SIGNAL(D.latchPc[lower(D.t, cur)])]] : []), ...(D.latchMemory ? [["기억 켜면", SIGNAL(D.latchMemory[lower(D.t, cur)])]] : []), ["도로", textAt("road") || "-"], ["다음", textAt("tbt") || "-"]];
-  $("atc-now").replaceChildren(...rows.flatMap(([a, b]) => [el("dt", {}, a), el("dd", {}, b)]));
+  $("atc-now").replaceChildren(...rows.flatMap(([a, b]) => [el("dt", {}, a), el("dd", { title: b }, b)]));
   $("clock").textContent = `${mmss(cur)} / ${mmss(D.end)}` + (D.start ? ` · ${wall(D.start, cur)}` : "");
 }
 
