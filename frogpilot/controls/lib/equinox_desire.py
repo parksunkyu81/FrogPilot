@@ -300,6 +300,12 @@ BSM_ABORT_S = 1.0
 WALL_EDGE_M = 1.5
 WALL_HOLD_S = 0.5
 ATC_LANE_CHANGE_SPEED_MIN = LANE_CHANGE_SPEED_MIN
+# A blinker put on under LANE_CHANGE_SPEED_MIN counts once the car is over it (2026-12-29; before, it had to go off and on
+# again: 0000005e at 1139 s, on at 7 km/h). Only this soon after it came on and with the wheel near straight: a blinker
+# held longer, or a wheel further round, is a turn from a stop. Replay of 56 drives: without these two 54 more starts, 35
+# of them in turns; with them 6, none in a turn.
+SLOW_BLINKER_MAX_S = 4.
+SLOW_BLINKER_MAX_WHEEL_DEG = 40.
 # Under 30 km/h a blinker is as often a turn or a merge in a queue as a lane
 # change, and the car has no blind-spot signal, so a low-speed lane change:
 #   - starts only on the driver's nudge toward that side, never on the
@@ -343,6 +349,10 @@ ATC_TAP_SPEED_MIN = 15 * CV.KPH_TO_MS
 # toward the fork is put on afresh (2026-12-08: on 12-07--00-20-30 the driver
 # cancelled at 297 m, put the blinker back on at 137 m and changed lanes).
 ATC_FORK_PUSH_S = 0.3
+# ... from this speed, not ATC_TAP_SPEED_MIN: the push is the driver's own start. 0000005e at 1252-1257 s (2026-12-29):
+# the driver pushed into the exit lane at 10-13 km/h for 4 s and nothing started; let go astride the line, the car
+# steered back.
+ATC_FORK_PUSH_SPEED_MIN = LANE_CHANGE_SPEED_MIN
 
 # lateralPlan.laneChangeHoldReason (_hold_reason): why a waiting change that
 # would otherwise start cannot start now.
@@ -542,6 +552,16 @@ def turn_start_m(v_ego, right=False):
 # after each. 100 m stops the 68, 88 and 89 m ones; the day's completed ATC lane
 # changes all started 123 m or further out.
 ATC_TURN_NO_LANE_CHANGE_M = 100.
+# The driver's push toward the turn's side starts a lane change up to here (_turn_side_push_zone); until 2026-12-29 the
+# 100 m above held for it, too: on 0000005e at 882 s the driver pushed into the turn lane from 95 m out, lane keeping
+# pushed back and then swung the wheel 52 deg the other way in the new lane.
+# Replay of 56 drives: down to 70 m 23 more starts, 15 of them seen going into the next lane and 1 going on into the turn;
+# down to 60 m four more were in the turn itself. No turn signal came on later or sooner.
+ATC_TURN_PUSH_NO_LANE_CHANGE_M = 70.
+# ... inside the 100 m to the left only with the car this close to its left line already: near a left turn that line is
+# often the centre line, which the camera cannot tell from a lane line. 0000003c at 989 s: a light push in the leftmost
+# lane, the car stayed 1.2 m or more from the yellow line; the real changes there came to 1.1 m and less.
+ATC_TURN_PUSH_LEFT_LINE_M = 1.15
 # A blinker on the turn's own side is the turn signal, not a lane request: no
 # lane change toward the turn starts this far out of the point, at any stage of
 # the instruction (prepare / atc / turn). The blinker waits and becomes the turn
@@ -791,6 +811,8 @@ class DesireHelper:
     self.lane_change_ll_prob = 1.0
     self.keep_pulse_timer = 0.0
     self.prev_one_blinker = False
+    self.slow_blinker = False        # the driver's blinker is on and was on under LANE_CHANGE_SPEED_MIN (SLOW_BLINKER_*)
+    self.blinker_on_s = 0.0          # one blinker on this long
     self.desire = Desire.none
     self.bsm_hold_s = {'left': 0.0, 'right': 0.0}   # BSM_HOLD_S countdown per side
     self.wall_s = {'left': 0.0, 'right': 0.0}       # road edge inside WALL_EDGE_M this long
@@ -903,6 +925,7 @@ class DesireHelper:
       self.turn_rearm_new_point = False
     self._update_blindspot_hold(carstate)
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
+    self.blinker_on_s = self.blinker_on_s + DT_MDL if one_blinker else 0.0
     driver_st = (BLINKER_LEFT if carstate.leftBlinker else 0) | (BLINKER_RIGHT if carstate.rightBlinker else 0)
     # After a finished turn the blinker off this long and on again is a new turn (TURN_REARM_BLINKER_OFF_S)
     if driver_st == BLINKER_NONE:
@@ -1355,16 +1378,19 @@ class DesireHelper:
 
   def _turn_side_push_zone(self):
     """Held only by ATC_TURN_SIDE_NO_LANE_CHANGE_M: a change toward an ATC turn,
-    further out than ATC_TURN_NO_LANE_CHANGE_M. There the car starts nothing by
+    further out than ATC_TURN_PUSH_NO_LANE_CHANGE_M. There the car starts nothing by
     itself, but the driver's push toward the blinker starts the change.
     2026-12-09, on request: on 2026-12-08--09-21-15 (41 s 173 m, 49 s 112 m,
     220 s 446 m, 430 s 100 m) the driver signalled into the turn lane and pushed
     for 3-4 s while lane keeping pushed back (steer output up to 0.99 against
-    them). A push inside ATC_TURN_NO_LANE_CHANGE_M still starts nothing."""
-    if not (self.atc_dist > ATC_TURN_NO_LANE_CHANGE_M and self.atc_type.startswith(ATC_TURN_TYPES)):
+    them). A push inside ATC_TURN_PUSH_NO_LANE_CHANGE_M still starts nothing."""
+    if not (self.atc_dist > ATC_TURN_PUSH_NO_LANE_CHANGE_M and self.atc_type.startswith(ATC_TURN_TYPES)):
       return False
     turn_dir = (LaneChangeDirection.left if self.atc_type.startswith(("turn left", "atc left")) else
                 LaneChangeDirection.right)
+    if turn_dir == LaneChangeDirection.left and self.atc_dist <= ATC_TURN_NO_LANE_CHANGE_M and not (
+        self.sides_valid and abs(self.modeldata.laneLines[1].y[0]) <= ATC_TURN_PUSH_LEFT_LINE_M):
+      return False
     return self.lane_change_direction == turn_dir and self.atc_dist <= ATC_TURN_SIDE_NO_LANE_CHANGE_M
 
   def _low_speed_room(self, carstate):
@@ -1380,6 +1406,9 @@ class DesireHelper:
     v_ego = carstate.vEgo
     below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
     low_speed = v_ego < self.lane_change_low_speed
+    self.slow_blinker = one_blinker and (self.slow_blinker or below_lane_change_speed)
+    slow_blinker_ok = (self.slow_blinker and self.blinker_on_s <= SLOW_BLINKER_MAX_S and
+                       abs(carstate.steeringAngleDeg) <= SLOW_BLINKER_MAX_WHEEL_DEG)
 
     if (not active) or (self.lane_change_timer > LANE_CHANGE_TIME_MAX) or (not one_blinker) or (not self.lane_change_enabled):
       self.lane_change_state = LaneChangeState.off
@@ -1401,7 +1430,8 @@ class DesireHelper:
 
       # State transitions
       # off
-      if self.lane_change_state == LaneChangeState.off and one_blinker and not self.prev_one_blinker and not below_lane_change_speed:
+      if self.lane_change_state == LaneChangeState.off and one_blinker and (not self.prev_one_blinker or slow_blinker_ok) and not below_lane_change_speed:
+        self.slow_blinker = self.slow_blinker and self.prev_one_blinker   # put on just now: no slow one
         if carstate.leftBlinker:
           self.lane_change_direction = LaneChangeDirection.left
         elif carstate.rightBlinker:
@@ -1412,7 +1442,7 @@ class DesireHelper:
 
       # LaneChangeState.preLaneChange
       elif self.lane_change_state == LaneChangeState.preLaneChange:
-        if not one_blinker or below_lane_change_speed:
+        if not one_blinker or below_lane_change_speed or (self.slow_blinker and not slow_blinker_ok):
           self.lane_change_state = LaneChangeState.off
         elif blindspot_detected:
           # Car in that blind zone: wait. It used to take a second nudge as an
@@ -1424,6 +1454,7 @@ class DesireHelper:
           self.auto_lane_change_timer = 0.0
         elif torque_applied and not point_block:
           self.lane_change_state = LaneChangeState.laneChangeStarting
+          self.slow_blinker = False
 
       # LaneChangeState.laneChangeStarting
       elif self.lane_change_state == LaneChangeState.laneChangeStarting:
@@ -1968,10 +1999,10 @@ class DesireHelper:
               # even without room, and inside the fork block (ATC_FORK_PUSH_S).
               if (fork_push_ok and self.atc_dist > 0. and
                   self.fork_push_t >= ATC_FORK_PUSH_S and not self.atc_tap_used and
-                  v_ego >= ATC_TAP_SPEED_MIN and not side.side_object_detected and not bsd_active):
+                  v_ego >= ATC_FORK_PUSH_SPEED_MIN and not side.side_object_detected and not bsd_active):
                 can_start = True
               # The turn-side block stops the car's own start, not the driver's:
-              # a push toward the turn, outside ATC_TURN_NO_LANE_CHANGE_M, starts it
+              # a push toward the turn, outside ATC_TURN_PUSH_NO_LANE_CHANGE_M, starts it
               # (_turn_side_push_zone).
               if (self._turn_side_push_zone() and
                   self.fork_push_t >= ATC_FORK_PUSH_S and not self.atc_tap_used and
