@@ -14,6 +14,12 @@ wheel the car held 1.1-1.8 m/s^2 to the right against about 2 to the left. The w
   1.8 m/s^2 on 12-23, past the 1.6 the steering held there.
 * far_curvature_gain (2026-12-23): 12-21..12-23, the car's curvature came out about 1.1 times what the model had
   shown 2-9 s earlier (medians 0.95-1.3 by radius and time, both sides), so curves further ahead count 10% tighter.
+* corner_steer_speed (2026-12-29): in junction turns the full torque holds less than any fixed lateral accel says. Hands off, a
+  second or more at the limit and still short of the plan, curvature times speed stays about the same from 10 to 32 km/h
+  (medians by speed, all drives: right 0.17-0.23, left 0.22-0.27 1/s), so a corner of this curvature needs this speed. The floor
+  stays at 18 km/h (CORNER_MIN_SPEED): the steering switches off at 10 km/h, and in 83 slowdowns to a target of 13-26 km/h
+  (12-26..29) the speed fell up to 6 km/h under it. A floor of 14 was tried on paper only and dropped for that (2026-12-30).
+  In corners wider than about 40 m to the right and 30 m to the left the lateral accel above is the lower one, and nothing changes.
 * EquinoxCornerWarning: says that slowing further switches the steering off, with the wheel turned (2026-12-23:
   under 15 km/h and 3 s ahead; before, only "핸들을 잡아주세요" from about 1 s ahead). No sound. The owner had the warning before
   corners tighter than the steering holds removed on 2026-12-22: it played "핸들을 잡아주세요" at the
@@ -29,6 +35,10 @@ RIGHT_END_SPEED = 70. / 3.6
 
 FAR_CURVATURE_GAIN = 1.1                  # model curvature this far ahead comes out this much tighter
 FAR_CURVATURE_T = [1., 2.]                # s ahead: from no gain to the full gain
+
+STEER_RIGHT = 0.19                        # 1/s, curvature x speed the full torque holds
+STEER_LEFT = 0.25
+CORNER_MIN_SPEED = 18. / 3.6              # m/s, Curve Speed Control asks for no less
 
 WARN_CONFIRM_S = 0.1
 HOLD_S = 0.3                              # stays up over a gap this short in the condition
@@ -56,6 +66,18 @@ def corner_geometric_lat_accel(curvature, lateral_acceleration, roll_compensatio
   """The limit with the road bank. The bank goes into the normal value only, never on top of RIGHT_LAT_ACCEL."""
   banked = np.maximum(lateral_acceleration + np.sign(curvature) * roll_compensation, 0.)
   return corner_lat_accel(curvature, banked)
+
+
+def corner_steer_speed(curvature):
+  """The speed [m/s] at which the steering just holds each road curvature at its full torque (scalar or array)."""
+  curvature = np.asarray(curvature, dtype=float)
+  return np.where(curvature > 0., STEER_RIGHT, STEER_LEFT) / np.maximum(np.abs(curvature), 1e-6)
+
+
+def corner_speed(curvature, lateral_acceleration, roll_compensation):
+  """The speed [m/s] Curve Speed Control plans a corner with: the lower of comfort and steering, never under CORNER_MIN_SPEED."""
+  comfort = np.sqrt(corner_geometric_lat_accel(curvature, lateral_acceleration, roll_compensation) / np.maximum(np.abs(curvature), 1e-6))
+  return np.maximum(np.minimum(comfort, corner_steer_speed(curvature)), CORNER_MIN_SPEED)
 
 
 def far_curvature_gain(time_to_point):

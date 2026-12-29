@@ -32,7 +32,7 @@ from openpilot.system.version import get_build_metadata
 from panda import Panda
 
 from openpilot.frogpilot.common import frogpilot_paths, frogpilot_variables
-from openpilot.frogpilot.controls.lib.equinox_corner import corner_geometric_lat_accel, far_curvature_gain
+from openpilot.frogpilot.controls.lib.equinox_corner import corner_speed, far_curvature_gain
 
 class ThreadManager:
   def __init__(self):
@@ -191,9 +191,9 @@ def block_user():
 
 def calculate_curve_speed(road_curvature, lateral_acceleration, roll_compensation, equinox=False):
   if equinox:  # Equinox custom: right corners at what the steering can hold (equinox_corner.py)
-    geometric_lateral_acceleration = corner_geometric_lat_accel(road_curvature, lateral_acceleration, roll_compensation)
-  else:
-    geometric_lateral_acceleration = np.maximum(lateral_acceleration + np.sign(road_curvature) * roll_compensation, 0)
+    return corner_speed(road_curvature, lateral_acceleration, roll_compensation)
+
+  geometric_lateral_acceleration = np.maximum(lateral_acceleration + np.sign(road_curvature) * roll_compensation, 0)
   return np.maximum(np.sqrt(geometric_lateral_acceleration / np.maximum(np.abs(road_curvature), 1e-6)), frogpilot_variables.CRUISING_SPEED)
 
 

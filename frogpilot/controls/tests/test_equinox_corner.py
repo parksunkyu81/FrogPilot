@@ -1,6 +1,7 @@
 import numpy as np
 
-from openpilot.frogpilot.controls.lib.equinox_corner import MIN_STEER_SPEED, RIGHT_LAT_ACCEL, EquinoxCornerWarning, corner_geometric_lat_accel, corner_lat_accel, far_curvature_gain
+from openpilot.frogpilot.controls.lib.equinox_corner import CORNER_MIN_SPEED, MIN_STEER_SPEED, RIGHT_LAT_ACCEL, STEER_LEFT, STEER_RIGHT, EquinoxCornerWarning, \
+  corner_geometric_lat_accel, corner_lat_accel, corner_speed, far_curvature_gain
 
 DT = 0.05
 
@@ -44,6 +45,27 @@ def test_left_and_straight_keep_the_bank():
 
 def test_far_curves_count_tighter():
   assert np.allclose(far_curvature_gain(np.array([0., 1., 1.5, 2., 8.])), [1., 1., 1.05, 1.1, 1.1])
+
+
+def test_junction_turns_are_as_slow_as_the_steering_needs():
+  assert np.isclose(corner_speed(1 / 30., 1.9, 0.), STEER_RIGHT * 30.)
+  assert np.isclose(corner_speed(-1 / 25., 1.9, 0.), STEER_LEFT * 25.)
+  assert corner_speed(1 / 30., 1.9, 0.) < 6. < np.sqrt(RIGHT_LAT_ACCEL * 30.)      # slower than the lateral accel alone asks for
+  assert np.isclose(corner_speed(1 / 30., 1.9, 1.), STEER_RIGHT * 30.)             # the road bank does not help the wheel
+
+
+def test_wider_corners_are_as_before():
+  for curvature, limit in ((1 / 45., RIGHT_LAT_ACCEL), (1 / 100., RIGHT_LAT_ACCEL), (1 / 400., 1.9), (-1 / 35., 1.9), (-1 / 200., 1.9)):
+    assert np.isclose(corner_speed(curvature, 1.9, 0.), np.sqrt(limit / abs(curvature)))
+
+
+def test_never_slowed_into_the_steering_cutoff():
+  assert CORNER_MIN_SPEED - MIN_STEER_SPEED > 6. / 3.6                              # the speed fell up to 6 km/h under a low target
+  for sign in (1., -1.):
+    speeds = corner_speed(sign / np.linspace(3., 500., 300), 1.9, 0.)
+    assert speeds.min() == CORNER_MIN_SPEED and np.all(np.diff(speeds) >= 0.)
+  assert corner_speed(1 / 20., 1.9, -3.) == CORNER_MIN_SPEED                        # a bank that takes all of the limit
+  assert corner_speed(0., 1.9, 0.) > 100.
 
 
 def test_no_warning_for_tight_corners():
