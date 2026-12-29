@@ -31,9 +31,11 @@ GAS_SET = 3.                                       # [km/h] this close to the se
 BRAKE_CMD, BRAKE_A, BRAKE_WORSE = .2, -.7, -1.5    # [m/s²] the car still wanted to speed up; the driver really braked
 HELP_AUTO, HELP_WORSE = .8, .5                     # share of the turn the car made by itself
 STEER_MIN = causes.STEER_MIN
+MARK_BEFORE, MARK_AFTER, MARK_JOIN = 12., 1., 5.   # [s] what the driver found odd was before the tap; taps this close are one
 SANE_C = .25                                       # [1/m] a turn of 4 m: this car's tightest is 5.7 m, more is a wrong value (-3.22 at the start of 00000032)
 
 RULES = {
+  "mark":  f"운전자가 이상하다고 느껴 화면의 RPM 칸(또는 사이드바의 깃발)을 누름. 누르기 {MARK_BEFORE:.0f}초 전부터 봄. 무엇이 이상했는지는 기록에 없음",
   "fault": f"달리는 중 조향 장치(EPS)가 오류를 알림. 시동 뒤 처음 10km/h까지 나오는 정상 신호는 빼고, {FAULT_JOIN:.0f}초 안에 이어진 것은 1번",
   "hard":  f"크루즈가 켜져 있었거나 막 꺼진 때(3초 안) 감속이 {HARD_A:.0f}m/s²를 넘음",
   "close": f"크루즈가 켜진 채 앞차와의 시간 간격이 {CLOSE_GAP}초 미만으로 {CLOSE_S}초 넘게 이어짐",
@@ -125,6 +127,16 @@ def detect(d, turns):
   for q in turns:
     in_turn[np.searchsorted(t, q["t"] - 3.):np.searchsorted(t, q["end"] + 2.)] = True
   where = lambda i: "회전 중 " if in_turn[i] else ""
+
+  # *** the driver's word ***
+  last = -MARK_JOIN
+  for m in (x[0] for x in d.texts if x[1] == "mark"):
+    if m - last >= MARK_JOIN and t[0] <= m:
+      i = min(int(np.searchsorted(t, m)), n - 1)
+      lead = f", 앞차 {d['lead_d'][i]:.0f}m" if d["lead"][i] > 0 else ""
+      add("mark", i, (i - _n(MARK_BEFORE), i + _n(MARK_AFTER)), False, f"{where(i)}{kph(i)}, 크루즈 {'켜짐' if long[i] else '꺼짐'}, 조향 {'켜짐' if lat[i] else '꺼짐'}{lead}")
+      out[-1]["kph"] = None                        # two taps at one speed need not be about the same thing (cases.alike)
+    last = m
 
   # *** safety ***
   for p, q in faults(d):

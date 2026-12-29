@@ -50,7 +50,7 @@ static void update_state(FrogPilotUIState *fs) {
 }
 
 FrogPilotUIState::FrogPilotUIState(QObject *parent) : QObject(parent) {
-  pm = std::make_unique<PubMaster>(std::vector<const char*>{"frogpilotUIEvent", "frogpilotUIRequest"});
+  pm = std::make_unique<PubMaster>(std::vector<const char*>{"bookmarkButton", "frogpilotUIEvent", "frogpilotUIRequest"});
   sm = std::make_unique<SubMaster>(std::vector<const char*>{
     "carControl", "carOutput", "equinoxNavi", "frogpilotAccountState", "frogpilotCarState", "frogpilotDeviceState",
     "frogpilotModelV2", "frogpilotPlan", "frogpilotProcessState", "frogpilotRadarState", "frogpilotSelfdriveState", "frogpilotSignReading", "liveDelay",
@@ -70,6 +70,11 @@ FrogPilotUIState::FrogPilotUIState(QObject *parent) : QObject(parent) {
     frogpilot_scene.settled_status = STATUS_DISENGAGED;
     frogpilot_scene.wake_up_screen = false;
 
+    if (!offroad) {
+      bookmark_count = 0;
+      bookmark_ms = -1e9;
+    }
+
     if (Params().getInt("TetheringEnabled") == 2) {
       wifi->setTetheringEnabled(!offroad);
     }
@@ -85,6 +90,21 @@ FrogPilotUIState::FrogPilotUIState(QObject *parent) : QObject(parent) {
 FrogPilotUIState *frogpilotUIState() {
   static FrogPilotUIState frogpilot_ui_state;
   return &frogpilot_ui_state;
+}
+
+// Equinox custom: the sidebar's flag and the HUD's RPM tile. Both send from here: a second publisher of
+// one message in the UI would silence the first (msgq).
+void FrogPilotUIState::bookmark() {
+  MessageBuilder msg;
+  msg.initEvent().initBookmarkButton();
+  pm->send("bookmarkButton", msg);
+
+  // Taps less than 5 s apart are one, as in the PC replay (tools/equinox_replay/events.py MARK_JOIN)
+  const double now = millis_since_boot();
+  if (bookmark_count == 0 || now - bookmark_ms >= 5000.0) {
+    ++bookmark_count;
+  }
+  bookmark_ms = now;
 }
 
 void FrogPilotUIState::cancelMapsDownload() {

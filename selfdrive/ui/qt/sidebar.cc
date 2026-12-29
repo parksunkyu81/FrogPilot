@@ -39,8 +39,6 @@ Sidebar::Sidebar(QWidget *parent) : QFrame(parent), onroad(false), flag_pressed(
 
   QObject::connect(uiState(), &UIState::uiUpdate, this, &Sidebar::updateState);
 
-  pm = std::make_unique<PubMaster>(std::vector<const char*>{"bookmarkButton"});
-
   // FrogPilot variables
   QObject::connect(frogpilotUIState(), &FrogPilotUIState::togglesUpdated, this, [this] {
     update();
@@ -113,9 +111,7 @@ void Sidebar::mouseReleaseEvent(QMouseEvent *event) {
     update();
   }
   if (onroad && home_btn.contains(event->pos())) {
-    MessageBuilder msg;
-    msg.initEvent().initBookmarkButton();
-    pm->send("bookmarkButton", msg);
+    frogpilotUIState()->bookmark();  // Equinox custom: shared with the HUD's RPM tile
   } else if (settings_btn.contains(event->pos())) {
     emit openSettings();
   } else if (recording_audio && mic_indicator_btn.contains(event->pos())) {

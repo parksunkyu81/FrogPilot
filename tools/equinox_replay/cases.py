@@ -231,6 +231,8 @@ def sort(found, opinions, back, drives, now=None, driven=None):
       m["since"] = {"drives": n, "km": round(km, 1), "again": times}
       if times:
         m["note"] = f"수정 뒤 {n}개 주행 {km:.0f}km에서 비슷한 장면이 {times}번 또 났습니다"
+      elif p["id"] == "mark":                      # no rule can tell whether it came back
+        m["note"] = f"수정 뒤 {n}개 주행 {km:.0f}km. 나아졌는지는 직접 느껴 봐야 합니다"
       elif n >= SURE_DRIVES and km >= SURE_KM:
         m["case"], m["note"] = "solved", f"수정 뒤 {n}개 주행 {km:.0f}km 동안 다시 나지 않았습니다"
       else:

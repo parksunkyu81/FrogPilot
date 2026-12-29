@@ -10,6 +10,7 @@ import judge
 LIB = "frogpilot/controls/lib/"
 #        id          title                                 area         replay  where the cause usually is
 KINDS = {
+  "mark":   ("운전자가 이상하다고 표시함", "직접 표시", False, ("selfdrive/controls/controlsd.py", LIB + "equinox_pedal_level.py", LIB + "equinox_corner.py", LIB + "equinox_desire.py")),
   "signal": ("회전 신호가 없거나 늦음", "ATC", True, (LIB + "equinox_desire.py", LIB + "equinox_auto_turn_control.py")),
   "hold":   ("도는 중에 회전 신호가 꺼짐", "ATC", True, (LIB + "equinox_desire.py",)),
   "end":    ("회전이 끝나도 신호가 남음", "ATC", True, (LIB + "equinox_desire.py",)),
@@ -39,7 +40,7 @@ def turn_span(kind, t, end):
 
 
 def collect(results, atc, every=False):
-  """results: score.score_all(). atc: {route: judge.summary()}. [{id, title, area, replay, rule, drives, moments, fixed}], the worst first.
+  """results: score.score_all(). atc: {route: judge.summary()}. [{id, title, area, replay, rule, drives, moments, fixed}], the owner's own marks and then the worst first.
   A moment has a level: 2 is clearly past the limit of its rule, 1 is past it. every: also the kinds without a moment (for cases.sort())."""
   found = {k: {"id": k, "title": t, "area": a, "replay": r, "rule": RULES[k], "worst": 0, "drives": 0, "moments": [], "fixed": 0}
            for k, (t, a, r, _) in KINDS.items()}
@@ -80,4 +81,4 @@ def collect(results, atc, every=False):
     p["worst"] = sum(m["level"] > 1 for m in p["moments"])
     p["drives"] = len({m["route"] for m in p["moments"]})
     out.append(p)
-  return sorted(out, key=lambda p: (not p["moments"], -p["worst"], -len(p["moments"])))
+  return sorted(out, key=lambda p: (not p["moments"], p["id"] != "mark", -p["worst"], -len(p["moments"])))

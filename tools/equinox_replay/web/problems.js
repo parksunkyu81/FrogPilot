@@ -49,13 +49,13 @@ function shown() {
   return P.problems.filter((p) => area === "전체" || p.area === area).map((p) => {
     const moments = inOrder(p.moments.filter(keep)), aside = p.aside.filter(keep), again = moments.filter((m) => m.case === "again").length;
     return { ...p, moments, aside, again, worst: moments.filter((m) => m.level > 1).length, drives: new Set(moments.map((m) => m.route)).size };
-  }).filter((p) => p.moments.length || p.aside.length).sort((a, b) => (b.again > 0) - (a.again > 0) || b.worst - a.worst || b.moments.length - a.moments.length);
+  }).filter((p) => p.moments.length || p.aside.length).sort((a, b) => (b.id === "mark" && b.moments.length > 0) - (a.id === "mark" && a.moments.length > 0) || (b.again > 0) - (a.again > 0) || b.worst - a.worst || b.moments.length - a.moments.length);
 }
 
 function drawProblems() {
   if (!P) return;
   const list = shown(), fixed = P.problems.reduce((s, p) => s + p.fixed, 0), areas = ["전체", ...new Set(P.problems.map((p) => p.area))];
-  $("problems-note").replaceChildren(el("small", {}, `정해진 기준값을 넘은 장면만 종류별로 모았습니다. 기준은 제목 아래에 있고, 많이 넘은 장면은 '심함'입니다. 종합 점수의 감점 장면과는 다릅니다. ATC 회전은 지금 코드로 다시 판정한 결과입니다. 이미 고친 장면과 코드로 고칠 수 없는 장면은 발생 횟수에서 뺐고, 문제를 펼치면 아래에 원인별로 보입니다.` + (fixed ? ` 차에서는 불합격이었지만 지금 코드에서 해결된 항목 ${fixed}개는 뺐습니다.` : "")));
+  $("problems-note").replaceChildren(el("small", {}, `정해진 기준값을 넘은 장면만 종류별로 모았습니다. 기준은 제목 아래에 있고, 많이 넘은 장면은 '심함'입니다. 주행 중 RPM 칸을 눌러 표시한 장면은 맨 위에 나옵니다. 종합 점수의 감점 장면과는 다릅니다. ATC 회전은 지금 코드로 다시 판정한 결과입니다. 이미 고친 장면과 코드로 고칠 수 없는 장면은 발생 횟수에서 뺐고, 문제를 펼치면 아래에 원인별로 보입니다.` + (fixed ? ` 차에서는 불합격이었지만 지금 코드에서 해결된 항목 ${fixed}개는 뺐습니다.` : "")));
   const button = (name, on, go) => el("button", { "aria-pressed": on, onclick: () => { go(); drawProblems(); } }, name);
   $("problems-filter").replaceChildren(...[[5, "최근 주행 5개"], [10, "최근 주행 10개"], [0, "모든 주행"]].map(([n, name]) => button(name, !onDay && recent === n, () => { recent = n; onDay = ""; dropHidden(); })), dayPicker(),
     el("span", {}, " "), ...areas.map((a) => button(a, area === a, () => { area = a; dropHidden(); })),

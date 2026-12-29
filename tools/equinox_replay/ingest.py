@@ -141,6 +141,8 @@ def read_segment(path):
       elif w == "frogpilotSelfdriveState":
         q = e.frogpilotSelfdriveState
         last["alert_fp"] = " · ".join(x for x in (str(q.alertText1), str(q.alertText2)) if x)
+      elif w == "bookmarkButton":        # the RPM tile or the sidebar's flag. In the cache since 2026-12-30, older files are not read again for it
+        texts.append([t, "mark", "1"])
       elif w == "gpsLocationExternal":
         q = e.gpsLocationExternal
         if q.hasFix:

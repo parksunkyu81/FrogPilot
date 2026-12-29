@@ -341,7 +341,7 @@ void FrogPilotAnnotatedCameraWidget::mousePressEvent(QMouseEvent *mouseEvent) {
   // the screen whichever widget passed it on.
   if (equinoxHud && millis_since_boot() - equinoxTilesDrawnMs < 500.0 && personalityButton->parentWidget() != nullptr) {
     const QPoint pos = personalityButton->parentWidget()->mapFromGlobal(mouseEvent->globalPos());
-    for (int tile = 0; tile < 3; ++tile) {
+    for (int tile = 0; tile < 4; ++tile) {
       if (equinoxTileRects[tile].contains(pos)) {
         equinoxTileTapped(tile);
         mouseEvent->accept();
@@ -685,7 +685,8 @@ void FrogPilotAnnotatedCameraWidget::paintCurveSpeedControl(QPainter &p) {
 
 // Equinox custom: 0 TR steps the driving profile Traffic -> Standard -> Relaxed (selfdrived
 // re-reads the personality every 0.1 s; card holds and saves Traffic, which sits on top of it), 1 페달 강도 steps EquinoxPedalLevel HIGH -> MID -> LOW -> AUTO in the 0.8.14 order, 2 자동 출발
-// flips EquinoxLaunchBoost. The last two are toggles, so frogpilot_process is asked to reload them.
+// flips EquinoxLaunchBoost. These two are toggles, so frogpilot_process is asked to reload them. 3 RPM
+// changes nothing: it marks "that was odd just now" in the log, for the PC replay's list of problems.
 void FrogPilotAnnotatedCameraWidget::equinoxTileTapped(int tile) {
   Params params;
   if (tile == 0) {
@@ -706,6 +707,8 @@ void FrogPilotAnnotatedCameraWidget::equinoxTileTapped(int tile) {
   } else if (tile == 2) {
     params.putBool("EquinoxLaunchBoost", !params.getBool("EquinoxLaunchBoost"));
     frogpilotUIState()->updateToggles();
+  } else if (tile == 3) {
+    frogpilotUIState()->bookmark();
   }
 }
 

@@ -29,6 +29,7 @@ class FrogPilotUIState : public QObject {
 public:
   explicit FrogPilotUIState(QObject *parent = nullptr);
 
+  void bookmark();
   void cancelMapsDownload();
   void cancelModelDownload();
   void cancelThemeDownload();
@@ -59,6 +60,10 @@ public:
   std::unique_ptr<SubMaster> sm;
 
   FrogPilotUIScene frogpilot_scene = {};
+
+  // Equinox custom: bookmarks of this drive and when the last one was made, for the HUD's RPM tile
+  int bookmark_count = 0;
+  double bookmark_ms = -1e9;
 
   uint64_t account_link_request_time = 0;
   uint64_t account_url_request_time = 0;

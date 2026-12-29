@@ -67,7 +67,6 @@ protected:
   QString ip_address;
 
 private:
-  std::unique_ptr<PubMaster> pm;
   Networking *networking = nullptr;
 
   // FrogPilot variables

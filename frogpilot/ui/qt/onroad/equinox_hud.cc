@@ -130,6 +130,58 @@ static void drawTextWithColor(QPainter &p, int x, int y, const QString &text, co
   p.drawText(QPointF(x - it.value() / 2.0, y), text);
 }
 
+// The RPM tile's title: a tap on the tile bookmarks the moment, so an amber flag is beside the name and,
+// after the first one, how many this drive has.
+static void drawMarkTitle(QPainter &p, const QRect &head, const QString &font, int count) {
+  constexpr int NAME_PX = 33, FLAG_W = 21, FLAG_H = 27;
+  const int COUNT_PX = count > 9 ? 25 : 29, GAP = count > 9 ? 4 : 7;   // two digits just fit the tile
+  const QColor AMBER(255, 176, 0);
+  const QString number = count > 0 ? QString::number(std::min(count, 99)) : QString();
+
+  configFont(p, font, COUNT_PX, "Bold");
+  const int number_w = number.isEmpty() ? 0 : GAP - 2 + QFontMetrics(p.font()).horizontalAdvance(number);
+  configFont(p, font, NAME_PX, "Bold");
+  const QFontMetrics fm(p.font());
+  const int name_w = fm.horizontalAdvance("RPM");
+  const int base = head.top() + head.height() / 2 + fm.tightBoundingRect("M").height() / 2;
+  int x = head.left() + (head.width() - name_w - GAP - FLAG_W - number_w) / 2;
+
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setPen(Qt::white);
+  p.drawText(x, base, "RPM");
+  x += name_w + GAP;
+
+  const int top = head.top() + (head.height() - FLAG_H) / 2;
+  p.setPen(Qt::NoPen);
+  p.setBrush(AMBER);
+  p.drawRect(x, top, 4, FLAG_H);
+  const QPoint cloth[3] = {{x + 4, top}, {x + FLAG_W, top + 8}, {x + 4, top + 16}};
+  p.drawPolygon(cloth, 3);
+
+  if (!number.isEmpty()) {
+    configFont(p, font, COUNT_PX, "Bold");
+    p.setPen(AMBER);
+    p.drawText(x + FLAG_W + GAP - 2, base, number);
+  }
+  p.restore();
+}
+
+// The whole RPM tile right after the tap: seen from the corner of the eye
+static void drawMarked(QPainter &p, const QRect &cell, const QString &font) {
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing);
+  p.fillRect(cell.adjusted(1, 0, -1, 0), QColor(0, 165, 80));
+  const int cx = cell.center().x(), cy = cell.top() + 44;
+  p.setBrush(Qt::NoBrush);
+  p.setPen(QPen(Qt::white, 11, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  const QPoint tick[3] = {{cx - 26, cy}, {cx - 7, cy + 19}, {cx + 26, cy - 19}};
+  p.drawPolyline(tick, 3);
+  configFont(p, font, 40, "Bold");
+  p.drawText(QRect(cell.left(), cell.top() + 74, cell.width(), cell.height() - 78), Qt::AlignCenter, "기록됨");
+  p.restore();
+}
+
 static QRect getRect(QPainter &p, int flags, const QString &text) {
   QFontMetrics fm(p.font());
   QRect init_rect = fm.boundingRect(text);
@@ -1463,8 +1515,14 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     cellTitle(c_gear, "기어");
     cellValue(c_gear, gear_str, gear_color, gear_widest);
     const QRect c_rpm = cell(2, 1);
-    cellTitle(c_rpm, "RPM");
-    cellValue(c_rpm, rpm_str, rpm_color, "8,888");
+    constexpr double MARKED_MS = 1500.0;
+    const FrogPilotUIState *fs = frogpilotUIState();
+    if (millis_since_boot() - fs->bookmark_ms < MARKED_MS) {
+      drawMarked(p, c_rpm, TITLE_FONT);
+    } else {
+      drawMarkTitle(p, QRect(c_rpm.left(), c_rpm.top(), CELL_W, HEAD_H), TITLE_FONT, fs->bookmark_count);
+      cellValue(c_rpm, rpm_str, rpm_color, "8,888");
+    }
   }
 
   const QRect c_steer = cell(2 + after_gear, 0);
@@ -1481,7 +1539,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   cellValue(c_acc, data_.long_active ? "ON" : "OFF",
             data_.long_active ? TILE_GREEN : TILE_RED, "OFF");
 
-  // Row 2: TR, 페달 강도, (RPM,) 자동 출발, LKAS. The first three take a tap (FrogPilotAnnotatedCameraWidget).
+  // Row 2: TR, 페달 강도, (RPM,) 자동 출발, LKAS. All but LKAS take a tap (FrogPilotAnnotatedCameraWidget).
   const QRect c_tr = cell(0, 1);
   cellTitle(c_tr, tr_label);
   cellValue(c_tr, tr_str, TILE_GREEN, "8.88");
@@ -1569,6 +1627,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     frogpilot_nvg->equinoxTileRects[0] = to_widget.mapRect(c_tr);
     frogpilot_nvg->equinoxTileRects[1] = to_widget.mapRect(c_profile);
     frogpilot_nvg->equinoxTileRects[2] = to_widget.mapRect(c_launch);
+    frogpilot_nvg->equinoxTileRects[3] = gear_col ? to_widget.mapRect(cell(2, 1)) : QRect();  // RPM
     frogpilot_nvg->equinoxTilesDrawnMs = millis_since_boot();
   }
 

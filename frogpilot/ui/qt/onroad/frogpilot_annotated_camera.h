@@ -54,8 +54,8 @@ public:
   bool equinoxRoadNameInHud = false;  // Equinox custom: set by EquinoxHud, it draws the road name itself
   int equinoxRoadNameRight = 0;  // Equinox custom: set by EquinoxHud, the road name keeps left of this
   EquinoxBlink equinoxBlink;  // Equinox custom: the blinker border strip and its label (EquinoxHud on)
-  // Equinox custom: the HUD's TR, 페달 강도 and 자동 출발 tiles (camera widget pixels) and when they were drawn
-  QRect equinoxTileRects[3];
+  // Equinox custom: the HUD's TR, 페달 강도, 자동 출발 and RPM tiles (camera widget pixels) and when they were drawn
+  QRect equinoxTileRects[4];
   double equinoxTilesDrawnMs = 0.0;
   QPoint experimentalButtonPosition;
 
