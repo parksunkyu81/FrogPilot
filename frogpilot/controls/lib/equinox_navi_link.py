@@ -54,3 +54,52 @@ class EquinoxNaviLink:
       self.told = "lost" if self.was_linked else "none"
       return self.told
     return None
+
+
+# The phone app takes the turns from Kakao, but cameras, bumps and road limits from TMAP. Its TMAP part can stay silent for a
+# whole drive while the link and the turns are fine (12-19, 12-26, 12-29 twice); it was back right after the app's sender had
+# started anew. In the 54 drives where it worked (12-16..12-29) the first camera, bump or sign came within 0.50 km of the first
+# packet. Later in a drive up to 7 km without one are normal, so only a drive without a single one counts.
+NO_CAMERAS_M = 1000.
+LIMIT_NONE_KPH = 30       # phoneRoadLimit while the phone sends none; a real 30 cannot be told from it
+LIMIT_TRUST_S = 10.       # of packets, before a higher limit counts: it may be left from the drive before
+INCIDENT_TYPE_MIN = 90    # camType from here on (accident, roadworks) comes from the app's own server, not from TMAP
+
+
+class EquinoxNaviCameras:
+  """Says that the phone is linked but its camera data is missing, and that it is there."""
+
+  def __init__(self):
+    self.last_t = None
+    self.works = False     # TMAP has sent something in this drive
+    self.told = False      # since the last long loss of the link
+    self.told_once = False
+    self.dist = 0.         # driven with the link and without anything from TMAP
+    self.linked_s = 0.
+    self.silent_s = 0.
+
+  def update(self, now, linked, v_ego, cam_type, section_dist, bump_dist, road_limit):
+    """linked: a fresh packet is behind the equinoxNavi values. Returns "no_cameras", then "cameras" when they come,
+    else None."""
+    dt = 0. if self.last_t is None else min(max(now - self.last_t, 0.), 0.5)
+    self.last_t = now
+    if self.works:
+      return None
+    if not linked:
+      self.silent_s += dt
+      if self.silent_s >= LOST_S:   # the app may be starting again: judge it anew, and say so if that did not help
+        self.dist = self.linked_s = 0.
+        self.told = False
+      return None
+
+    self.silent_s = 0.
+    self.linked_s += dt
+    self.dist += max(v_ego, 0.) * dt
+    if 0 < cam_type < INCIDENT_TYPE_MIN or section_dist > 0 or bump_dist > 0 or \
+       (road_limit > LIMIT_NONE_KPH and self.linked_s >= LIMIT_TRUST_S):
+      self.works = True
+      return "cameras" if self.told_once else None
+    if not self.told and self.dist >= NO_CAMERAS_M:
+      self.told = self.told_once = True
+      return "no_cameras"
+    return None

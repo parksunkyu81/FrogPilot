@@ -537,6 +537,10 @@ struct EquinoxNavi @0xb057204d7deadf3f {
   # Where the car began to turn at this corner before (equinox_turn_memory.py)
   turnMemoryStart @34 :UInt8;  # close enough to it now to start the turn desire: 0 no, 1 left, 2 right
   turnMemoryDist @35 :Float32;  # metres to it, 0 unknown corner
+
+  # The road limit as the phone sent it, 30 while it sends none. Only tells whether its TMAP part works
+  # (equinox_navi_link.EquinoxNaviCameras), never a speed to drive: it can stay at one value for kilometres.
+  phoneRoadLimit @36 :Int16;
 }
 
 struct CustomReserved15 @0xbd443b539493bc68 {

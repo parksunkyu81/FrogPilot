@@ -28,7 +28,7 @@ from openpilot.system.hardware import HARDWARE
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.equinox_camera_brake import EquinoxCameraBrake
-from openpilot.frogpilot.controls.lib.equinox_navi_link import EquinoxNaviLink
+from openpilot.frogpilot.controls.lib.equinox_navi_link import LINKED_S, EquinoxNaviCameras, EquinoxNaviLink
 
 REPLAY = "REPLAY" in os.environ
 SIMULATION = "SIMULATION" in os.environ
@@ -164,6 +164,7 @@ class SelfdriveD:
     self.frogpilot_AM = AlertManager()
     self.frogpilot_events = Events(frogpilot=True)
     self.equinox_navi_link = EquinoxNaviLink()  # Equinox custom
+    self.equinox_navi_cameras = EquinoxNaviCameras()  # Equinox custom
     self.equinox_camera_brake = EquinoxCameraBrake()  # Equinox custom
 
     self.distance_pressed_previously = False
@@ -601,6 +602,12 @@ class SelfdriveD:
       atc, camera = self.frogpilot_toggles.equinox_atc > 0, self.frogpilot_toggles.equinox_camera
       # a drive that never had the phone only matters to what needs it
       if state in ("lost", "back") or (state is not None and (atc or camera)):
+        frogpilot_alerts.append(equinox_navi_link_alert(state, atc, camera))
+      # linked, but the phone's camera data is missing
+      linked = 0. <= navi.lastPacketAgeS < LINKED_S and time.monotonic() - self.sm.recv_time['equinoxNavi'] < LINKED_S
+      state = self.equinox_navi_cameras.update(time.monotonic(), linked, CS.vEgo, navi.camType, navi.sectionLeftDist, navi.bumpLeftDist,
+                                               navi.phoneRoadLimit)
+      if state is not None:
         frogpilot_alerts.append(equinox_navi_link_alert(state, atc, camera))
     # Equinox custom: lifting the pedal is not enough for the camera ahead, the driver has to brake (10 Hz)
     if self.equinox_car and self.frogpilot_toggles.equinox_camera and self.sm.frame % 10 == 0:

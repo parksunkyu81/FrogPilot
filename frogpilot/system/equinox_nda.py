@@ -729,6 +729,7 @@ class AtcRunner:
     msg.atcTargetSpeed = float(target_kph)
     msg.atcTargetDist = float(target_dist)
     msg.atcTargetTurnInfo = _i16(atc.target_turn_info())
+    msg.phoneRoadLimit = _i16(atc.nRoadLimitSpeed)
     msg.xTurnInfo = _i16(atc.xTurnInfo, -1)
     msg.xDistToTurn = float(atc.xDistToTurn)
     navi = self.navi

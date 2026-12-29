@@ -1,4 +1,4 @@
-from openpilot.frogpilot.controls.lib.equinox_navi_link import EquinoxNaviLink
+from openpilot.frogpilot.controls.lib.equinox_navi_link import LIMIT_NONE_KPH, EquinoxNaviCameras, EquinoxNaviLink
 from openpilot.frogpilot.system.equinox_navi_reconnect import FAILED, TRYING
 
 DT = 0.1
@@ -99,3 +99,78 @@ def test_flapping_return_does_not_repeat():
     s.run(1., phone=True)
     s.run(12., phone=False)
   assert s.told == ["lost"]
+
+
+class CameraSim:
+  def __init__(self):
+    self.cameras, self.t, self.told = EquinoxNaviCameras(), 100., []
+
+  def drive(self, metres, v=10., linked=True, cam=0, section=0, bump=0, limit=LIMIT_NONE_KPH):
+    return self.run(metres / v, v, linked, cam, section, bump, limit)
+
+  def run(self, seconds, v=0., linked=True, cam=0, section=0, bump=0, limit=LIMIT_NONE_KPH):
+    for _ in range(round(seconds / DT)):
+      self.t += DT
+      r = self.cameras.update(self.t, linked, v, cam, section, bump, limit)
+      if r:
+        self.told.append(r)
+    return self.told
+
+
+def test_no_camera_data_is_told_once_after_a_kilometre():
+  s = CameraSim()
+  assert s.drive(980.) == []
+  assert s.drive(5000.) == ["no_cameras"]
+  assert s.run(600.) == ["no_cameras"]
+
+
+def test_accidents_and_roadworks_are_not_camera_data():
+  for cam in (90, 91, 94):
+    s = CameraSim()
+    assert s.drive(1100., cam=cam) == ["no_cameras"]
+
+
+def test_any_camera_bump_section_or_limit_means_it_works():
+  for sent in ({"cam": 1}, {"cam": 22}, {"section": 3000}, {"bump": 80}):
+    s = CameraSim()
+    s.drive(500.)
+    s.run(DT, 10., **sent)
+    assert s.drive(20000.) == [], sent
+  s = CameraSim()      # a country road without cameras: the limit is enough
+  assert s.drive(20000., limit=60) == []
+
+
+def test_limit_left_from_the_drive_before_does_not_count():
+  s = CameraSim()
+  s.run(4., 10., limit=60)
+  assert s.drive(1100.) == ["no_cameras"]
+
+
+def test_standing_and_unlinked_driving_do_not_count():
+  s = CameraSim()
+  assert s.run(1200.) == []
+  assert s.drive(5000., linked=False) == []
+  assert s.drive(900.) == []
+
+
+def test_app_started_again():
+  s = CameraSim()
+  s.drive(1100.)
+  s.run(60., linked=False)
+  s.drive(50.)
+  assert s.run(1., 10., cam=22) == ["no_cameras", "cameras"]
+  assert s.drive(5000.) == ["no_cameras", "cameras"]
+  s = CameraSim()      # did not help
+  s.drive(1100.)
+  s.run(60., linked=False)
+  assert s.drive(900.) == ["no_cameras"]
+  assert s.drive(5000.) == ["no_cameras", "no_cameras"]
+
+
+def test_short_link_drops_do_not_repeat_it():
+  s = CameraSim()
+  s.drive(1100.)
+  for _ in range(5):
+    s.run(8., 10., linked=False)
+    s.drive(1100.)
+  assert s.told == ["no_cameras"]

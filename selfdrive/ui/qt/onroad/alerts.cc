@@ -133,7 +133,7 @@ bool OnroadAlerts::paintEquinoxCentreAlert() {
   const bool lane_change = t.startsWith("laneChange/") || t.startsWith("preLaneChangeLeft/") ||
                            t.startsWith("preLaneChangeRight/") || t.startsWith("equinoxTurningLeft/") ||
                            t.startsWith("equinoxTurningRight/") || slowdown;
-  // The steering about to switch off in a turn, the phone link lost / back, a camera that needs the brake, the
+  // The steering about to switch off in a turn, the phone link or its camera data lost / back, a camera that needs the brake, the
   // particulate filter's regeneration beginning / over: the bottom band would cover the speed, the wheel, the filter's
   // gauge and the turn info
   const bool notice = t.startsWith("equinoxHoldWheel/") || t.startsWith("equinoxNaviLink/") ||
