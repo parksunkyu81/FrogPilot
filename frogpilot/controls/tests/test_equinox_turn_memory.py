@@ -17,17 +17,23 @@ LA, LO = 37., 127.
 ROAD_M = 300.                    # from the start of the drive to where the car begins to turn
 
 
-def drive(turns, side=RIGHT, nav=10., v=V, gps=True, error=2., aside=0., start=0., turn=True, info=None, latch=False, push_at=None, late=0.):
+def drive(turns, side=RIGHT, nav=10., v=V, gps=True, error=2., aside=0., start=0., turn=True, info=None, latch=False, push_at=None, late=0.,
+          deg=90., waited=None):
   """One drive north. The car begins to turn after ROAD_M + late; the navigation's point lies nav metres further.
   latch: the turn desire starts when the memory says so. push_at: the driver pushes back this long after that [s].
+  deg: how far it turns. waited: a list for the metres left while the memory said to wait.
   Returns the metres left to the turn at which the memory said to start."""
   sign, t, d, x, y, yaw, said, latched_t = 1. if side == RIGHT else -1., start, 0., 0., 0., 0., [], None
   while d < ROAD_M + 100.:
     left = ROAD_M + late - d
-    curvature = sign / 10. if turn and left <= 0. and abs(yaw) < math.pi / 2 else 0.
+    curvature = sign / 10. if turn and left <= 0. and abs(yaw) < math.radians(deg) else 0.
     yaw += curvature * v * DT
     d += v * DT
     x, y, t = x + math.sin(yaw) * v * DT, y + math.cos(yaw) * v * DT, t + DT
+    assert turns.out == (turns.go or turns.wait) and not (turns.go and turns.wait)
+    if turns.wait and waited is not None:
+      assert turns.wait == tm.WAIT[side]
+      waited.append(left)
     if turns.go:
       said.append(left)
       if latch and latched_t is None:
@@ -99,6 +105,85 @@ def test_the_navigations_point_has_to_lie_where_it_lay(side, further, known):
   turns = learned(3, side=side, nav=40.)
   assert bool(again(turns, side=side, nav=40. + further)) == known
   assert (turns.events[-1]["turns"] == 3) == known
+
+
+# *** waiting for the corner ***
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+@pytest.mark.parametrize("nav", [-10., 10., 30.])
+def test_the_turn_waits_until_the_corner_is_close(side, nav):
+  turns = learned(1, side=side, nav=nav)
+  waited = []
+  again(turns, side=side, nav=nav, waited=waited)
+  assert not waited                                           # once is not enough
+  said = again(turns, side=side, nav=nav, waited=waited)
+  assert abs(min(waited) - tm.lead_m(V) - tm.WAIT_MARGIN_M) < 3. and max(waited) > tm.NAV_MAX_M - 35.
+  assert not said or max(said) < min(waited)
+
+
+@pytest.mark.parametrize("why", [{"gps": False}, {"error": 20.}, {"aside": 60.}, {"info": 0}, {"info": 1}, {"info": 3}, {"nav": 50.}])
+def test_a_doubtful_corner_holds_nothing(why):
+  waited = []
+  again(learned(3, nav=35.), nav=35., waited=waited)
+  assert waited
+  waited.clear()
+  again(learned(3, nav=35.), waited=waited, **{"nav": 35., **why})
+  assert not waited
+
+
+@pytest.mark.parametrize("mode", [tm.LOG, tm.OFF])
+def test_only_when_on_it_holds_a_turn(mode):
+  turns, waited = learned(3), []
+  turns.mode = mode
+  again(turns, waited=waited)
+  assert not waited
+
+
+# *** one long turn ***
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+@pytest.mark.parametrize("deg", [90., 110., 135., 180.])
+def test_a_long_turn_is_one_corner(side, deg):
+  """The navigation often has its next point there already: another one shows up in the middle of the turn."""
+  turns = new()
+  whole = turns.update
+
+  def two_points(s):
+    if s.dist <= 0.:
+      s.info, s.dist = (1 if side == LEFT else 2), 25.
+    whole(s)
+  turns.update = two_points
+  drive(turns, side=side, nav=2., deg=deg)
+  assert len(turns.memory.corners) == 1 and [e["event"] for e in turns.events] == ["turn"]
+
+
+@pytest.mark.parametrize("straight, turns_made", [(4., 1), (25., 2)])
+def test_two_turns_with_straight_road_between(straight, turns_made):
+  turns = new()
+  whole, seen = turns.update, []
+
+  def bent(s):                         # 60 deg to the right, straight on, 60 deg more
+    d = len(seen) * V * DT - ROAD_M
+    seen.append(d)
+    arc = 10. * math.radians(60.)
+    s.curvature = .1 if 0. <= d < arc or arc + straight <= d < 2. * arc + straight else 0.
+    if d > arc:
+      s.info, s.dist = 2, max(arc + straight + 5. - d, 0.)
+    whole(s)
+  turns.update = bent
+  drive(turns, nav=5.)
+  assert len([e for e in turns.events if e["event"] == "turn"]) == turns_made
+
+
+def test_second_halves_in_an_old_file_are_left_out():
+  q = {"v": 1, "side": RIGHT, "when": 100, "la": LA, "lo": LO, "h": 0., "nav": 10.}
+  far = {**q, "la": LA + 12. / tm.M_PER_DEG}
+  read = lambda *lines: (m := Memory(None), m.set([json.dumps(x) for x in lines]), [len(c.turns) for c in m.corners])[-1]
+  assert read(q, {**far, "when": 104}) == [1]
+  assert read(q, {**far, "when": 110}) == [2]                             # another visit
+  assert read(q, {**far, "when": 104, "one": 1}) == [2]                   # saved since: a turn of its own
+  assert read(q, {**far, "when": 104, "side": LEFT}) == [1, 1]
+  assert read(q, {**far, "when": 104}, {**far, "when": 108}) == [1]       # a third part
 
 
 @pytest.mark.parametrize("mode", [tm.LOG, tm.OFF])

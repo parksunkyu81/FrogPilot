@@ -603,3 +603,61 @@ def test_known_corner_starts_nothing_against_the_driver(side):
   car.memory = side_of(side)
   assert not car.drive(.5, 20., torque=-1.5)
   assert car.drive(.3, 20.)            # let go: the turn may start
+
+
+# ── ... and until that place is close the turn waits ──
+
+def wait_of(side):
+  return side_of(side) + ed.TURN_MEMORY_WAIT
+
+
+def test_the_wait_is_what_the_memory_sends():
+  from openpilot.frogpilot.controls.lib import equinox_turn_memory as tm
+  assert (wait_of(1.), wait_of(-1.)) == (tm.WAIT[tm.LEFT], tm.WAIT[tm.RIGHT]) and (side_of(1.), side_of(-1.)) == (tm.START[tm.LEFT], tm.START[tm.RIGHT])
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("atc, last_lane, dist", [("turn", False, 24.), ("turn", True, 58.), ("atc", True, 58.)])
+def test_known_corner_holds_the_navigations_start(side, atc, last_lane, dist):
+  free, held = Car(side, dist, atc=atc, last_lane=last_lane), Car(side, dist, atc=atc, last_lane=last_lane)
+  assert free.drive(.5, 20.)
+  held.memory = wait_of(side)
+  assert not held.drive(1., 20.) and held.dh.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)
+  held.memory = 0 if last_lane or side < 0 else side_of(side)
+  assert held.drive(.3, 20.)           # close now, or the memory's thread is gone: as without it
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_the_wait_holds_only_its_own_side(side):
+  car = Car(side, 20.)
+  car.memory = wait_of(-side)
+  assert car.drive(.5, 20.)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_the_wait_leaves_a_turn_under_way_alone(side):
+  car = Car(side, 24.)
+  assert car.drive(.5, 20.)
+  car.memory = wait_of(side)
+  for _ in range(10):
+    car.drive(DT_MDL, 20.)
+    assert car.dh.turn_latched == car.turn
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("v_kph", [20., 6.])
+def test_the_drivers_wheel_ends_the_wait(side, v_kph):
+  """The driver turns in before the place: the signal does not stay behind, under 10 km/h too."""
+  car = Car(side, 15.)
+  car.memory = wait_of(side)
+  assert not car.drive(.5, v_kph)
+  assert car.drive(1., v_kph, wheel=70., torque=1.5)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_moving_off_at_the_lights_waits_too(side):
+  car = Car(side, 15.)
+  car.memory = wait_of(side)
+  assert not car.drive(1., 0.) and not car.drive(.5, 5.)
+  car.memory = side_of(side)
+  assert car.drive(.3, 5.)
