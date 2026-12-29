@@ -13,6 +13,7 @@ const middle = (list) => { const s = [...list].sort((a, b) => a - b), n = s.leng
 async function loadMemory() {
   try { memory = await (await get("/api/memory")).json(); } catch { return; }
   putMemory();
+  $("map-key-corners").hidden = !memory || !memory.corners.some((c) => c.n > 1);
   if (!$("corners").hidden) drawCorners();
 }
 // the turn signal of the open drive with the memory on, for the graphs
@@ -86,10 +87,25 @@ function drawCorners() {
   if (!shown.length) list.append(el("p", {}, "해당하는 모퉁이가 없습니다."));
 }
 
+const cornerKey = (c) => `${c.side}${c.la}${c.lo}`;
+// *** from the mark on the map ***
+function cornerTip(c) {
+  return [[c.ready ? C.s3 : C["ink-2"], c.ready ? "기억한 회전 시작 위치" : "기억하는 중 (위치가 서로 안 맞음)", SIDES[c.side]], [null, c.road || "이름 없는 길", c.district || ""],
+    [null, `${c.n}번 돎`, `시작 위치가 서로 ${c.spread.toFixed(1)}m 안`], [null, "누르면 지난 회전 보기", ""]];
+}
+function openCorner(c) {
+  cornerOnly = c.ready ? "ready" : "apart";
+  cornerOpen.add(cornerKey(c));
+  openCheck();
+  showCheckTab("corners");
+  const box = [...$("corners-list").children].find((b) => b.dataset.key === cornerKey(c));
+  if (box) box.scrollIntoView({ block: "start" });
+}
+
 function cornerBox(c) {
-  const key = `${c.side}${c.la}${c.lo}`, again = c.turns.filter((q) => q.known), early = again.filter(sooner).length;
+  const key = cornerKey(c), again = c.turns.filter((q) => q.known), early = again.filter(sooner).length;
   const state = c.ready ? ["ready", "기억함"] : c.n < memory.needed ? ["learning", "한 번 더 돌면 확인"] : ["apart", "위치가 서로 안 맞아 쓰지 않음"];
-  const box = el("details", { class: "corner" }, el("summary", {},
+  const box = el("details", { class: "corner", "data-key": key }, el("summary", {},
     el("span", {}, el("b", {}, `${SIDES[c.side]} · ${c.road || "이름 없는 길"}`), el("small", {}, c.district || "")),
     el("span", {}, `${c.n}번 돎`, el("small", {}, c.n > 1 ? `시작 위치가 서로 ${c.spread.toFixed(1)}m 안` : "")),
     el("span", {}, again.length ? `신호 ${metresText(middle(again.map((q) => q.now).filter((v) => v !== null)))} → ${metresText(middle(again.map((q) => q.memory).filter((v) => v !== null)))}` : "", el("small", {}, again.length ? `알고 돈 ${again.length}번 중 ${early}번 앞당겨짐` : "")),

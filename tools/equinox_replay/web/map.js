@@ -108,9 +108,14 @@ function drawMap() {
   for (const c of memory ? memory.corners : []) if (c.n > 1) {     // where the car began to turn: known well enough or not yet
     const [x, y] = toScreen(c.lo, c.la, w, h);
     if (x < 0 || y < 0 || x > w || y > h) continue;
-    g.fillStyle = c.ready ? C.s3 : C["ink-2"]; g.strokeStyle = MAP.halo; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.stroke(); g.fill();
-    if (metres < 3) [[0, 15], [0, -15]].some(([dx, dy]) => label(`${c.side === "left" ? "↰" : "↱"} ${c.n}번${c.ready ? " 기억" : ", 안 맞음"}`, x + dx, y + dy, 11, C.ink));
+    const here = turns.some(([a, b, q]) => q.side === c.side && Math.hypot(a - x, b - y) * metres < 35);        // turned there on this drive
+    g.fillStyle = c.ready ? "#007d65" : "#6f6f6f"; g.strokeStyle = here ? C.s2 : MAP.halo; g.lineWidth = here ? 4 : 2;
+    g.beginPath(); g.moveTo(x, y - 9); g.lineTo(x + 9, y); g.lineTo(x, y + 9); g.lineTo(x - 9, y); g.closePath(); g.stroke(); g.fill();
+    const s = c.side === "left" ? -1 : 1;           // an arrow up and to the side it turns
+    g.strokeStyle = g.fillStyle = "#fff"; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(x - 2 * s, y + 4); g.lineTo(x - 2 * s, y - 1); g.lineTo(x + 2 * s, y - 1); g.stroke();
+    g.beginPath(); g.moveTo(x + 5 * s, y - 1); g.lineTo(x + 1.5 * s, y - 4); g.lineTo(x + 1.5 * s, y + 2); g.closePath(); g.fill();
+    if (metres < 4) [[0, 18], [0, -18], [44, 0], [-44, 0]].some(([dx, dy]) => label(`${SIDES[c.side]} ${c.n}번${c.ready ? "" : ", 안 맞음"}`, x + dx, y + dy, 11, C.ink));
   }
   const size = [15, 13.5, 12.5, 12, 11, 11], deepest = metres > 60 ? 1 : metres > 14 ? 2 : metres > 6 ? 3 : 5;
   const names = tiles.flatMap(([d, lon, lat]) => (d.place || []).map(([kind, name, [x, y]]) => [kind, name, ...toScreen(lon + x * UNIT, lat + y * UNIT, w, h)]));
@@ -181,6 +186,14 @@ function showMapState() { $("map-all").setAttribute("aria-pressed", M.all); $("m
     D.gps.forEach((q, i) => { const [a, b] = toScreen(q[2], q[1], w, h), far = Math.hypot(a - x, b - y); if (far < best[0]) best = [far, i]; });
     return best[1];
   };
+  // the mark under the pointer: a remembered corner, or a turn of this drive
+  const markAt = (e) => {
+    const [x, y] = spot(e), w = c.clientWidth, h = c.clientHeight;
+    const close = (list, place, reach) => list.map((q) => { const [a, b] = toScreen(...place(q), w, h); return [Math.hypot(a - x, b - y), q]; }).filter(([far]) => far < reach).sort((a, b) => a[0] - b[0])[0];
+    const corner = close(memory ? memory.corners.filter((q) => q.n > 1) : [], (q) => [q.lo, q.la], 10);
+    const turn = close((R && R.turns) || [], (q) => { const p = D.gps[lower(D.gpsTime, q.t - D.t0)]; return [p[2], p[1]]; }, 8);
+    return corner && !(turn && turn[0] < corner[0]) ? { corner: corner[1] } : turn ? { turn: turn[1] } : null;
+  };
   c.addEventListener("wheel", (e) => { if (!D || D.gps.length < 2) return; e.preventDefault(); zoomMap(e.deltaY < 0 ? 1.35 : 1 / 1.35, ...spot(e)); }, { passive: false });
   c.addEventListener("pointerdown", (e) => { from = [...spot(e), M.x, M.y, false]; c.setPointerCapture(e.pointerId); });
   c.addEventListener("pointermove", (e) => {
@@ -193,6 +206,11 @@ function showMapState() { $("map-all").setAttribute("aria-pressed", M.all); $("m
       drawMap(); showMapState();
       return;
     }
+    const mark = markAt(e);
+    if (mark) {
+      c.style.cursor = "pointer";
+      return showTip(mark.corner ? cornerTip(mark.corner) : [[C.s2, "이 주행의 회전", `${SIDES[mark.turn.side]} ${mark.turn.angle}°`], [null, D.start ? wall(D.start, mark.turn.t - D.t0) : mmss(mark.turn.t - D.t0), "누르면 이 시점으로 이동"]], e.clientX, e.clientY);
+    }
     const i = nearest(e);
     c.style.cursor = i >= 0 ? "pointer" : "grab";
     if (i < 0) return hideTip();
@@ -201,7 +219,10 @@ function showMapState() { $("map-all").setAttribute("aria-pressed", M.all); $("m
     rows.push([null, `${D.gps[i][1].toFixed(5)}, ${D.gps[i][2].toFixed(5)}`, "위도, 경도"]);
     showTip(rows, e.clientX, e.clientY);
   });
-  c.addEventListener("pointerup", (e) => { const moved = from && from[4]; from = null; if (!D || moved || D.gps.length < 2) return; const i = nearest(e); if (i >= 0) seek(D.gps[i][0], playing); });
+  c.addEventListener("pointerup", (e) => { const moved = from && from[4]; from = null; if (!D || moved || D.gps.length < 2) return; const mark = markAt(e);
+    if (mark && mark.corner) { hideTip(); return openCorner(mark.corner); }
+    if (mark) return seek(mark.turn.t - D.t0, playing);
+    const i = nearest(e); if (i >= 0) seek(D.gps[i][0], playing); });
   c.addEventListener("pointerleave", hideTip);
   $("map-in").onclick = () => zoomMap(1.6);
   $("map-out").onclick = () => zoomMap(1 / 1.6);
