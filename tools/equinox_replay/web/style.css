@@ -41,6 +41,8 @@ main { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-y
 #hud-speed span { margin-left: 6px; }
 #hud-set { position: absolute; top: 12px; left: 14px; white-space: pre-line; }
 #hud-state { position: absolute; top: 12px; right: 14px; text-align: right; white-space: pre-line; }
+#hud-pin:not([hidden]) { position: absolute; left: 14px; bottom: 14px; display: flex; align-items: center; gap: 8px; background: #000a; border-radius: 8px; padding: 5px 12px 5px 7px; font-weight: 600; }   /* the pin of the 페달 상태 tile */
+#hud-pin canvas { position: static; width: 36px; height: 36px; }
 #hud-alert { position: absolute; bottom: 10px; left: 10%; right: 10%; text-align: center; font-size: 16px; font-weight: 600; }
 #hud-alert:not(:empty) { background: #000a; border-radius: 8px; padding: 6px 10px; }
 
@@ -115,15 +117,18 @@ button[aria-pressed=true] { border-color: var(--s1); background: var(--track); }
 #atc dt, #atc dd { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }     /* one line each: the map keeps its height */
 @container (min-width: 430px) { #atc-now { grid-template-columns: 62px .96fr 62px 1.04fr; } }
 @media (max-width: 1480px) { #top { grid-template-columns: minmax(0, 1fr); } #map { flex-basis: 260px !important; } }
-#map-box .row button { padding: 3px 9px; font-size: 12px; }
+#map-box .row button { padding: 3px 6px; font-size: 12px; white-space: nowrap; }
 #map { flex: 1 1 0; min-height: 150px; border-radius: 6px; touch-action: none; }
 #place-now { white-space: pre-line; font-size: 12px; min-height: 34px; }
 #places { max-height: 260px; overflow-y: auto; }
 #places .item[aria-current=true] { background: var(--raised); box-shadow: inset 3px 0 0 var(--s1); padding-left: 8px; }
-#map-key, #map-key-corners { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+#map-key, #map-key-corners, #map-key-brakes:not([hidden]) { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 #map-key { font-size: 12px; color: var(--ink-2); }
 #map-key i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; }
 #map-key .dot { border-radius: 50%; background: var(--s2); }
+#map-box header .row { flex-wrap: wrap; }
+#map-key .dot.saved { background: #ffb90f; }
+#map-key .dot.known { background: none; border: 2px solid #c8c8c8; box-sizing: border-box; }
 #map-key .mark { background: #007d65; transform: rotate(45deg); }
 #map-key .mark.apart { background: #6f6f6f; }
 /* the big map: over everything, the rest in a column at its right */

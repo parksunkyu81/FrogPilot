@@ -118,6 +118,7 @@ function drawMap() {
     g.beginPath(); g.moveTo(x + 5 * s, y - 1); g.lineTo(x + 1.5 * s, y - 4); g.lineTo(x + 1.5 * s, y + 2); g.closePath(); g.fill();
     if (metres < 4) [[0, 18], [0, -18], [44, 0], [-44, 0]].some(([dx, dy]) => label(`${SIDES[c.side]} ${c.n}번${c.ready ? "" : ", 안 맞음"}`, x + dx, y + dy, 11, C.ink));
   }
+  drawBrakes(g, w, h, metres);
   drawTaps(g, w, h, label, clock);
   const size = [15, 13.5, 12.5, 12, 11, 11], deepest = metres > 60 ? 1 : metres > 14 ? 2 : metres > 6 ? 3 : 5;
   const names = tiles.flatMap(([d, lon, lat]) => (d.place || []).map(([kind, name, [x, y]]) => [kind, name, ...toScreen(lon + x * UNIT, lat + y * UNIT, w, h)]));
@@ -213,7 +214,11 @@ function showMapState() { $("map-all").setAttribute("aria-pressed", M.all); $("m
       c.style.cursor = "pointer";
       return showTip(tapTip(tap), e.clientX, e.clientY);
     }
-    const mark = markAt(e);
+    const mark = markAt(e), brake = !mark && brakeAt(...spot(e), c.clientWidth, c.clientHeight);
+    if (brake) {
+      c.style.cursor = "pointer";
+      return showTip(brakeTip(brake), e.clientX, e.clientY);
+    }
     if (mark) {
       c.style.cursor = "pointer";
       return showTip(mark.corner ? cornerTip(mark.corner) : [[C.s2, "이 주행의 회전", `${SIDES[mark.turn.side]} ${mark.turn.angle}°`], [null, D.start ? wall(D.start, mark.turn.t - D.t0) : mmss(mark.turn.t - D.t0), "누르면 이 시점으로 이동"]], e.clientX, e.clientY);
@@ -230,6 +235,8 @@ function showMapState() { $("map-all").setAttribute("aria-pressed", M.all); $("m
     if (tap) { hideTip(); return openTap(tap); }
     if (mark && mark.corner) { hideTip(); return openCorner(mark.corner); }
     if (mark) return seek(mark.turn.t - D.t0, playing);
+    const brake = brakeAt(...spot(e), c.clientWidth, c.clientHeight);
+    if (brake && brake[2] === 1) return seek(brake[1].t - 2, playing);
     const i = nearest(e); if (i >= 0) seek(D.gps[i][0], playing); });
   c.addEventListener("pointerleave", hideTip);
   new ResizeObserver(drawMapSoon).observe(c);

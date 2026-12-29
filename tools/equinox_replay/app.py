@@ -23,6 +23,7 @@ import numpy as np
 from aiohttp import web
 
 import atc_inputs
+import brake_places
 import carcode
 import cases
 import causes
@@ -112,6 +113,7 @@ class Work:
     self.results, self.atc = [], {}
     self.memory = None          # turn_memory.window()
     self.memory_state = {"busy": False, "error": None}
+    self.brakes = brake_places.last()        # brake_places.window(): the one from before until the drives are looked through
     self.version = 0
     self.lock = threading.Lock()
     self.again = False          # asked for (again) since the last look at the logs
@@ -159,6 +161,7 @@ class Work:
       self.check_atc()
       self.trips()
       self.turn_memory()
+      self.brake_places()
     except Exception as e:
       self.state["error"] = repr(e)[:300]
     finally:
@@ -207,6 +210,13 @@ class Work:
           if err:
             self.state["error"] = f"{step} 실패 {name}: {err}"
     self.remember()
+
+  def brake_places(self):
+    """Where the driver brakes, drive by drive, and the pin the car shows for it."""
+    found = brake_places.window(lambda step, done, total: self.state.update(step=step, done=done, total=total))
+    if self.brakes is None or self.brakes["key"] != found["key"]:
+      self.brakes = found
+      self.version += 1
 
   @staticmethod
   def apart(work, *args):
@@ -386,6 +396,14 @@ async def memory(_):
 async def memory_read(_):
   threading.Thread(target=work.read_memory, daemon=True).start()
   return web.json_response({"ok": True})
+
+
+async def brakes(request):
+  """The brakes one drive saved, its pins, and the places all drives add up to. 404: not worked out yet."""
+  route, found = checked(ROUTE_RE, request.match_info["route"]), work.brakes
+  if found is None:
+    raise web.HTTPNotFound()
+  return packed({"drive": found["drives"].get(route), "places": found["places"]})
 
 
 # *** map ***
@@ -784,7 +802,7 @@ def application():
     web.post("/api/sync/{what:check|start|stop}", sync_do),
     web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
-    web.get("/api/trip/{route}", trip_one), web.get("/api/history", trip_history), web.get("/api/health", car_health), web.post("/api/health/seen", car_seen), web.get("/api/memory", memory), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
+    web.get("/api/trip/{route}", trip_one), web.get("/api/history", trip_history), web.get("/api/health", car_health), web.post("/api/health/seen", car_seen), web.get("/api/memory", memory), web.get("/api/brakes/{route}", brakes), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),

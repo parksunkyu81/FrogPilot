@@ -39,6 +39,7 @@
       <div id="hud-speed"><b>0</b><span>km/h</span></div>
       <div id="hud-set"></div>
       <div id="hud-state"></div>
+      <div id="hud-pin" hidden><canvas width="80" height="80"></canvas><span id="hud-pin-text"></span></div>
       <div id="hud-alert"></div>
     </div>
     <p id="stage-note"></p>
@@ -65,9 +66,9 @@
   <div id="beside">
     <section id="map-box">
       <header><h2>지나온 길 <small>위쪽이 북쪽</small></h2>
-        <div class="row"><button id="map-in" title="확대">＋</button><button id="map-out" title="축소">－</button><button id="map-all">전체</button><button id="map-follow">차 따라가기</button><button id="map-big">크게</button></div></header>
+        <div class="row"><button id="map-in" title="확대">＋</button><button id="map-out" title="축소">－</button><button id="map-all">전체</button><button id="map-follow">차 따라가기</button><button id="map-brakes" aria-pressed="true" title="저장된 브레이크 위치를 지도에 표시합니다">브레이크</button><button id="map-big">크게</button></div></header>
       <canvas id="map" aria-label="지나온 길 지도. 길을 누르면 그 시점으로 이동합니다"></canvas>
-      <p id="map-key"><span><i class="dot"></i>이 주행의 회전 (주황 테두리도)</span><span id="map-key-taps" hidden><i class="flag"></i>이상하다고 누른 곳</span><span id="map-key-corners" hidden><span><i class="mark"></i>기억한 회전 시작 위치</span><span><i class="mark apart"></i>위치가 안 맞아 아직 안 씀</span></span></p>
+      <p id="map-key"><span><i class="dot"></i>이 주행의 회전 (주황 테두리도)</span><span id="map-key-taps" hidden><i class="flag"></i>이상하다고 누른 곳</span><span id="map-key-corners" hidden><span><i class="mark"></i>기억한 회전 시작 위치</span><span><i class="mark apart"></i>위치가 안 맞아 아직 안 씀</span></span><span id="map-key-brakes" hidden><span><i class="dot saved"></i>이 주행의 브레이크</span><span><i class="dot known"></i>자주 밟는 곳</span></span></p>
       <p id="place-now"></p>
     </section>
     <section id="atc">
@@ -79,7 +80,7 @@
   <canvas id="scrub" height="46" aria-label="주행 전체. 누르면 그 시점으로 이동합니다"></canvas>
   <div id="graphs">
     <section><h2>속도 <small>km/h, 점선: 지금 코드의 상한</small><span class="legend" id="lg-speed"></span></h2><canvas id="g-speed" height="112"></canvas></section>
-    <section><h2>동작 상태</h2><canvas id="g-state" height="112"></canvas></section>
+    <section><h2>동작 상태</h2><canvas id="g-state" height="124"></canvas></section>
     <section><h2>조향: 옆으로 받는 힘 <small>m/s², +가 오른쪽</small><span class="legend" id="lg-steer"></span></h2><canvas id="g-steer" height="96"></canvas></section>
     <section><h2>가감속 <small>m/s²</small><span class="legend" id="lg-accel"></span></h2><canvas id="g-accel" height="96"></canvas></section>
   </div>
@@ -218,6 +219,7 @@
 <script src="/web/map.js"></script>
 <script src="/web/check.js"></script>
 <script src="/web/memory.js"></script>
+<script src="/web/brakes.js"></script>
 <script src="/web/why.js"></script>
 <script src="/web/history.js"></script>
 <script src="/web/health.js"></script>
