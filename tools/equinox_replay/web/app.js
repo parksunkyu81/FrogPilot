@@ -157,6 +157,9 @@ function showTrip(note = "") {
   row("주행 거리", `${km.toFixed(1)} km`);
   row("연비", known ? `${(km / T.fuel).toFixed(1)} km/L` : "--");
   row("연료비", known ? `${price ? Math.round(T.fuel * price).toLocaleString("en-US") + "원" : "--"}(${T.fuel.toFixed(1)} L)` : "--");
+  // As the car's 연료 잔량 in P: litres left at the end of the drive and, in brackets, used from a full tank
+  const left = Math.min(T.tank, Math.round(T.left));
+  row("연료", T.left > 0 ? `${left}(${T.tank - left}) L` : "--");
   if (T.dpf > 0) row("DPF 재생", `동작함(${T.dpf < 60 ? "1분 미만" : time(Math.floor(T.dpf / 60))})`, "dpf");
   if (T.holes) $("trip-note").textContent = "로그가 빠진 구간이 있어, 남은 구간만 더한 값입니다.";
 }

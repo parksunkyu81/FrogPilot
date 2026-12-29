@@ -18,10 +18,11 @@ from unittest.mock import MagicMock, patch
 import ingest
 from config import CACHE, REPO, local_rlogs, routes
 
-VERSION = 1
+VERSION = 2
 DIR = os.path.join(CACHE, "trip")
 PROCESSES = 5
-FUEL, PEDAL = 0x3F9, 0x1A1     # EquinoxFuelUsed, AcceleratorPedal on bus 0 (gm_global_a_powertrain.dbc)
+FUEL, LEVEL, PEDAL = 0x3F9, 0x4D1, 0x1A1     # EquinoxFuelUsed, EquinoxFuelLevel, AcceleratorPedal on bus 0 (gm_global_a_powertrain.dbc)
+TANK = 52                      # [L] TANK_LITERS in equinox_hud.cc
 REGEN_TIMEOUT = 1.             # [s] DPF_REGEN_TIMEOUT_NS in gm/carstate.py
 GAP = 1.                       # [s] between two carStates: a part of the log is missing
 
@@ -48,7 +49,7 @@ def read(paths):
   log = ingest.schema()
   EquinoxTrip, EquinoxDpf = _classes()
   trip, dpf = EquinoxTrip(), EquinoxDpf()
-  counter = regen = price = 0
+  counter = regen = price = level = 0
   regen_at = started = last = None
   total, holes = 0., 0
   for path in paths:
@@ -64,6 +65,8 @@ def read(paths):
           for m in e.can:
             if m.src == 0 and m.address == FUEL:
               counter = int.from_bytes(m.dat[1:4], "big")
+            elif m.src == 0 and m.address == LEVEL:
+              level = m.dat[5]
             elif m.src == 0 and m.address == PEDAL:
               regen, regen_at = 1 + (m.dat[2] >> 3 & 1), e.logMonoTime * 1e-9
         elif w == "carState":
@@ -91,7 +94,8 @@ def read(paths):
   if last is None:
     return None
   return {"total": round(total, 1), "moving": round(trip.moving_time, 1), "distance": round(trip.distance, 1), "fuel": round(trip.fuel, 5),
-          "dpf": round(dpf.trip_time, 1), "price": price, "holes": holes}
+          "dpf": round(dpf.trip_time, 1), "price": price, "holes": holes,
+          "left": round(level / 255 * TANK, 2), "tank": TANK}          # at the end of the drive, 0 unknown
 
 
 # *** every drive ***
@@ -184,7 +188,7 @@ def main():
     r = (saved(route, segments, logs) or {}).get("result") if route.startswith(prefix) else None
     if r:
       print(f"{route}  {r['total'] / 60:5.1f} min  moving {r['moving'] / 60:5.1f}  {r['distance'] / 1e3:6.1f} km  {r['fuel']:6.2f} L"
-            f"  {r['distance'] / 1e3 / r['fuel'] if r['fuel'] > .005 else 0:5.1f} km/L  DPF {r['dpf'] / 60:4.1f} min  {r['price']} won  holes {r['holes']}")
+            f"  {r['distance'] / 1e3 / r['fuel'] if r['fuel'] > .005 else 0:5.1f} km/L  left {r['left']:4.1f} L  DPF {r['dpf'] / 60:4.1f} min  {r['price']} won  holes {r['holes']}")
 
 
 if __name__ == "__main__":
