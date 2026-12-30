@@ -140,6 +140,13 @@ TURN_OUT_STEER_RATIO = 16.8
 TURN_SAME_DIST_M = 10.
 TURN_SAME_TRAVEL_M = 40.
 
+# Equinox custom (2026-12-30): a right fork took the road limit as its target whatever its bend. 00000064 2458 s: a fork on a
+# 50 km/h road taken at 55 km/h, the steering at its limit for 2 s and the curvature at 0.0092 of the 0.0108 1/m asked. The
+# 1.4 m/s^2 the steering holds to the right (equinox_corner.py) is about 41 km/h there. 43 is 50 less 14 %, one step at most.
+# Roads limited to more than 50 keep the limit (their ramps are not measured), and so do left forks.
+RIGHT_FORK_SLOW_ROAD_KPH = 50
+RIGHT_FORK_MAX_KPH = 43
+
 NO_LIMIT_KPH = 250.
 ATC_SAFE_SEC = 2.0          # update_auto_turn(): safe_sec = 2.0
 STALE_S = 6.                # road_speed_limiter.py drops road_limit after 6 s
@@ -421,14 +428,16 @@ class AutoTurnControl:
 
   def _update_auto_turn(self, v_ego_kph, x_turn_info, x_dist_to_turn, steering_pressed, steering_torque,
                         check_steer=False):
-    """CarrotServ.update_auto_turn(), unchanged apart from the map switch (not ported)."""
+    """CarrotServ.update_auto_turn(), unchanged apart from the map switch (not ported) and the right fork's speed."""
     turn_speed = self._turn_speed()  # intersection turns
     straight_speed = self.autoTurnControlSpeedTurn
     fork_speed = self.nRoadLimitSpeed
+    right_fork_speed = min(fork_speed, RIGHT_FORK_MAX_KPH) if fork_speed <= RIGHT_FORK_SLOW_ROAD_KPH else fork_speed
     stop_speed = 1
     turn_dist_for_speed = self.autoTurnControlTurnEnd * turn_speed / 3.6  # 5
     straight_dist_for_speed = self.autoTurnControlTurnEnd * straight_speed / 3.6
     fork_dist_for_speed = self.autoTurnControlTurnEnd * fork_speed / 3.6  # 5
+    right_fork_dist_for_speed = self.autoTurnControlTurnEnd * right_fork_speed / 3.6
     stop_dist_for_speed = 5
     start_fork_dist = _interp(self.nRoadLimitSpeed, (30, 50, 100), (160, 200, 350))
     start_turn_dist = _interp(self.nTBTNextRoadWidth, (5, 10), (43, 60))
@@ -437,7 +446,7 @@ class AutoTurnControl:
       2: {"type": "turn right", "speed": turn_speed, "dist": turn_dist_for_speed, "start": start_fork_dist},
       5: {"type": "straight", "speed": straight_speed, "dist": straight_dist_for_speed, "start": start_turn_dist},
       3: {"type": "fork left", "speed": fork_speed, "dist": fork_dist_for_speed, "start": start_fork_dist},
-      4: {"type": "fork right", "speed": fork_speed, "dist": fork_dist_for_speed, "start": start_fork_dist},
+      4: {"type": "fork right", "speed": right_fork_speed, "dist": right_fork_dist_for_speed, "start": start_fork_dist},
       6: {"type": "straight", "speed": fork_speed, "dist": fork_dist_for_speed, "start": start_fork_dist},
       7: {"type": "straight", "speed": stop_speed, "dist": stop_dist_for_speed, "start": 1000},
       8: {"type": "straight", "speed": stop_speed, "dist": stop_dist_for_speed, "start": 1000},
