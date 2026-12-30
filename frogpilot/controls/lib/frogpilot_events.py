@@ -45,6 +45,7 @@ class FrogPilotEvents:
     self.random_event_playing = False
     self.startup_seen = False
     self.stopped_for_light = False
+    self.equinox_turn_green = False  # Equinox custom: this green came with a turn signal on
 
     self.always_on_lateral_waiting_timer = 0
     self.green_light_timer = 0
@@ -99,8 +100,13 @@ class FrogPilotEvents:
       else:
         self.green_light_timer = 0
 
+      # Equinox custom: waiting to turn, the green for straight on is not the driver's cue. Quiet for the whole
+      # of that green, so switching the signal off does not bring a late voice
+      signal_on = sm["carState"].leftBlinker or sm["carState"].rightBlinker
+      self.equinox_turn_green = frogpilot_toggles.equinox_pedal and model_moving and (signal_on or self.equinox_turn_green)
+
       green_light_time = EQUINOX_GREEN_LIGHT_TIME if frogpilot_toggles.equinox_pedal else GREEN_LIGHT_TIME
-      if self.green_light_timer >= green_light_time - 1e-6 and self.stopped_for_light and frogpilot_toggles.green_light_alert:
+      if self.green_light_timer >= green_light_time - 1e-6 and self.stopped_for_light and frogpilot_toggles.green_light_alert and not self.equinox_turn_green:
         # Equinox custom: the comma-pedal Equinox says "출발하세요" instead of the chime
         self.events.add(FrogPilotEventName.equinoxGreenLight if frogpilot_toggles.equinox_pedal else FrogPilotEventName.greenLight)
 
@@ -108,6 +114,7 @@ class FrogPilotEvents:
     else:
       self.green_light_timer = 0
       self.stopped_for_light = False
+      self.equinox_turn_green = False
 
     if "holidayActive" not in self.played_events and self.startup_seen and alerts_empty and len(self.events) == 0 and frogpilot_toggles.current_holiday_theme != "stock":
       self.events.add(FrogPilotEventName.holidayActive)
