@@ -276,7 +276,8 @@ class Controls:
         steer = EquinoxTurnHelp.apply(steer, help_dir, floor)
         # the blinker and a push toward it, with or without navigation: up to the full command (EquinoxPushHelp)
         steer = EquinoxTurnHelp.apply(steer, *self.equinox_push_help.update(CS.vEgo, CS.steeringTorque, CS.steeringAngleDeg, self.curvature,
-                                                                            CS.leftBlinker, CS.rightBlinker, turn_dir, self.LaC.steer_max))
+                                                                            CS.leftBlinker, CS.rightBlinker, turn_dir, self.LaC.steer_max,
+                                                                            self.sm['carOutput'].actuatorsOutput.torque))
       else:
         self.equinox_turn_help.reset()
         self.equinox_path_help.reset()

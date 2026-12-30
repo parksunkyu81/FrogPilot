@@ -31,6 +31,8 @@ What differs (each marked "FrogPilot:"):
 Signs as in 0.8.14 (and FrogPilot's latcontrol_torque): lateral accel is negative to the left on
 this car, and driver torque pushes it toward -sign(steeringTorque).
 """
+from collections import deque
+
 import numpy as np
 
 from cereal import log
@@ -298,11 +300,18 @@ PUSH_HELP_FALL = 3.0
 # after a push to the left the hand rested at under 1 Nm for 1 s and held the command at 0 all that time, with the plan
 # steering back to the right. The short dips of a push that goes on (0.05-0.2 s, 0000005f at 186-188 s) do not end it.
 PUSH_HELP_LIGHT_S = 0.3
+# A push that begins while the turn desire is out takes over the force the car was just steering with, instead of starting at 0.
+# 00000064 at 2655.05 s: the driver turned the wheel on in a right turn, so the car turned tighter than the plan (0.034 against
+# 0.026 1/m) and the controller took its command from 0.65 to 0.10 in 0.3 s. The help came in from 0 and was back at 0.9 only 0.75 s later.
+# It starts at the most force sent toward the turn in the last PUSH_HELP_RECENT_S, no more than PUSH_HELP_START_MAX and no more than the hand
+# and the limits above allow at that moment; from there it moves at the rates above.
+PUSH_HELP_RECENT_S = 0.3
+PUSH_HELP_START_MAX = 0.6                     # of the full command
 
 
 class EquinoxPushHelp:
   """update() returns (direction, floor): the side the driver signals and pushes to (+1 right / -1 left, 0 none) and the
-  least command toward it (0..steer_max). GM driver torque and wheel angle: + is left."""
+  least command toward it (0..steer_max). GM driver torque, wheel angle and steering command: + is left."""
 
   def __init__(self):
     self.reset()
@@ -310,6 +319,7 @@ class EquinoxPushHelp:
   def reset(self):
     self.wheel_deg = None
     self.wheel_rate = 0.0
+    self.sent = deque(maxlen=round(PUSH_HELP_RECENT_S / DT_CTRL))
     self.end()
 
   def end(self):
@@ -321,17 +331,22 @@ class EquinoxPushHelp:
     self.push = 0.0
     self.floor = 0.0
 
-  def update(self, v_ego, driver_torque, wheel_deg, curvature, left_blinker, right_blinker, turn_dir, steer_max=1.0):
-    """turn_dir (turn_dir_from_desire): the turn desire's side."""
+  def update(self, v_ego, driver_torque, wheel_deg, curvature, left_blinker, right_blinker, turn_dir, steer_max=1.0, sent_torque=0.0):
+    """turn_dir (turn_dir_from_desire): the turn desire's side. sent_torque: the command last sent to the car (carOutput)."""
+    self.sent.append(sent_torque)
     rate = 0.0 if self.wheel_deg is None else (wheel_deg - self.wheel_deg) / DT_CTRL
     self.wheel_deg = wheel_deg
     self.wheel_rate += (rate - self.wheel_rate) * DT_CTRL / PUSH_HELP_RATE_S
     signal = float(right_blinker) - float(left_blinker)
 
+    takes_over = False
     if self.direction == 0.0:
       if signal == 0.0 or -driver_torque * signal < DRIVER_HELP_ON_NM or v_ego >= PUSH_HELP_SPEED[1]:
         return 0.0, 0.0
       self.direction = signal
+      takes_over = turn_dir == signal
+      if takes_over:
+        self.push = -driver_torque * signal
 
     push = -driver_torque * self.direction
     self.off_t = self.off_t + DT_CTRL if push < DRIVER_HELP_OFF_NM else 0.0
@@ -353,5 +368,10 @@ class EquinoxPushHelp:
     share *= np.interp(v_ego, PUSH_HELP_SPEED, [1.0, 0.0])
     share *= np.interp(curvature * self.direction * v_ego ** 2, PUSH_HELP_LAT_ACCEL, [1.0, 0.0])
     share *= np.interp(self.wheel_rate * self.direction, PUSH_HELP_WHEEL_RATE, [0.0, 1.0, 1.0, 0.0])
-    self.floor += min(max(float(share) * steer_max - self.floor, -PUSH_HELP_FALL * DT_CTRL), PUSH_HELP_RISE * DT_CTRL)
+    target = float(share) * steer_max
+    if takes_over:
+      recent = max(-torque * self.direction for torque in self.sent)
+      self.floor = min(max(recent, 0.0), PUSH_HELP_START_MAX, target)
+    else:
+      self.floor += min(max(target - self.floor, -PUSH_HELP_FALL * DT_CTRL), PUSH_HELP_RISE * DT_CTRL)
     return self.direction, self.floor

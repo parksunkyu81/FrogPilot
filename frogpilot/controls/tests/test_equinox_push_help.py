@@ -119,6 +119,58 @@ def test_speed_and_lateral_accel_limits(side):
   assert run(th.EquinoxPushHelp(), 2., side, 2., v=30. / 3.6, curvature=3.6 / (30. / 3.6) ** 2)[-1][1] == pytest.approx(0.)
 
 
+def sent_then_push(side, sent, push_nm, desire=1., v=V, curvature=0.03, rate=0., seconds=0.01, h=None):
+  """The car steers with the forces in sent (toward the turn) under a light hand, then the driver pushes. The floors of the push."""
+  h = h or th.EquinoxPushHelp()
+  right, left = side > 0, side < 0
+  wheel = 60.
+  for force in sent:
+    assert h.update(v, 0., -wheel * side, curvature * side, left, right, desire * side, 1., -force * side) == (0., 0.)
+    wheel += rate * DT_CTRL
+  floors = []
+  for _ in range(round(seconds / DT_CTRL)):
+    direction, floor = h.update(v, -push_nm * side, -wheel * side, curvature * side, left, right, desire * side, 1., -sent[-1] * side)
+    assert direction == side
+    floors.append(floor)
+    wheel += rate * DT_CTRL
+  return floors
+
+
+@SIDES
+def test_a_push_in_a_turn_takes_over_the_force(side):
+  # 00000064 at 2655.05 s: the command was going from 0.65 to 0.10 as the driver turned the wheel on at about 150 deg/s
+  sent = [0.65] * 10 + [0.65 - 0.02 * k for k in range(20)]
+  floors = sent_then_push(side, sent, 1.5, v=14.9 / 3.6, rate=150., seconds=0.5)
+  assert floors[0] == pytest.approx(th.PUSH_HELP_START_MAX) and min(floors) >= th.PUSH_HELP_START_MAX - 1e-9
+  assert max(b - a for a, b in zip(floors, floors[1:], strict=False)) <= th.PUSH_HELP_RISE * DT_CTRL + 1e-9
+  assert sent_then_push(side, sent, 1.0)[0] == pytest.approx(0.5)                                     # no more than the hand asks for
+
+
+@SIDES
+def test_only_the_recent_force_toward_the_turn_is_taken_over(side):
+  recent = round(th.PUSH_HELP_RECENT_S / DT_CTRL)
+  assert sent_then_push(side, [0.4] * recent, 2.)[0] == pytest.approx(0.4)
+  assert sent_then_push(side, [0.6] * 10 + [0.1] * recent, 2.)[0] == pytest.approx(0.1)
+  assert sent_then_push(side, [-0.6] * recent, 2.)[0] == 0.                                           # it steered the other way
+
+
+@SIDES
+def test_no_force_is_taken_over_without_the_turn_desire(side):
+  assert sent_then_push(side, [0.6] * 30, 2., desire=0.)[0] <= th.PUSH_HELP_RISE * DT_CTRL + 1e-9
+  assert sent_then_push(side, [0.6] * 30, 2., desire=-1.)[0] <= th.PUSH_HELP_RISE * DT_CTRL + 1e-9
+
+
+@SIDES
+def test_the_limits_hold_when_the_force_is_taken_over(side):
+  sent = [0.6] * 30
+  assert sent_then_push(side, sent, 2., v=39. / 3.6, curvature=0.01)[0] == pytest.approx(0.1)
+  assert sent_then_push(side, sent, 2., v=30. / 3.6, curvature=3.6 / (30. / 3.6) ** 2)[0] == pytest.approx(0.)
+  assert sent_then_push(side, sent, 2., rate=-60.)[0] == pytest.approx(0.)                            # the wheel comes back
+  h = th.EquinoxPushHelp()
+  sent_then_push(side, sent, 2., seconds=0.5, h=h)
+  assert run(h, 0.11, side, 0., desire=1.)[-1] == (0., 0.)                                            # letting go still ends it
+
+
 @SIDES
 def test_never_over_the_steering_limit(side):
   assert run(th.EquinoxPushHelp(), 2., side, 3., steer_max=0.8)[-1][1] == pytest.approx(0.8)
