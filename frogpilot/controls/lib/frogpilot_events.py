@@ -254,7 +254,7 @@ class FrogPilotEvents:
       self.events.add(FrogPilotEventName.equinoxDpfEnd)
     self.equinox_dpf_regen = dpf_regen
 
-    # Equinox custom: "감속하는 곳 기억을 켰습니다", once, a moment into the drive: the start-up alert is over by then
+    # Equinox custom: "이제 미리 속도를 줄입니다", once, a moment into the drive: the start-up alert is over by then
     if self.equinox_started_at is None:
       self.equinox_started_at = time.monotonic()
     if self.equinox_auto_switched and not self.equinox_auto_told and time.monotonic() - self.equinox_started_at >= equinox_auto_switch.TELL_AT_S:

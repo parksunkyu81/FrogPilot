@@ -201,13 +201,15 @@ def test_the_older_log_counts_too(tmp_path):
 
 def test_the_notice(tmp_path):
   folder, s = switched_on(tmp_path, "places")
-  assert sw.notice(sw.to_tell(folder))[0] == "감속하는 곳 기억을 켰습니다"
+  assert sw.notice(sw.to_tell(folder)) == ("이제 미리 속도를 줄입니다", "자주 브레이크 밟으신 곳에서")
   write(folder, "turns", turns(8, 5, 2))
   s.look(BOTH, CAN)
-  assert sw.notice(sw.to_tell(folder)) == ("감속하는 곳 기억을 켰습니다", "회전 위치 기억을 켰습니다")
+  assert sw.notice(sw.to_tell(folder)) == ("이제 미리 속도를 줄입니다", "이제 회전을 제때 시작합니다")
   s.told()
   assert sw.to_tell(folder) == 0 and sw.effective("places", AUTO, folder) == ON
-  assert sw.notice(2) == ("감속하는 곳 기억을 껐습니다", "맞지 않아 다시 기록만 합니다") and sw.notice(0) == ("", "")
+  assert sw.notice(2) == ("미리 줄이기를 그만합니다", "가스를 자주 밟으셔서 껐습니다") and sw.notice(0) == ("", "")
+  assert sw.notice(8) == ("회전 시작을 원래대로 합니다", "기억한 위치가 잘 맞지 않아 껐습니다")
+  assert set(sw.NOTICES) == set(sw.TELL.values())
 
 
 def test_it_looks_only_with_the_ignition_off(tmp_path):

@@ -213,14 +213,21 @@ def to_tell(folder=None):
   return sum(bit for (feature, what), bit in TELL.items() if _of(feature, folder).get("tell") == what)
 
 
+# What the car does from now on, and where or why: the owner did not understand "감속하는 곳 기억을 켰습니다" (2026-12-30)
+NOTICES = {
+  1: ("이제 미리 속도를 줄입니다", "자주 브레이크 밟으신 곳에서"),
+  2: ("미리 줄이기를 그만합니다", "가스를 자주 밟으셔서 껐습니다"),
+  4: ("이제 회전을 제때 시작합니다", "자주 도신 모퉁이에서"),
+  8: ("회전 시작을 원래대로 합니다", "기억한 위치가 잘 맞지 않아 껐습니다"),
+}
+
+
 def notice(bits):
-  """The alert's two lines."""
-  said = [f"{NAMES[feature]}{'을 켰습니다' if what == 'on' else '을 껐습니다'}" for (feature, what), bit in TELL.items() if bits & bit]
-  if len(said) == 2:
-    return said[0], said[1]
-  # sooner off the gas, or the turn starting by itself: what the driver will feel
-  why = {1: "늘 밟던 곳에서 미리 줄입니다", 4: "아는 모퉁이에서 제때 돕니다"}.get(bits, "맞지 않아 다시 기록만 합니다")
-  return (said[0], why) if said else ("", "")
+  """The alert's two lines. Both memories changed at once: the first line of each."""
+  said = [lines for bit, lines in NOTICES.items() if bits & bit]
+  if len(said) > 1:
+    return said[0][0], said[1][0]
+  return said[0] if said else ("", "")
 
 
 class Switch:
