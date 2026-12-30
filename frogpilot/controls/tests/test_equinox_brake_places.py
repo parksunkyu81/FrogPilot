@@ -250,6 +250,17 @@ def test_a_place_counts_only_when_used_and_the_model_sees_some_chance():
   assert not with_place(.2, 0., True).active
 
 
+def test_a_place_only_holds_the_speed_on_a_free_road():
+  near = (True, 30., 0., 0.)
+  for level in (eb.BALANCED, eb.ACTIVE):
+    m = with_place(.2, 1., True, level=level)
+    assert m.active and m.place_leads and m.depth == 0.
+    step(m, level, n=1, lead=near, a_target=.7, place=1., use_place=True)
+    assert m.active and m.place_leads and m.depth == eb.DEPTH[level]
+    step(m, level, n=1, a_target=.7, place=1., use_place=True)                            # the lead is gone
+    assert m.active and m.depth == 0.
+
+
 def test_a_place_keeps_to_the_rules_of_engine_braking():
   assert not with_place(.2, 1., True, v=24. / 3.6).active                                # under 25 km/h
   assert not with_place(.2, 1., True, lead=(True, 30., 1., 0.)).active                   # the lead pulls away

@@ -58,6 +58,24 @@ def test_free_road_needs_a_surer_cue_while_accelerating():
   assert step(new(), lead=(True, 60., -9., -1.5), a_target=0.7).active      # a far lead closing in fast still counts
 
 
+def test_free_road_holds_the_speed_and_does_not_slow_the_car():
+  far, near = (True, 4.1 * V, 0., 0.), (True, 3.9 * V, 0., 0.)
+
+  def ceiling(a_target, lead, level):
+    m = new()
+    m.model = SimpleNamespace(predict=lambda x: 0.9)
+    step(m, level, lead=lead, a_target=a_target)
+    assert m.active and m.strength > 0.9
+    return cc.equinox_engine_brake_ceiling(V, 0., m.strength, m.depth)
+  hold = cc.equinox_engine_brake_ceiling(V, 0., 1., 0.)
+  for level in (eb.RELAXED, eb.BALANCED, eb.ACTIVE):
+    for lead in (NO_LEAD, far):
+      assert ceiling(0.7, lead, level) == ceiling(0., lead, level) == hold         # 2026-12-30: 36 to 26 km/h towards a green light
+  for level in (eb.BALANCED, eb.ACTIVE):
+    assert ceiling(0.7, near, level) < 0.75 * hold                                 # behind a lead as before
+    assert ceiling(-0.3, NO_LEAD, level) < 0.75 * hold                             # the plan slows for something: as before
+
+
 def test_weak_cues_do_not_switch_it_on_and_off():
   def starts(level, probs):
     m, n, last = new(), 0, False

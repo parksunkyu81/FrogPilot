@@ -14,6 +14,7 @@ This module decides the strength s (0..1), 20 Hz in the planner:
   It starts over s = 0.15 (p over 0.20, or 0.45 on that free road; r over 0.56) and ends under 0.05.
 The GM carcontroller turns it into a pedal ceiling, hold pedal x (1 - depth x s), and controlsd keeps the accel
 integrator from winding up under it. The ceiling can only lower the pedal.
+On a free road the depth is 0 unless the plan itself slows down: the car stops adding speed but is not slowed.
 
 Off still works out s and logs it (nothing reaches the pedal), one line per activation in engine_brake.jsonl.
 
@@ -44,6 +45,10 @@ R_RANGE = (0.45, 1.20)
 FREE_P_START = 0.40         # in place of P_RANGE[0] while accelerating on a free road; as wide a ramp
 FREE_GAP_S = 4.
 FREE_PLAN_ACCEL = 0.1       # m/s^2
+# On a free road the speed is only held while the plan asks for more than this. 2026-12-30, Balanced: a remembered place slowed the car from 36 to
+# 26 km/h towards a green light with nobody ahead, which the owner found alien. Neither the places nor p know the light's colour. Replay of
+# 12-26..29, all cues: 6.5 % of the friction energy saved, 8.5 % before; with places only behind a lead 2.6 %
+FREE_HOLD_ACCEL = -0.1      # m/s^2
 MIN_SPEED_MS = 25. / 3.6
 # The driver braked here on most of the drives before: counts once the model sees some chance too. Replay of 12-26..29: with it the place saves
 # 5.1 % more friction energy for 30 s an engaged hour; a lower P_RANGE alone costs 77 s for that (docs/equinox/brake_places_design.md)
@@ -79,10 +84,13 @@ def needed_ratio(need, coast, pitch):
   return min(need / _clip(coast + GRAVITY * math.sin(pitch), *DECEL_CLIP), 3.)
 
 
+def free_road(v_ego, lead):
+  return not lead[0] or lead[1] > FREE_GAP_S * v_ego
+
+
 def prob_start(v_ego, a_target, lead):
   """The chance of a brake at which engine braking starts."""
-  free = not lead[0] or lead[1] > FREE_GAP_S * v_ego
-  return FREE_P_START if free and a_target > FREE_PLAN_ACCEL else P_RANGE[0]
+  return FREE_P_START if free_road(v_ego, lead) and a_target > FREE_PLAN_ACCEL else P_RANGE[0]
 
 
 class BrakeModel:
@@ -158,7 +166,7 @@ class EquinoxEngineBrake:
     if held:
       self.last_held_t = now
     level = level if level in DEPTH else OFF
-    self.depth = DEPTH[level]
+    self.depth = 0. if free_road(v_ego, lead) and a_target > FREE_HOLD_ACCEL else DEPTH[level]
     v_rel_1s_ago = self.v_rel_history[0] if len(self.v_rel_history) == LV_HISTORY else 0.
     self.v_rel_history.append(float(lead[2]))
 
