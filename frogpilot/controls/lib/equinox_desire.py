@@ -584,6 +584,21 @@ ATC_TURN_SIDE_NO_LANE_CHANGE_M = 500.
 # between. Moving to the exit lane is what a fork asks for, so the limit is
 # kept well short of the turn's 100 m. A change already under way finishes.
 ATC_FORK_NO_LANE_CHANGE_M = 60.
+# ... but for the exit lane that opens on the right just before a right fork (2026-12-31, on request): the driver signalled as the
+# guide asked, and the car went straight on until the hand pushed. In 80 lane guides the blinker alone had moved the car twice: the
+# lane has no outer line yet, SideState.room wants EDGE_ROOM_M, and it opens mostly inside the 60 m.
+# With the blinker on, the go-ahead is the road reaching FORK_OPEN_EDGE_M beyond our line while that line ends (or the lane's outer line
+# is seen); each a mean of FORK_OPEN_MEAN frames. The road alone is no sign: at 58 (3310 s) it read 2.7 m at a double yellow line
+# with a wall behind, 4 s before the lane. 37 right forks with the blinker on, 17 of them pushed by the driver: 14 starts, 13 of them
+# from 0.5 s before that push to 0.9 s after it, one 3 s after; at the other 20 none, or a change had been made further out.
+# Right only: on the left the same reading is the oncoming lanes (64 at 2534 s, 67 at 1956 s).
+FORK_OPEN_EDGE_M = 2.0
+FORK_OPEN_LINE_ENDS = 0.6      # our line's probability at most this,
+FORK_OPEN_LANE_SEEN = 0.5      # or the outer line's at least this
+FORK_OPEN_MEAN = 6
+FORK_OPEN_FRAMES = 3
+FORK_OPEN_FAR_M = 75.
+FORK_OPEN_NEAR_M = 12.         # too late for a change after this
 # ... and a blinker still on from inside that distance starts no lane change by itself after the fork
 # either, until it goes off and on again (a push of the wheel still does). The block above ends as the
 # distance reaches 0, while the instruction stays up for a few more frames: on 0000003c--2313 s
@@ -881,6 +896,8 @@ class DesireHelper:
     self.atc_tap_used = False        # this tap already moved the car one lane
     self.fork_push_t = 0.            # driver pushing toward the blinker this long (ATC_FORK_PUSH_S)
     self.fork_cancel_off = False     # the fork-side blinker went off after a fork cancel
+    self.fork_view = deque(maxlen=FORK_OPEN_MEAN)   # what the camera reads on the right (FORK_OPEN_*),
+    self.fork_open_frames = 0        # and a lane has been opening there this long
     self.fork_blinker = BLINKER_NONE  # blinker on since the last ATC_FORK_NO_LANE_CHANGE_M of a fork: no automatic start
     self.auto_start_pending = False  # waiting change will still start by itself (_auto_start_pending)
     self.hold_reason = HOLD_NONE     # why that waiting change cannot start now (_hold_reason)
@@ -955,6 +972,7 @@ class DesireHelper:
     else:
       self.sides_valid = False
     self._update_wall()
+    self._update_fork_open()
 
     fork_side = (BLINKER_LEFT if atc_type.startswith("fork left") else
                  BLINKER_RIGHT if atc_type.startswith("fork right") else BLINKER_NONE)
@@ -1298,6 +1316,23 @@ class DesireHelper:
       near = self.sides_valid and side.dist_to_edge < WALL_EDGE_M
       self.wall_s[key] = self.wall_s[key] + DT_MDL if near else 0.0
 
+  def _update_fork_open(self):
+    """A lane opens on the right: the exit lane of a right fork (FORK_OPEN_*)."""
+    if not self.sides_valid:
+      self.fork_view.clear()
+      self.fork_open_frames = 0
+      return
+    side = self.right
+    self.fork_view.append((side.dist_to_edge, side.dist_to_edge_far, side.cur_prob, float(self.modeldata.laneLineProbs[3])))
+    edge, edge_far, line, outer = (sum(q) / len(self.fork_view) for q in zip(*self.fork_view, strict=True))
+    opens = min(edge, edge_far) >= FORK_OPEN_EDGE_M and (line <= FORK_OPEN_LINE_ENDS or outer >= FORK_OPEN_LANE_SEEN)
+    self.fork_open_frames = self.fork_open_frames + 1 if opens and len(self.fork_view) == FORK_OPEN_MEAN else 0
+
+  def _waits_for_fork_lane(self, driver_st):
+    """The driver's blinker is on for a right fork close enough for its exit lane to open."""
+    return (driver_st == BLINKER_RIGHT and self.atc_type == "fork right" and
+            FORK_OPEN_NEAR_M <= self.atc_dist <= FORK_OPEN_FAR_M)
+
   def _wall_on(self, direction):
     """Wall / guardrail / kerb right beyond our lane line on that side (WALL_EDGE_M)."""
     if direction == LaneChangeDirection.left:
@@ -1340,18 +1375,20 @@ class DesireHelper:
     says 직접 변경. Each test is the one the start itself uses, so the label
     clears the moment the block does.
     """
-    if self.lane_change_state != LaneChangeState.preLaneChange or self._near_point_no_lane_change():
+    waits_for_lane = use_atc and self._waits_for_fork_lane(driver_st)
+    if self.lane_change_state != LaneChangeState.preLaneChange or (self._near_point_no_lane_change() and not waits_for_lane):
       return HOLD_NONE
     direction = self.lane_change_direction
     if direction not in (LaneChangeDirection.left, LaneChangeDirection.right):
       return HOLD_NONE
     if use_atc:
-      if driver_st == BLINKER_NONE or self.atc_tap_used or self.fork_blinker != BLINKER_NONE or carstate.vEgo < ATC_TAP_SPEED_MIN:
+      if driver_st == BLINKER_NONE or self.atc_tap_used or carstate.vEgo < ATC_TAP_SPEED_MIN or \
+         (self.fork_blinker != BLINKER_NONE and not waits_for_lane):
         return HOLD_NONE
       side = self.left if direction == LaneChangeDirection.left else self.right
       if side.bsd_hold_counter > 0 or side.side_object_detected:
         return HOLD_SIDE_CAR
-      if not side.room:
+      if not side.room or self._near_point_no_lane_change():   # the latter: a right fork's lane has not opened yet
         return HOLD_NO_ROOM
       return HOLD_NONE
     if self._blindspot_held(direction):
@@ -2001,6 +2038,11 @@ class DesireHelper:
               # point no change starts either (_near_point_no_lane_change).
               if self._near_point_no_lane_change():
                 can_start = False
+              # ... but into the exit lane as it opens (FORK_OPEN_*).
+              if (self._waits_for_fork_lane(driver_st) and self.fork_open_frames >= FORK_OPEN_FRAMES and
+                  self.atc_tap_t >= ATC_TAP_S and not self.atc_tap_used and v_ego >= ATC_TAP_SPEED_MIN and
+                  not side.side_object_detected and not bsd_active):
+                can_start = True
               # At a fork the driver's push toward the fork's side is the go-ahead
               # even without room, and inside the fork block (ATC_FORK_PUSH_S).
               if (fork_push_ok and self.atc_dist > 0. and

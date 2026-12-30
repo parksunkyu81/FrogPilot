@@ -110,6 +110,9 @@ class AtcLaneGuide:
   PROMPT_AHEAD_S = 6.
   PROMPT_MIN_M = 45.
   PROMPT_MAX_M = 150.
+  # A fork: the blinker came 3 s after the guide (median of 40), so a guide 63 m out had it on at 45 m, after the exit lane
+  # had begun to open (equinox_desire.FORK_OPEN_*)
+  FORK_PROMPT_MIN_M = 100.
   NEW_INSTR_JUMP_M = 30.
 
   def __init__(self):
@@ -163,8 +166,8 @@ class AtcLaneGuide:
     self.state["voice"] = self.voice_t > 0.
     self.voice_t -= dt
 
-  def trigger_m(self, v_ego):
-    return min(self.PROMPT_MAX_M, max(self.PROMPT_MIN_M, v_ego * self.PROMPT_AHEAD_S))
+  def trigger_m(self, v_ego, fork=False):
+    return min(self.PROMPT_MAX_M, max(self.FORK_PROMPT_MIN_M if fork else self.PROMPT_MIN_M, v_ego * self.PROMPT_AHEAD_S))
 
   def update(self, atc_type, dist_m, v_ego, left_blinker, right_blinker, dt=DT_MDL, md=None, turn_info=0, other_voice=False, known_m=0.):
     """known_m: metres to where the car began this turn before, 0 for a corner it does not know."""
@@ -206,7 +209,7 @@ class AtcLaneGuide:
       self.kind = PROMPT_TURN
       self.state.update(kind=self.kind, voice=True, line2="", line2_changed=False)
     elif not self.prompted:
-      trigger = self.trigger_m(v_ego)
+      trigger = self.trigger_m(v_ego, fork=atc_type.startswith(("fork left", "fork right")))
       floor = 0.
       if is_turn:
         trigger = trigger if trigger >= TURN_LANE_PROMPT_MIN_M else 0.
