@@ -74,6 +74,7 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   equinoxFuelCut @44 :Bool;  # Equinox custom: the engine gets no fuel while coasting, held a little for the HUD (equinox_trip.py)
   equinoxTripFuelCutTime @45 :Float32;  # Equinox custom: this drive, s moving without fuel, part of equinoxTripMovingTime
   equinoxTripBrakes @46 :UInt16;  # Equinox custom: this drive, times the driver pressed the brake while moving (equinox_trip.py)
+  equinoxDpfRegenLeft @47 :Int8;  # Equinox custom: about so many more minutes of this regeneration, 0 any moment now, -1 not known (equinox_dpf.py)
 
   enum DoorLockStatus {
     unavailable @0;
@@ -204,6 +205,8 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     equinoxDpfEnd @51;
     # Equinox custom: a memory set to Auto was turned on or back since the last drive (equinox_auto_switch.py)
     equinoxAutoSwitched @52;
+    # Equinox custom: at start-up the filter was so full that its regeneration is near (equinox_dpf.py)
+    equinoxDpfNear @53;
   }
 }
 

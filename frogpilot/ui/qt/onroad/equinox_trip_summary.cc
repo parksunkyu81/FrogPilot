@@ -75,7 +75,7 @@ QStringList EquinoxTripSummary::valuesOf(const Trip &trip, int won_per_liter) {
   };
   if (trip.dpf_s > 0.0f) {
     const int minutes = static_cast<int>(trip.dpf_s / 60.0f);
-    values << QString(trip.dpf_on ? "동작 중(%1)" : "동작함(%1)").arg(minutes > 0 ? minutesText(minutes) : QString("1분 미만"));
+    values << (trip.dpf_on ? equinoxDpfLeft(trip.dpf_left) : QString("동작함(%1)").arg(minutes > 0 ? minutesText(minutes) : QString("1분 미만")));
   }
   return values;
 }
@@ -123,6 +123,7 @@ void EquinoxTripSummary::updateState() {
       trip_.brakes = fp_car_state.getEquinoxTripBrakes();
       trip_.dpf_s = fp_car_state.getEquinoxTripDpfTime();
       trip_.dpf_on = fp_car_state.getEquinoxDpfRegen() == 2;
+      trip_.dpf_left = fp_car_state.getEquinoxDpfRegenLeft();
       // startedMonoTime is hardwared's time.monotonic(), 0 while offroad
       const uint64_t started_ns = sm["deviceState"].getDeviceState().getStartedMonoTime();
       const uint64_t now_ns = nanos_monotonic();
@@ -152,7 +153,7 @@ void EquinoxTripSummary::updateState() {
 
 int EquinoxTripSummary::rowHeight() const {
   const int rows = std::max(1, static_cast<int>(values_.size()));
-  return std::min(ROW_H, (MAX_H - HEAD_H - COLUMN_H - static_cast<int>(auto_.lines.size()) * LINE_H) / rows);
+  return std::min(ROW_H, (MAX_H - HEAD_H - COLUMN_H - static_cast<int>(auto_.lines.size()) * LINE_H - noticeHeight()) / rows);
 }
 
 void EquinoxTripSummary::present() {
@@ -175,7 +176,7 @@ void EquinoxTripSummary::present() {
   }
   changed |= values != values_;
   values_ = values;
-  const int h = HEAD_H + COLUMN_H + values_.size() * rowHeight() + auto_.lines.size() * LINE_H;
+  const int h = HEAD_H + COLUMN_H + values_.size() * rowHeight() + auto_.lines.size() * LINE_H + noticeHeight();
   if (h != height()) setFixedSize(BOX_W, h);
 
   const int left = sidebar_->isVisible() ? sidebar_->width() : 0;
@@ -256,5 +257,15 @@ void EquinoxTripSummary::paintEvent(QPaintEvent *event) {
     p.drawText(QRect(PAD, top, LABEL_W, LINE_H), Qt::AlignLeft | Qt::AlignVCenter, line.name);
     p.setPen(line.state == "on" ? QColor(124, 255, 124) : line.state == "ended" ? QColor(255, 185, 15) : QColor(225, 228, 231));
     p.drawText(QRect(trip_left, top, width() - trip_left - PAD, LINE_H), Qt::AlignLeft | Qt::AlignVCenter, line.text);
+  }
+
+  if (trip_.dpf_on) {
+    const QRect notice(PAD, height() - NOTICE_H + 4, width() - 2 * PAD, NOTICE_H - 14);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(255, 196, 0));
+    p.drawRoundedRect(notice, 12, 12);
+    p.setFont(font(32));
+    p.setPen(QColor(15, 15, 15));
+    p.drawText(notice, Qt::AlignCenter, "DPF 재생 중 · 끝날 때까지 시동을 끄지 마세요");
   }
 }

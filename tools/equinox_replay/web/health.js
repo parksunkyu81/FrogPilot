@@ -7,7 +7,8 @@ const TIRE_LOW = 30, TIRE_DANGER = 26;       // [psi] TIRE_LOW_PSI, TIRE_DANGER_
 const TIRE_APART = 28;                       // [kPa] about 4 psi: one tire this far under the best one
 // Only what is clearly out of line. In 79 drives charging was 12.5-15.1 V (the generator is let down at times) and the battery 12.1 V or more with the key on
 const CHARGE_LOW = 12.2, REST_LOW = 11.8, REST_DANGER = 11.5;
-const OIL_LOW = 20, OIL_DANGER = 5, FUEL_LOW = 8, FUEL_DANGER = 4, HOT = 105, HOT_DANGER = 115, SOOT_HIGH = 80;
+const OIL_LOW = 20, OIL_DANGER = 5, FUEL_LOW = 8, FUEL_DANGER = 4, HOT = 105, HOT_DANGER = 115;
+const SOOT_NEAR = 90, SOOT_OPEN = 80;     // NEAR_PCT in equinox_dpf.py: from here on a regeneration was 2-6 km away, from 80 % anything from 1 to 71 km
 // The particulate filter. The regenerations in the logs took 7.9-9.6 min, left 25-31 % of soot and came every 174-228 km, the last two 53 and 96 km
 const BURN_OFTEN = 100, BURN_LONG = 15, BURN_LEFT = 50;      // [km] twice in a row, [min], [%]
 const STATES = { ok: ["좋음", "✓"], watch: ["확인 필요", "!"], bad: ["점검 필요", "✕"] };
@@ -106,7 +107,7 @@ function drawFilter(told, now) {
   const { burns, left, mean, cold, warm, with_cold, with_warm } = H.dpf, seen = burns.filter((b) => b.route), last = burns[burns.length - 1], logged = seen[seen.length - 1];
   const row = (name, state, value, note) => el("div", { class: "check" }, el("h4", {}, name), el("div", {}, el("b", {}, value), ...(note ? [el("small", {}, note)] : [])), state ? stateMark(state) : "");
   const rows = [], [soot, sootRoute] = lastOf((d) => d.soot), dates = (b) => `${whenOf(b.route)} 주행`;
-  if (soot !== null) rows.push(row("매연량", null, `${soot}%`, (sootRoute === now.route ? "" : `${dates({ route: sootRoute })}의 값. `) + (soot >= SOOT_HIGH ? "곧 재생합니다. 재생이 시작되면 끝날 때까지(약 10분) 시동을 끄지 마세요." : "100%가 되면 재생을 시작합니다.")));
+  if (soot !== null) rows.push(row("매연량", null, `${soot}%`, (sootRoute === now.route ? "" : `${dates({ route: sootRoute })}의 값. `) + (soot >= SOOT_NEAR ? "재생이 가까워졌습니다. 재생이 시작되면 끝날 때까지(약 10분) 시동을 끄지 마세요." : soot >= SOOT_OPEN ? "보통 95~97%에서 재생을 시작합니다. 80%대에서는 1 km 만에 시작한 적도, 70 km를 더 달린 적도 있습니다." : "보통 95~97%에서 재생을 시작합니다.")));
   if (last) {
     const driven = Math.round(lastOf((d) => d.odometer)[0] - last.odometer);
     rows.push(row("마지막 재생", null, `${driven} km 전`, (last.route ? dates(last) : "그 주행의 기록은 이 PC에 없습니다") + (left === null || !mean ? "" : left ? `. 다음 재생은 약 ${left} km 뒤로 예상 (최근 간격 평균 ${mean} km)` : `. 최근 간격 평균 ${mean} km를 넘어 언제든 시작할 수 있습니다`)));

@@ -1130,8 +1130,8 @@ static void paintDpfCan(QPainter &p, const QRectF &box, bool regen, int soot) {
   }
 }
 
-// "DPF 45%", or "DPF 재생 3분" for the minutes since the regeneration began
-static void drawDpfBox(QPainter &p, const QRectF &box, bool regen, int minutes, int soot) {
+// "DPF 45%", or "약 4분 남음" while it regenerates
+static void drawDpfBox(QPainter &p, const QRectF &box, bool regen, int minutes_left, int soot) {
   // The can only changes with these: painted once into a pixmap of the screen's own pixels
   static QPixmap can;
   static int can_key = -1;
@@ -1154,8 +1154,7 @@ static void drawDpfBox(QPainter &p, const QRectF &box, bool regen, int minutes, 
   const int x = box.left();
   if (regen) {
     configFont(p, "Noto Sans KR", 25, "Bold");
-    drawTextWithColor(p, box.center().x(), y, minutes > 0 ? QString("DPF 재생 %1분").arg(minutes) : QString("DPF 재생 중"),
-                      QColor(255, 150, 30));
+    drawTextWithColor(p, box.center().x(), y, equinoxDpfLeft(minutes_left), QColor(255, 150, 30));
   } else {
     configFont(p, "Noto Sans KR", 25, "Bold");
     drawTextWithColor(p, x + 62, y, "DPF", QColor(170, 176, 183));
@@ -1670,7 +1669,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     drawTireBox(p, QRectF(TILE_LEFT + DEVICE_STRIP_W + DEVICE_STRIP_GAP, tp_top - DEVICE_STRIP_GAP - TIRE_BOX_H, TIRE_BOX_W, TIRE_BOX_H),
                 data_.tire_psi);
     drawDpfBox(p, QRectF(DPF_BOX_X, tp_top - DEVICE_STRIP_GAP - DPF_BOX_H, DPF_BOX_W, DPF_BOX_H),
-               data_.dpf_regen, data_.dpf_minutes, data_.dpf_soot);
+               data_.dpf_regen, data_.dpf_minutes_left, data_.dpf_soot);
   }
 
   // Where the tappable tiles are, in widget pixels, for FrogPilotAnnotatedCameraWidget::mousePressEvent

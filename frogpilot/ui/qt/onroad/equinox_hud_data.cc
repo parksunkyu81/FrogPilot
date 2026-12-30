@@ -111,7 +111,7 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
 
   // Particulate filter box
   d.dpf_regen = d.gear_seen && fp_car_state.getEquinoxDpfRegen() == 2;
-  d.dpf_minutes = static_cast<int>(fp_car_state.getEquinoxDpfRegenTime() / 60.0f);
+  d.dpf_minutes_left = fp_car_state.getEquinoxDpfRegenLeft();
   d.dpf_soot = d.gear_seen ? fp_car_state.getEquinoxDpfSoot() : 0;
 
   // ACC tile: on while openpilot is engaged and MAIN has not paused the pedal, as 0.8.14 showed it.

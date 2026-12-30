@@ -151,6 +151,7 @@ class FrogPilotCard:
       self.equinox_dpf.update(time.monotonic(), frogpilotCarState.equinoxDpfRegen, frogpilotCarState.equinoxDpfSoot)
       frogpilotCarState.equinoxDpfRegen = self.equinox_dpf.state
       frogpilotCarState.equinoxDpfRegenTime = self.equinox_dpf.regen_time
+      frogpilotCarState.equinoxDpfRegenLeft = self.equinox_dpf.regen_left
       frogpilotCarState.equinoxDpfSoot = self.equinox_dpf.soot
       frogpilotCarState.equinoxTripDpfTime = self.equinox_dpf.trip_time
 

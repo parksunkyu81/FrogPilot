@@ -5,7 +5,11 @@ Whether the engine is burning the filter clean is on the CAN (0x1A1, EquinoxDpfR
 regenerations of 2026-12-21, 24 and 25). How full the filter is, is not: the engine only tells it when asked over OBD
 (service 0x22, 0x336A, % of the level that starts a regeneration). So it is asked once at start-up, and later answers
 are the ones an OBD device in the car asks for. While driving nothing is sent.
+
+How long a regeneration still takes the car does not tell either: what is left is the usual length less the time gone.
 """
+import math
+
 from opendbc.car.carlog import carlog
 from opendbc.car.isotp_parallel_query import IsoTpParallelQuery
 
@@ -22,6 +26,20 @@ DEBOUNCE = 1.  # s the bit has to hold its new value
 LOST_TIME = 10.  # s without the bit before the state is unknown
 # The engine keeps saying about 90 % for exactly 3 min after a regeneration, then the new value (2 of 2 seen)
 SOOT_SETTLE_TIME = 185.
+
+# The mean of the five logged ones, 476-576 s, all of them to their end (2026-12-16..29)
+REGEN_LENGTH = 510.
+LEFT_UNKNOWN = -1
+# The notice "재생이 가까워졌습니다", once after start-up. Three regenerations with the % known began at 95-97 %. Told at the start of a drive,
+# 91-93 % was 2-6 km before one, but 80-87 % anything from 1 to 71 km, and once it fell back to 68 %: no notice for that.
+NEAR_PCT = 90
+NEAR_AT_S = 8.  # s into the drive, after the start-up alert
+NEAR_LATER_S = 7.  # s more when the notice of equinox_auto_switch.py, 6 s long, comes first
+
+
+def minutes_left(regen_time) -> int:
+  """Whole minutes a regeneration still takes, begun ones count. 0: it should have been over, any moment now."""
+  return max(math.ceil((REGEN_LENGTH - regen_time) / 60.), 0)
 
 
 def query_soot(can_recv, can_send) -> int:
@@ -48,11 +66,13 @@ class EquinoxDpf:
     self.state = UNKNOWN
     self.soot = 0
     self.regen_time = 0.
+    self.regen_left = LEFT_UNKNOWN  # min
     self.trip_time = 0.  # s of regeneration in this drive, all of them together
 
     self.past_time = 0.
     self.changed_at = None
     self.regen_start = 0.
+    self.start_seen = False
     self.seen_at = None
     self.settled_at = None
 
@@ -72,6 +92,7 @@ class EquinoxDpf:
         if now - self.changed_at >= DEBOUNCE:
           if regen == REGENERATING:
             self.regen_start = self.changed_at
+            self.start_seen = self.state == OFF  # else it was on before it was first seen, nobody knows since when
           elif self.state == REGENERATING:
             self.settled_at = now + SOOT_SETTLE_TIME
           self.state = regen
@@ -81,9 +102,11 @@ class EquinoxDpf:
       # The value from before means nothing any more
       self.soot = 0
       self.regen_time = now - self.regen_start
+      self.regen_left = minutes_left(self.regen_time) if self.start_seen else LEFT_UNKNOWN
       self.trip_time = self.past_time + self.regen_time
     else:
       self.regen_time = 0.
+      self.regen_left = LEFT_UNKNOWN
       self.past_time = self.trip_time
       if 0 < soot <= 100 and (self.settled_at is None or now >= self.settled_at):
         self.soot = soot

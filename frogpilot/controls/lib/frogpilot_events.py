@@ -56,6 +56,7 @@ class FrogPilotEvents:
     self.equinox_dpf_regen = equinox_dpf.UNKNOWN  # Equinox custom
     self.equinox_auto_switched = equinox_auto_switch.to_tell()  # Equinox custom: this object is made anew for every drive
     self.equinox_auto_told = False
+    self.equinox_dpf_told = False
     self.equinox_started_at = None
 
     self.played_events = set()
@@ -260,6 +261,13 @@ class FrogPilotEvents:
     if self.equinox_auto_switched and not self.equinox_auto_told and time.monotonic() - self.equinox_started_at >= equinox_auto_switch.TELL_AT_S:
       self.events.add(FrogPilotEventName.equinoxAutoSwitched)
       self.equinox_auto_told = True
+
+    # Equinox custom: "DPF 재생이 가까워졌습니다", decided once with the % the engine told at start-up
+    dpf_near_at = equinox_dpf.NEAR_AT_S + (equinox_dpf.NEAR_LATER_S if self.equinox_auto_switched else 0.)
+    if not self.equinox_dpf_told and time.monotonic() - self.equinox_started_at >= dpf_near_at:
+      if dpf_regen != equinox_dpf.REGENERATING and sm["frogpilotCarState"].equinoxDpfSoot >= equinox_dpf.NEAR_PCT:
+        self.events.add(FrogPilotEventName.equinoxDpfNear)
+      self.equinox_dpf_told = True
 
     turn_direction = sm["frogpilotModelV2"].turnDirection
     if frogpilot_toggles.equinox_lane_change and turn_direction in (TurnDirection.turnLeft, TurnDirection.turnRight):

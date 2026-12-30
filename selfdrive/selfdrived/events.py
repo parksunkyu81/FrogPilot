@@ -20,7 +20,7 @@ from openpilot.selfdrive.ui.feedback.feedbackd import FEEDBACK_MAX_DURATION
 from openpilot.system.hardware import HARDWARE
 
 from openpilot.frogpilot.common import frogpilot_variables
-from openpilot.frogpilot.controls.lib import equinox_auto_switch
+from openpilot.frogpilot.controls.lib import equinox_auto_switch, equinox_dpf
 
 AlertSize = log.SelfdriveState.AlertSize
 AlertStatus = log.SelfdriveState.AlertStatus
@@ -1467,9 +1467,9 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   # Equinox custom: the diesel particulate filter regeneration began / is over, spoken in any gear (equinox_dpf.py)
   FrogPilotEventName.equinoxDpfStart: {
     ET.PERMANENT: Alert(
-      "DPF 재생 시작",
-      "",
-      AlertStatus.userPrompt, AlertSize.small,
+      f"DPF 재생 시작 · 약 {equinox_dpf.minutes_left(0.)}분",
+      "끝날 때까지 시동을 끄지 마세요",
+      AlertStatus.userPrompt, AlertSize.mid,
       Priority.LOW, VisualAlert.none, FrogPilotAudibleAlert.equinoxDpfStart, 3.),
   },
 
@@ -1479,6 +1479,15 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, FrogPilotAudibleAlert.equinoxDpfEnd, 3.),
+  },
+
+  # Equinox custom: the filter is so full that a regeneration is near, once after start-up. Text only
+  FrogPilotEventName.equinoxDpfNear: {
+    ET.PERMANENT: Alert(
+      "DPF 재생이 가까워졌습니다",
+      "시작되면 끝날 때까지 시동을 끄지 마세요",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, 5.),
   },
 
   # Equinox custom: the setting Auto turned a memory on or back since the last drive (equinox_auto_switch.py)

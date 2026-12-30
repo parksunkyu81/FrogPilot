@@ -1,11 +1,18 @@
 #pragma once
 
 #include <QPoint>
+#include <QString>
 #include <QStringList>
 #include <QWidget>
 
 #include "common/params.h"
 #include "frogpilot/ui/qt/widgets/equinox_trip_stats.h"
+
+// frogpilotCarState.equinoxDpfRegenLeft as text, here and in the HUD's filter box
+inline QString equinoxDpfLeft(int minutes) {
+  if (minutes < 0) return "DPF 재생 중";   // on since before it was first seen
+  return minutes > 0 ? QString("약 %1분 남음").arg(minutes) : QString("곧 끝남");
+}
 
 // Equinox custom: this drive's times, distance, fuel economy, fuel cost, fuel cut and braking beside this week's and this month's, at the
 // bottom in place of the HUD's turn-info box, road name and map while the car is in P, and for 30 s after the ignition goes
@@ -25,6 +32,7 @@ public:
     int brakes = 0;           // times the driver pressed the brake
     float dpf_s = 0.0f;     // filter regeneration, 0 none
     bool dpf_on = false;    // and still going
+    int dpf_left = -1;      // about so many more minutes, as equinoxDpfRegenLeft
   };
   static QStringList valuesOf(const Trip &trip, int won_per_liter);   // the last row, DPF, only after a regeneration
   static QStringList valuesOf(const EquinoxTripTotals::Period &period);        // the same rows, with DPF
@@ -40,7 +48,10 @@ protected:
 private:
   void updateState();
   void present();
-  int rowHeight() const;    // lower while the memories' lines stand below the rows
+  int rowHeight() const;    // lower while the memories' lines or the filter's notice stand below the rows
+  int noticeHeight() const { return trip_.dpf_on ? NOTICE_H : 0; }
+
+  static constexpr int NOTICE_H = 68;   // leave the engine on: the filter regenerates
 
   static bool on_screen_;
   static QPoint bottom_centre_;   // global, null until the HUD has been drawn
