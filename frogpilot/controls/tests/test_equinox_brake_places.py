@@ -241,19 +241,41 @@ def with_place(p, place, use, level=eb.RELAXED, a_target=0.7, **kw):
 
 
 def test_a_place_counts_only_when_used_and_the_model_sees_some_chance():
-  m = with_place(.2, 1., True)
+  m = with_place(.3, 1., True)
   assert m.active and m.place_cue and m.place_leads and m.strength > .9 and m.depth == eb.DEPTH[eb.RELAXED]
-  m = with_place(.2, 1., False)                       # log only: the cue is there, the pedal is not touched
+  m = with_place(.3, 1., False)                       # log only: the cue is there, the pedal is not touched
   assert not m.active and m.place_cue and not m.place_leads and m.strength == 0.
-  m = with_place(eb.PLACE_PROB - .01, 1., True)
+  m = with_place(eb.PLACE_PROB - .01, 1., True, a_target=0.)
+  assert not m.active and not m.place_cue and not m.place_open
+  assert not with_place(.3, 0., True).active
+
+
+def test_a_place_needs_more_of_a_chance_while_accelerating_on_a_free_road():
+  v = 50. / 3.6
+  far, near = (True, 4.1 * v, 0., 0.), (True, 3.9 * v, 0., 0.)
+  for use in (True, False):                           # the same for the log: the auto switch judges the cue as it would be used
+    for lead in (NO_LEAD, far):
+      for p, a_target, counts in ((.24, .7, False), (.26, .7, True), (.13, .7, False), (.13, .11, False), (.13, .09, True), (.13, -.5, True)):
+        m = with_place(p, 1., use, v=v, lead=lead, a_target=a_target)
+        assert m.place_open == m.place_cue == counts and m.active == (counts and use)
+    assert with_place(.13, 1., use, v=v, lead=near).place_cue                                 # behind a lead as before
+    assert not with_place(.11, 1., use, v=v, lead=near).place_cue
+
+
+def test_the_hold_of_a_place_ends_when_the_road_gets_free():
+  near = (True, 30., 0., 0.)
+  m = with_place(.2, 1., True, level=eb.BALANCED, lead=near)
+  assert m.active and m.place_leads
+  step(m, eb.BALANCED, n=60, a_target=.7, place=1., use_place=True)                       # the lead is gone, the plan speeds up
   assert not m.active and not m.place_cue
-  assert not with_place(.2, 0., True).active
+  step(m, eb.BALANCED, n=20, a_target=0., place=1., use_place=True)                       # the plan no longer does
+  assert m.active and m.place_leads
 
 
 def test_a_place_only_holds_the_speed_on_a_free_road():
   near = (True, 30., 0., 0.)
   for level in (eb.BALANCED, eb.ACTIVE):
-    m = with_place(.2, 1., True, level=level)
+    m = with_place(.3, 1., True, level=level)
     assert m.active and m.place_leads and m.depth == 0.
     step(m, level, n=1, lead=near, a_target=.7, place=1., use_place=True)
     assert m.active and m.place_leads and m.depth == eb.DEPTH[level]
@@ -262,13 +284,13 @@ def test_a_place_only_holds_the_speed_on_a_free_road():
 
 
 def test_a_place_keeps_to_the_rules_of_engine_braking():
-  assert not with_place(.2, 1., True, v=24. / 3.6).active                                # under 25 km/h
-  assert not with_place(.2, 1., True, lead=(True, 30., 1., 0.)).active                   # the lead pulls away
-  m = with_place(.2, 1., True, level=eb.OFF)
+  assert not with_place(.3, 1., True, v=24. / 3.6).active                                # under 25 km/h
+  assert not with_place(.3, 1., True, lead=(True, 30., 1., 0.)).active                   # the lead pulls away
+  m = with_place(.3, 1., True, level=eb.OFF)
   assert m.place_cue and not m.active and m.depth == 0.
-  assert with_place(.2, 7., True).strength <= 1.
+  assert with_place(.3, 7., True).strength <= 1.
   for kw in (dict(gas=True), dict(brake=True), dict(allowed=False)):
-    m = with_place(.2, 1., True)
+    m = with_place(.3, 1., True)
     step(m, eb.RELAXED, n=1, place=1., use_place=True, **kw)
     assert not m.active and not m.place_cue and not m.place_leads
 

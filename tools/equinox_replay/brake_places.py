@@ -91,6 +91,7 @@ class Frames:
     k = np.arange(0, len(d.t), round(FRAME / ingest.DT))
     self.t, self.v, self.brake, self.gas = d.t[k], d["v"][k], d["brake"][k] > .5, d["gas"][k] > .5
     self.long, self.opening = d["long"][k] > .5, (d["lead"][k] > .5, d["lead_v"][k] - self.v)
+    self.gap, self.accel = d["lead_d"][k], d["accel_cmd"][k]       # accel_cmd for the plan's aTarget, which the cache does not have
     self.fixes = [bp.Gps(t=t, la=la, lo=lo, error=error, ok=bool(ok), speed=speed, bearing=bearing) for t, la, lo, error, ok, speed, bearing in fixes.tolist()]
     self.fix = np.searchsorted(fixes[:, 0], self.t, side="right") - 1
     plan = _rows([plan_path(f"{route}--{n}") for n in segments], 3)
@@ -146,7 +147,9 @@ def again(item):
   pin = frames.pin
   if not frames.car:
     lead, rel = frames.opening
-    cue = frames.long & ~frames.brake & ~frames.gas & (frames.v >= eb.MIN_SPEED_MS) & ~(lead & (rel > eb.LEAD_OPENING_MS)) & (frames.prob >= eb.PLACE_PROB)
+    ahead = zip(lead.tolist(), frames.gap.tolist(), strict=True)
+    least = np.array([eb.place_prob(*q) for q in zip(frames.v.tolist(), frames.accel.tolist(), ahead, strict=True)])
+    cue = frames.long & ~frames.brake & ~frames.gas & (frames.v >= eb.MIN_SPEED_MS) & ~(lead & (rel > eb.LEAD_OPENING_MS)) & (frames.prob >= least)
     places, pin = bp.BrakePlaces(None, log=lambda line: None, later=lambda job, *args: job(*args)), np.zeros(len(frames.t))
     places.store.set(before)
     places.store.append = lambda points: None

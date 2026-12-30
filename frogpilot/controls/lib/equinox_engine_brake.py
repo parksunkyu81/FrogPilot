@@ -10,7 +10,8 @@ This module decides the strength s (0..1), 20 Hz in the planner:
   s = max((p - 0.15) / 0.35, (r - 0.45) / 0.75), filtered
   p counts from 0.40 instead while the plan accelerates with no lead within 4 s. The car's own acceleration raises p, so
   at 0.15 the ceiling switched itself on and off every 2 s on an empty road (12-24 evening drives). r is unchanged.
-  Places the driver braked at before (equinox_brake_places.py) are one more cue: s = the place's strength while p >= PLACE_PROB.
+  Places the driver braked at before (equinox_brake_places.py) are one more cue: s = the place's strength while p >= PLACE_PROB,
+  or FREE_PLACE_PROB on that free road.
   It starts over s = 0.15 (p over 0.20, or 0.45 on that free road; r over 0.56) and ends under 0.05.
 The GM carcontroller turns it into a pedal ceiling, hold pedal x (1 - depth x s), and controlsd keeps the accel
 integrator from winding up under it. The ceiling can only lower the pedal.
@@ -53,6 +54,9 @@ MIN_SPEED_MS = 25. / 3.6
 # The driver braked here on most of the drives before: counts once the model sees some chance too. Replay of 12-26..29: with it the place saves
 # 5.1 % more friction energy for 30 s an engaged hour; a lower P_RANGE alone costs 77 s for that (docs/equinox/brake_places_design.md)
 PLACE_PROB = 0.12
+# ... and more of a chance while accelerating on a free road. 2026-12-30, 65~67: held there 16 times, followed by the gas 5 times and the brake 4.
+# Replay of 12-26..29, Balanced, the places alone, energy saved / lost an engaged hour: 0.12 5.4 % / 32 s, 0.25 3.6 % / 17 s, 0.40 1.8 % / 8 s
+FREE_PLACE_PROB = 0.25
 LEAD_OPENING_MS = 0.5       # the lead is pulling away: catching up has the pedal (equinox_catch_up.py)
 
 GRAVITY = 9.81
@@ -88,9 +92,18 @@ def free_road(v_ego, lead):
   return not lead[0] or lead[1] > FREE_GAP_S * v_ego
 
 
+def speeding_up_freely(v_ego, a_target, lead):
+  return free_road(v_ego, lead) and a_target > FREE_PLAN_ACCEL
+
+
 def prob_start(v_ego, a_target, lead):
   """The chance of a brake at which engine braking starts."""
-  return FREE_P_START if free_road(v_ego, lead) and a_target > FREE_PLAN_ACCEL else P_RANGE[0]
+  return FREE_P_START if speeding_up_freely(v_ego, a_target, lead) else P_RANGE[0]
+
+
+def place_prob(v_ego, a_target, lead):
+  """The chance of a brake from which a remembered place counts."""
+  return FREE_PLACE_PROB if speeding_up_freely(v_ego, a_target, lead) else PLACE_PROB
 
 
 class BrakeModel:
@@ -181,7 +194,7 @@ class EquinoxEngineBrake:
       self.ratio = needed_ratio(x[INPUTS.index('need')], coast_fn(v_ego), pitch) if lead[0] else 0.
       want = max((self.prob - prob_start(v_ego, a_target, lead)) / (P_RANGE[1] - P_RANGE[0]),
                  (self.ratio - R_RANGE[0]) / (R_RANGE[1] - R_RANGE[0]))
-      self.place_open = self.prob >= PLACE_PROB
+      self.place_open = self.prob >= place_prob(v_ego, a_target, lead)
       place = _clip(place, 0., 1.) if self.place_open else 0.
       if v_ego < MIN_SPEED_MS or (lead[0] and lead[2] > LEAD_OPENING_MS):
         want = place = 0.
