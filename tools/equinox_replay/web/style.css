@@ -275,15 +275,26 @@ button.main:hover:enabled { background: #2a74cc; }
 #corners p.low { color: var(--warning); }
 
 /* 차량 점검 */
-#health-open, #history-open { width: 100%; margin-top: 6px; }
+#health-open, #history-open, #dpf-open { width: 100%; margin-top: 6px; }
 #history h3 { font-size: 13px; margin: 14px 0 4px; }
-#history-note { color: var(--ink-2); font-size: 12px; }
-#history-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
-#history-tiles div { background: var(--raised); border-radius: 8px; padding: 10px 12px; }
-#history-tiles span, #history-tiles small { display: block; color: var(--ink-2); font-size: 12px; }
-#history-tiles b { font-size: 26px; line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; }
-#history-table { margin-top: 10px; overflow-x: auto; }
-#history-table td, #history-table th { white-space: nowrap; }
+#history-note, #dpf-note { color: var(--ink-2); font-size: 12px; }
+#history-tiles, #dpf-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+#history-tiles div, #dpf-tiles div { background: var(--raised); border-radius: 8px; padding: 10px 12px; }
+#history-tiles span, #history-tiles small, #dpf-tiles span, #dpf-tiles small { display: block; color: var(--ink-2); font-size: 12px; }
+#history-tiles b, #dpf-tiles b { font-size: 26px; line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; }
+#history-table, #dpf-table { margin-top: 10px; overflow-x: auto; }
+#history-table td, #history-table th, #dpf-table td, #dpf-table th { white-space: nowrap; }
+#dpf { width: min(1180px, 95vw); max-height: 94vh; }
+#dpf-table tr.burn { cursor: pointer; }
+#dpf-table tr.burn:hover { background: var(--raised); }
+#dpf-table tr.burn > td:first-child button { background: none; border: 0; padding: 0; font: inherit; }
+#dpf-table tr.burn > td:first-child button::before { content: "▸"; display: inline-block; width: 16px; color: var(--ink-2); }
+#dpf-table tr.burn > td:first-child button[aria-expanded=true]::before { content: "▾"; }
+#dpf-table tr.more > td { text-align: left; white-space: normal; background: var(--raised); }
+#dpf-table dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 16px; margin: 4px 0 8px; }
+#dpf-table dt { color: var(--ink-2); font-size: 12px; }
+#dpf-table dd { margin: 0; }
+#dpf-table .cut { color: #ff6b6b; font-weight: 600; }
 #health { width: min(1180px, 95vw); max-height: 94vh; }
 #health h3 { margin: 0; font-size: 13px; }
 #health-sum { font-size: 15px; }

@@ -19,6 +19,7 @@
     <button id="sync-open" title="콤마3에서 이 PC에 없는 주행을 받습니다">콤마3에서 받기</button>
     <button id="history-open" title="주행을 모아 주별, 월별 연비와 연료비, 퓨얼컷, 브레이크 횟수를 봅니다">운행 기록</button>
     <button id="health-open" title="타이어 공기압, 연료, 엔진오일, 배터리 등 차의 상태를 봅니다">차량 점검</button>
+    <button id="dpf-open" title="DPF가 재생한 때마다 걸린 시간과 그때의 차 상태를 봅니다">DPF 재생 이력</button>
     <div class="tabs" id="views" role="tablist">
       <button role="tab" id="view-play" aria-selected="true">주행 재생</button>
       <button role="tab" id="view-problems" aria-selected="false">문제점</button>
@@ -197,6 +198,13 @@
   </div>
   <p><small>지금 이 순간의 값이 아니라, 받아 둔 마지막 주행의 기록입니다. 정비 이력은 기록에 없어 나오지 않습니다.</small></p>
 </dialog>
+<dialog id="dpf">
+  <header><h2>DPF 재생 이력</h2><button id="dpf-close">닫기</button></header>
+  <p id="dpf-note" role="status"></p>
+  <div id="dpf-tiles"></div>
+  <div id="dpf-table"></div>
+  <p id="dpf-foot"><small>매연량은 OBD 장치를 꽂은 주행에만 있습니다. 엔진오일 수명과 쓴 연료는 차의 신호에서 찾아낸 값으로, 계기판과 아직 비교하지 않았습니다.</small></p>
+</dialog>
 <dialog id="check">
   <header><h2>ATC 검사표</h2>
     <div class="tabs" role="tablist">
@@ -224,6 +232,7 @@
 <script src="/web/why.js"></script>
 <script src="/web/history.js"></script>
 <script src="/web/health.js"></script>
+<script src="/web/dpf.js"></script>
 <script src="/web/problems.js"></script>
 <script src="/web/sync.js"></script>
 <script>begin();</script>

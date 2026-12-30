@@ -579,7 +579,7 @@ $("fuel-price").onchange = (e) => {
   showTrip();
 };
 addEventListener("keydown", (e) => {
-  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$("problems").hidden || $("trend").open || $("check").open || $("sync").open || $("history").open) return;
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$("problems").hidden || $("trend").open || $("check").open || $("sync").open || $("history").open || $("dpf").open) return;
   const keys = { " ": toggle, ArrowLeft: () => hop(e.shiftKey ? -.05 : -5), ArrowRight: () => hop(e.shiftKey ? .06 : 5), "[": () => jump(-1), "]": () => jump(1) };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });

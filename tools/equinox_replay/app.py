@@ -28,6 +28,7 @@ import carcode
 import cases
 import causes
 import device
+import dpf_history
 import fix
 import health
 import ingest
@@ -160,6 +161,7 @@ class Work:
       self.health()                 # first: a problem of the car is told at once
       self.check_atc()
       self.trips()
+      self.dpf()
       self.turn_memory()
       self.brake_places()
     except Exception as e:
@@ -196,6 +198,12 @@ class Work:
           if err:
             self.state["error"] = f"차량 상태 읽기 실패 {name}: {err}"
     self.state["health"] += 1
+
+  def dpf(self):
+    """The state of the car during every regeneration of the particulate filter. After the trips: they know when a drive was."""
+    errors = dpf_history.work(lambda done, total: self.state.update(step="DPF 재생 기록 읽기", done=done, total=total))
+    if errors:
+      self.state["error"] = f"DPF 재생 기록 읽기 실패 {len(errors)}번. 첫 번째: {errors[0]}"
 
   def turn_memory(self):
     """Where the turns began, drive by drive, and the drives that came to a known corner again with the memory."""
@@ -378,6 +386,10 @@ async def trip_history(request):
 
 async def car_health(_):
   return packed(await asyncio.to_thread(health.summary))
+
+
+async def dpf_list(_):
+  return packed(await asyncio.to_thread(dpf_history.summary))
 
 
 async def car_seen(request):
@@ -802,7 +814,7 @@ def application():
     web.post("/api/sync/{what:check|start|stop}", sync_do),
     web.get("/api/drive/{route}", drive), web.get("/api/frames/{seg}", frames),
     web.get("/api/video/{seg}.mp4", video), web.get("/api/times/{seg}", video_times),
-    web.get("/api/trip/{route}", trip_one), web.get("/api/history", trip_history), web.get("/api/health", car_health), web.post("/api/health/seen", car_seen), web.get("/api/memory", memory), web.get("/api/brakes/{route}", brakes), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
+    web.get("/api/trip/{route}", trip_one), web.get("/api/history", trip_history), web.get("/api/health", car_health), web.post("/api/health/seen", car_seen), web.get("/api/dpf", dpf_list), web.get("/api/memory", memory), web.get("/api/brakes/{route}", brakes), web.post("/api/memory/read", memory_read), web.get("/api/atc", atc_all), web.get("/api/atc/{route}", atc),
     web.get(r"/api/map/{level:[01]}/{x:\d+}/{y:\d+}", map_tile), web.get("/api/places/{route}", places),
     web.get("/api/problems", problem_list), web.post("/api/problems/back", problem_back), web.post("/api/brief", fix_brief), web.get("/api/fix", fix_list), web.post("/api/fix", fix_start),
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),
