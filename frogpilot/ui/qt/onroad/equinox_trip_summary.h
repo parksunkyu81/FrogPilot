@@ -40,6 +40,7 @@ protected:
 private:
   void updateState();
   void present();
+  int rowHeight() const;    // lower while the memories' lines stand below the rows
 
   static bool on_screen_;
   static QPoint bottom_centre_;   // global, null until the HUD has been drawn
@@ -49,6 +50,7 @@ private:
 
   Trip trip_;
   EquinoxTripTotals totals_;
+  EquinoxAutoSwitch auto_;
   QStringList values_, week_, month_;
   int won_per_liter_ = 0;
   bool was_started_ = false;

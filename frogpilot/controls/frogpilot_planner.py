@@ -105,7 +105,8 @@ class FrogPilotPlanner:
     car_state, engine_brake = sm["carState"], self.equinox_engine_brake
     self.equinox_brake_places.update(time.monotonic(), time.time(), frogpilot_toggles.equinox_brake_places, v_ego, car_state.brakePressed,
                                      car_state.gasPressed, equinox_brake_places.read_gps(sm, self.gps_location_service), cue=engine_brake.place_cue,
-                                     eased=engine_brake.place_leads and sm["frogpilotCarState"].equinoxEbHolding, prob=engine_brake.prob)
+                                     eased=engine_brake.place_leads and sm["frogpilotCarState"].equinoxEbHolding, prob=engine_brake.prob,
+                                     ready=engine_brake.place_open)
 
   def update_equinox_engine_brake(self, long_control_active, v_ego, sm, frogpilot_toggles):
     car_state, model, radar = sm["carState"], sm["modelV2"], sm["radarState"]
@@ -347,6 +348,7 @@ class FrogPilotPlanner:
         frogpilotPlan.equinoxEbActive = bool(self.equinox_engine_brake.active)
       if self.equinox_brake_places is not None:
         frogpilotPlan.equinoxBrakePlace = self.equinox_brake_places.hud
+    frogpilotPlan.equinoxAutoSwitched = self.frogpilot_events.equinox_auto_switched
 
     if self.frogpilot_following.equinox_follow_active:
       frogpilotPlan.equinoxFollowGapScale = float(self.frogpilot_following.equinox_follow.gap_scale)

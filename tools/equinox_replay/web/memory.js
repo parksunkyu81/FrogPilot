@@ -2,7 +2,7 @@
 // Where the car begins its turns (turn_memory.py): on the turns, the graphs and the map of the open drive, and every corner in the ATC table.
 let memory = null, memoryState = { busy: false, error: null }, cornerOnly = "ready", cornerOpen = new Set();
 const SIDES = { left: "좌회전", right: "우회전" };
-const CORNER_MODES = ["끄기", "기록만", "켜기"];
+const CORNER_MODES = ["끄기", "기록만", "켜기", "자동"];
 const CORNER_FILTERS = { ready: ["기억한 모퉁이", (c) => c.ready], sooner: ["신호가 앞당겨지는 모퉁이", (c) => c.turns.some(sooner)], apart: ["기록이 안 맞음", (c) => !c.ready && c.n >= memory.needed],
   once: ["한 번만 돈 곳", (c) => c.n < memory.needed], all: ["전체", () => true] };
 const metresText = (v) => v === null ? "없음" : v < 0 ? `${Math.round(-v)}m 뒤` : `${Math.round(v)}m 전`;
@@ -10,11 +10,15 @@ const sooner = (q) => q.memory !== null && (q.now === null || q.memory > q.now +
 const isLate = (v) => v === null || v < memory.late;
 const middle = (list) => { const s = [...list].sort((a, b) => a - b), n = s.length; return n ? (s[(n - 1) >> 1] + s[n >> 1]) / 2 : null; };
 
+/** What the memories set to 자동 are doing, in the car's own words (equinox_auto_switch.py). */
+const autoLines = () => (memory && memory.from.auto || []).map(([name, text, state]) => el("p", { class: "auto " + state }, `${name}: `, el("b", {}, text)));
+
 async function loadMemory() {
   try { memory = await (await get("/api/memory")).json(); } catch { return; }
   putMemory();
   $("map-key-corners").hidden = !memory || !memory.corners.some((c) => c.n > 1);
   if (!$("corners").hidden) drawCorners();
+  $("history-auto").replaceChildren(...autoLines());
 }
 // the turn signal of the open drive with the memory on, for the graphs
 function putMemory() {
@@ -76,7 +80,7 @@ function drawCorners() {
     el("p", {}, "차가 실제로 돌기 시작한 곳을 모퉁이마다 기억해 두고, 다음에 그 모퉁이로 가면 내비 거리가 틀려도 회전 신호를 제때 켜는 기능입니다. ",
       el("small", {}, `${memory.needed}번 이상 돌고 위치가 서로 맞아야 씁니다. 신호를 앞당기기만 하고, 깜빡이는 직접 켜야 합니다.`)),
     el("div", { class: "row" }, el("p", {}, from.car ? `콤마3의 기억 · ${new Date(from.time * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 기준` : "이 PC의 주행으로 계산한 기억 (콤마3의 것은 아직 읽지 않음)"), read),
-    ...(from.car ? [el("p", from.mode === 2 ? {} : { class: "low" }, `차의 설정 '회전 시작 위치 기억': ${CORNER_MODES[from.mode]}.` + ["  기억하지 않습니다.", " 기억만 하고 신호는 바꾸지 않습니다.", " 기억한 모퉁이에서 신호를 앞당깁니다."][from.mode])] : []),
+    ...(from.car ? [el("p", from.mode === 2 ? {} : { class: "low" }, `차의 설정 '회전 시작 위치 기억': ${CORNER_MODES[from.setting]}${from.setting === 3 ? ` (지금은 ${CORNER_MODES[from.mode]})` : ""}.` + ["  기억하지 않습니다.", " 기억만 하고 신호는 바꾸지 않습니다.", " 기억한 모퉁이에서 신호를 앞당깁니다."][from.mode])] : []),
     el("p", {}, known.length ? `지난 주행을 다시 돌린 결과, 이미 알던 모퉁이의 회전 ${known.length}번: 늦은 신호 ${known.filter((q) => isLate(q.now)).length}번 → ${known.filter((q) => isLate(q.memory)).length}번, 앞당겨진 회전 ${known.filter(sooner).length}번, 기억한 위치의 오차 ${off === null ? "-" : off.toFixed(1)}m(중앙값). ` : "이미 알던 모퉁이를 다시 돈 주행이 아직 없습니다. ",
       el("small", {}, `늦은 신호는 돌기 ${memory.late}m 전보다 늦게 켜진 것. 그 전 주행만 알았을 때로 계산했고, 차가 실제로 더 잘 도는지는 주행해 봐야 압니다.`)));
   $("corners-filter").replaceChildren(...Object.entries(CORNER_FILTERS).map(([k, [name, test]]) => el("button", { "aria-pressed": cornerOnly === k, onclick: () => { cornerOnly = k; drawCorners(); } }, `${name} ${memory.corners.filter(test).length}`)),

@@ -18,10 +18,11 @@ ROAD_M = 300.                    # from the start of the drive to where the car 
 
 
 def drive(turns, side=RIGHT, nav=10., v=V, gps=True, error=2., aside=0., start=0., turn=True, info=None, latch=False, push_at=None, late=0.,
-          deg=90., waited=None):
+          deg=90., waited=None, blinker=False, steers=True, signal_at=None):
   """One drive north. The car begins to turn after ROAD_M + late; the navigation's point lies nav metres further.
   latch: the turn desire starts when the memory says so. push_at: the driver pushes back this long after that [s].
   deg: how far it turns. waited: a list for the metres left while the memory said to wait.
+  blinker: the driver's is on that side. signal_at: the turn desire starts so many metres before the turn, whatever the memory says.
   Returns the metres left to the turn at which the memory said to start."""
   sign, t, d, x, y, yaw, said, latched_t = 1. if side == RIGHT else -1., start, 0., 0., 0., 0., [], None
   while d < ROAD_M + 100.:
@@ -38,6 +39,8 @@ def drive(turns, side=RIGHT, nav=10., v=V, gps=True, error=2., aside=0., start=0
       said.append(left)
       if latch and latched_t is None:
         latched_t = t
+    if signal_at is not None and latched_t is None and left <= signal_at:
+      latched_t = t
     dist = ROAD_M + nav - d
     push = push_at is not None and latched_t is not None and 0. <= t - latched_t - push_at < .4
     fix = tm.Gps(t=t, la=LA + (y - v * tm.GPS_DELAY_S * math.cos(yaw)) / tm.M_PER_DEG,
@@ -45,6 +48,7 @@ def drive(turns, side=RIGHT, nav=10., v=V, gps=True, error=2., aside=0., start=0
                  error=error, ok=True, speed=v, bearing=math.degrees(yaw) % 360.) if gps else None
     turns.update(SimpleNamespace(t=t, when=int(t), v=v, curvature=curvature, pressed=push, torque=2. * sign if push else 0.,
                                  latched=tm.START[side] if latched_t is not None and left > -15. else 0,
+                                 blinker=tm.START[side] if blinker else 0, steers=steers,
                                  info=((1 if side == LEFT else 2) if info is None else info) if dist > 0. else 0, dist=max(dist, 0.), gps=fix))
   return said
 
@@ -313,6 +317,55 @@ def test_the_setting():
   read = lambda v: tm.read_mode(SimpleNamespace(get=lambda key: v))
   assert [read(v) for v in (None, "", b"x", 0, "1", 2, 7)] == [tm.LOG, tm.LOG, tm.LOG, tm.OFF, tm.LOG, tm.ON, tm.LOG]
   assert tm.read_mode(None) == tm.LOG
+
+
+def test_auto_is_what_was_decided(monkeypatch, tmp_path):
+  monkeypatch.setattr(tm, "LOG_DIR", str(tmp_path))
+  read = lambda: tm.read_mode(SimpleNamespace(get=lambda key: tm.AUTO))
+  assert read() == tm.LOG                                     # nothing decided yet
+  for on, mode in ((True, tm.ON), (False, tm.LOG)):
+    (tmp_path / "auto_switch.json").write_text(json.dumps({"turns": {"on": on, "gen": 3}}))
+    assert read() == mode
+
+
+# *** for equinox_auto_switch.py: metres before the turn its signal came, and would have come with the memory ***
+
+def logged(**kw):
+  """The turn's line at a corner turned twice before, in Log Only."""
+  turns = learned(2, nav=kw.get("nav", 10.))
+  turns.mode, turns.gen = tm.LOG, 7
+  again(turns, **{"blinker": True, **kw})
+  e = turns.events[-1]
+  assert (e["event"], e["turns"], e["mode"], e["gen"]) == ("turn", 2, tm.LOG, 7)
+  return e
+
+
+def test_a_late_signal_would_have_come_at_the_corner():
+  e = logged(signal_at=3.)
+  assert abs(e["sig"] - 3.) < 1.5 and abs(e["would"] - e["said"]) < 1. and e["would"] > 10. and e["blink"]
+
+
+def test_no_signal_at_all():
+  e = logged()
+  assert e["sig"] is None and e["would"] > 10.
+
+
+def test_a_signal_too_early_would_have_waited():
+  e = logged(signal_at=70., nav=10.)
+  assert e["sig"] > 65. and 10. < e["would"] < 45.
+
+
+@pytest.mark.parametrize("kw", [{"blinker": False}, {"steers": False}])
+def test_the_drivers_own_turn_is_told_apart(kw):
+  e = logged(signal_at=3., **kw)
+  assert not e["blink"] and e["would"] == e["sig"]
+
+
+def test_with_the_memory_on_there_is_only_what_was():
+  turns = learned(2, nav=30.)
+  again(turns, nav=30., blinker=True, latch=True)
+  e = turns.events[-1]
+  assert e["used"] and e["sig"] > 10. and "would" not in e and e["mode"] == tm.ON
 
 
 class Messages(dict):

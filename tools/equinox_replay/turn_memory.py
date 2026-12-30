@@ -87,13 +87,14 @@ def samples(route, segments, x=None):
   gps = gps[np.argsort(gps[:, 0])]
   last = lambda t: np.searchsorted(t, x.model_t, side="right") - 1
   car, nav, fix, cur = np.maximum(last(x.car_t), 0), last(x.nav_t), last(gps[:, 0]), np.maximum(last(d.t), 0)
-  curvature = d["c"]
+  curvature, blinker, steers = d["c"], np.where(d["lb"] > .5, 1, np.where(d["rb"] > .5, 2, 0)), d["lat"] > .5
   for i, t in enumerate(x.model_t):
     c = x.car[car[i]]
     n = x.nav[nav[i]] if nav[i] >= 0 and t - x.nav_t[nav[i]] < .5 else None
     f = gps[fix[i]] if fix[i] >= 0 else None
     yield SimpleNamespace(
       t=float(t), when=int((d.wall or 0) + t), v=float(c[C["v"]]), curvature=float(curvature[cur[i]]), pressed=bool(c[C["pressed"]]), torque=float(c[C["torque"]]),
+      blinker=int(blinker[cur[i]]), steers=bool(steers[cur[i]]),
       latched=int(np.nan_to_num(x.model[i, M["latch"]])), info=int(n[N["info"]]) if n is not None else 0, dist=float(n[N["dist"]]) if n is not None else 0.,
       gps=None if f is None else SimpleNamespace(t=float(f[0]), la=float(f[1]), lo=float(f[2]), error=float(f[3]), ok=bool(f[4]), speed=float(f[5]), bearing=float(f[6])))
 
@@ -377,7 +378,7 @@ def window(starts=()):
     for c, road, district in zip(corners, ground.roads([math.radians(c.h) for c in memory.corners]), ground.districts(), strict=True):
       c["road"], c["district"] = road, district
   return {"corners": corners, "drives": drives, "forgot": memory.forgot, "late": LATE_M, "needed": tm.TURNS_NEEDED,
-          "from": {"car": True, "time": copy["time"], "mode": copy["mode"]} if copy else {"car": False}, "car": [e | drive_of(e["when"]) for e in told]}
+          "from": {"car": True, "time": copy["time"], "mode": copy["mode"], "setting": copy.get("setting", copy["mode"]), "auto": copy.get("auto", [])} if copy else {"car": False}, "car": [e | drive_of(e["when"]) for e in told]}
 
 
 # *** the comma 3: read only ***
@@ -390,7 +391,7 @@ def text(path):
     with open(path, encoding="utf8", errors="replace") as f: return f.read()
   except OSError: return ""
 if text(P + "/IsOnroad").strip() == "1": print(json.dumps({"driving": True})); sys.exit()
-names = {"corners": "turn_memory_corners.jsonl", "log": "turn_memory.jsonl", "log1": "turn_memory.jsonl.1"}
+names = {"corners": "turn_memory_corners.jsonl", "log": "turn_memory.jsonl", "log1": "turn_memory.jsonl.1", "auto": "auto_switch.json"}
 at = lambda n: [os.path.getmtime(D + "/" + n), os.path.getsize(D + "/" + n)] if os.path.exists(D + "/" + n) else None
 stamp = [*map(at, names.values()), text(P + "/EquinoxTurnMemory").strip()]
 print(json.dumps({"same": True} if stamp == json.loads(KNOWN) else {"stamp": stamp, "mode": stamp[-1], **{k: text(D + "/" + n) for k, n in names.items()}}))
@@ -411,11 +412,23 @@ def fetch(host, again=False):
   if got.get("same"):
     return False
   os.makedirs(DIR, exist_ok=True)
-  mode = int(got["mode"]) if got["mode"] in ("0", "1", "2") else 1          # as equinox_turn_memory.read_mode
+  setting, mode, auto = settings_of(got["mode"], got["auto"])
   with open(COPY + ".tmp", "w", encoding="utf8") as f:
-    json.dump({"time": time.time(), "stamp": got["stamp"], "mode": mode, "corners": got["corners"], "log": got["log1"] + got["log"]}, f)
+    json.dump({"time": time.time(), "stamp": got["stamp"], "mode": mode, "setting": setting, "auto": auto, "corners": got["corners"], "log": got["log1"] + got["log"]}, f)
   os.replace(COPY + ".tmp", COPY)
   return True
+
+
+def settings_of(setting, auto):
+  """(the setting EquinoxTurnMemory, what it comes to, [[name, text, state]] of both memories as equinox_auto_switch.py words them)"""
+  try:
+    state = json.loads(auto)
+    lines = [[str(x) for x in q] for q in state["lines"] if len(q) == 3]
+    on = state["turns"]["on"] is True
+  except (ValueError, KeyError, TypeError):
+    lines, on = [], False
+  setting = int(setting) if setting in ("0", "1", "2", "3") else 1          # as equinox_turn_memory.read_mode
+  return setting, (2 if on else 1) if setting == 3 else setting, lines
 
 
 def car_events(log):

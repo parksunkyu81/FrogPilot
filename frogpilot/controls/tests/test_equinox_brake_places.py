@@ -266,3 +266,35 @@ def test_without_places_engine_braking_is_as_before():
   for p in (.05, .13, .3, .6):
     a, b = step(new(p), eb.BALANCED), with_place(p, 0., True, level=eb.BALANCED, a_target=0.)
     assert a.strength == b.strength and a.active == b.active
+
+
+# *** for equinox_auto_switch.py ***
+
+def test_a_road_without_a_cue_is_written_down_too(tmp_path):
+  lines = []
+  b = learned(str(tmp_path / "p.bin"), [None, None])
+  b.log, b.gen = lambda line: lines.append(json.loads(line)), 4
+  drive(b, 9, 250., ready=True)
+  assert all(q["other"] and q["gen"] == 4 and not q["held"] and "undo" not in q for q in lines)
+  assert [q["end"] for q in lines] == ["none", "none", "brake", "none"]          # one after the other, 8 s each
+  assert lines[2]["after"] <= bp.OUTCOME_S
+  lines.clear()
+  drive(learned(str(tmp_path / "q.bin"), [None]), 9, 250., ready=True)      # one pass is no road it knows
+  assert not lines
+
+
+def test_no_other_line_during_a_cue(tmp_path):
+  lines = []
+  b = learned(str(tmp_path / "p.bin"), [300., 300.])
+  b.log = lambda line: lines.append(json.loads(line))
+  drive(b, 9, 300., each=lambda b, s: {"cue": b.strength > .15, "ready": s > 200.})
+  assert lines[0]["end"] == "brake" and not any("other" in q for q in lines)
+
+
+def test_only_gas_soon_after_the_pedal_was_held_undoes_it(tmp_path):
+  for wait, undone in ((2., True), (6., False)):
+    lines = []
+    b = learned(str(tmp_path / f"{wait}.bin"), [300., 300.])
+    b.log = lambda line, lines=lines: lines.append(json.loads(line))
+    drive(b, 9, mode=bp.ON, each=lambda b, s, wait=wait: {"cue": 210. < s < 220., "eased": 210. < s < 220., "gas": s > 220. + wait * V})
+    assert [(q["end"], q["undo"], q["mode"]) for q in lines] == [("gas", undone, bp.ON)]

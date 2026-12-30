@@ -202,6 +202,8 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     # Equinox custom: the diesel particulate filter regeneration began / is over (equinox_dpf.py)
     equinoxDpfStart @50;
     equinoxDpfEnd @51;
+    # Equinox custom: a memory set to Auto was turned on or back since the last drive (equinox_auto_switch.py)
+    equinoxAutoSwitched @52;
   }
 }
 
@@ -302,6 +304,7 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxEbDepth @72 :Float32;  # share of the hold pedal taken away at strength 1
   equinoxEbActive @73 :Bool;
   equinoxBrakePlace @74 :UInt8;  # Equinox custom: the remembered braking places on the HUD, equinox_brake_places.py HUD_*
+  equinoxAutoSwitched @75 :UInt8;  # Equinox custom: what Auto changed before this drive, equinox_auto_switch.py TELL
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {

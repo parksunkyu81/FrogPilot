@@ -7,12 +7,14 @@ Coming the same way again it looks up the earlier passes and says which share of
 It touches no pedal. The share goes to equinox_engine_brake.py as one more cue, which counts only while the driving model sees some chance of a
 brake as well (PLACE_PROB there). So the pedal is eased as by any other cue: never taken off, never raised, let go at a touch of a pedal.
 
-EquinoxBrakePlaces: Off does nothing, Log (the default) learns and writes down what it would have done, On uses it.
+EquinoxBrakePlaces: Off does nothing, Log learns and writes down what it would have done, On uses it, Auto (the default) goes from Log to On and
+back by itself, by what the log says (equinox_auto_switch.py).
 
 Files in /data/log/equinox (the first holds places the driver goes to: it stays on the device, never commit it):
 
   brake_places.bin    16 bytes per point (POINT), appended to while driving. Deleting it forgets everything
-  brake_places.jsonl  one line per cue, without coordinates, and what the driver did about it
+  brake_places.jsonl  one line per cue, without coordinates, and what the driver did about it. With "other" the opposite: a road it knows
+                      where it expected no brake, though all else was as for a cue. How often the driver brakes there is what a cue has to beat
 """
 import json
 import math
@@ -22,6 +24,8 @@ from collections import deque
 from types import SimpleNamespace
 
 import numpy as np
+
+from openpilot.frogpilot.controls.lib import equinox_auto_switch
 
 LOG_DIR = os.getenv("EQUINOX_LOG_DIR", "/data/log/equinox")
 PLACES_PATH = os.path.join(LOG_DIR, "brake_places.bin")
@@ -61,6 +65,7 @@ BEARING_SPEED_MIN = 2.
 M_PER_DEG = 111320.
 GAP_S = 0.5
 OUTCOME_S = 8.
+UNDO_S = equinox_auto_switch.UNDO_S      # gas so soon after this feature held the pedal down undoes it
 
 # *** the pin in the HUD's 페달 상태 tile (frogpilotPlan.equinoxBrakePlace) ***
 HUD_NONE, HUD_SAVED, HUD_AHEAD, HUD_EASING = range(4)
@@ -148,11 +153,13 @@ class BrakePlaces:
     self.store, self.log, self.later = Store(path), log, later
     self.t, self.when = None, 0
     self.saved = []                 # points settled, not written yet
-    self.cue = None                 # the cue going on, or waiting for what the driver does
+    self.cue = self.other = None    # the cue going on, or waiting for what the driver does; and the same where it expected no brake
+    self.gen = 0                    # equinox_auto_switch.py counts only the lines with its number
     self.hud, self.hud_until, self.braking = HUD_NONE, 0., False
     self._drop()
 
   def start(self):
+    self.gen = equinox_auto_switch.generation("places", LOG_DIR)
     self.later(self.store.load)
     return self
 
@@ -172,9 +179,9 @@ class BrakePlaces:
   def passes(self):
     return len(self.ahead)
 
-  def update(self, now, wall, mode, v_ego, brake, gas, gps, cue=False, eased=False, prob=0.):
-    """gps: Gps or None. cue / eased / prob: the engine braking of the frame before: the place's cue counted there, it held the pedal
-    down because of the place, and the chance of a brake."""
+  def update(self, now, wall, mode, v_ego, brake, gas, gps, cue=False, eased=False, prob=0., ready=False):
+    """gps: Gps or None. cue / eased / prob / ready: the engine braking of the frame before: the place's cue counted there, it held the pedal
+    down because of the place, the chance of a brake, and whether a place would have counted."""
     if mode not in (LOG, ON):
       if self.t is not None:
         self.t = None
@@ -191,7 +198,9 @@ class BrakePlaces:
     saved = self._learn(now, wall, v_ego, brake, gas, eased)
     self._look(now, v_ego)
     self._show(now, brake, gas, cue, eased, saved)
-    self._follow(now, wall, mode, v_ego, brake, gas, cue, eased, prob)
+    self.cue = self._follow(self.cue, now, wall, mode, v_ego, brake, gas, cue, eased, prob)
+    unexpected = ready and not cue and self.cue is None and self.passes >= PASSES_MIN
+    self.other = self._follow(self.other, now, wall, mode, v_ego, brake, gas, unexpected, False, prob, other=True)
 
   # *** where the car is ***
 
@@ -307,23 +316,30 @@ class BrakePlaces:
 
   # *** the log: one line per cue ***
 
-  def _follow(self, now, wall, mode, v_ego, brake, gas, cue, eased, prob):
-    c = self.cue
+  def _follow(self, c, now, wall, mode, v_ego, brake, gas, cue, eased, prob, other=False):
+    """The cue c a frame later, None when it is over. A stretch without one (other) is not made longer by going on: a road has many of them."""
     if c is None:
       if not cue or brake or gas:
-        return
-      c = self.cue = {"when": int(wall), "mode": mode, "kph": round(v_ego * 3.6, 1), "passes": self.passes,
-                      "share": 0., "p": 0., "held": False, "start": now, "last": now}
-    if cue:
+        return None
+      c = {"when": int(wall), "mode": mode, "kph": round(v_ego * 3.6, 1), "passes": self.passes,
+           "share": 0., "p": 0., "held": False, "held_t": -1e9, "start": now, "last": now}
+    if cue and not other:
       c["last"] = now
       c["share"], c["p"] = max(c["share"], self.share), max(c["p"], prob)
-    c["held"] = c["held"] or eased
+    if eased:
+      c["held"], c["held_t"] = True, now
     end = "brake" if brake else "gas" if gas else "none" if now - c["last"] > OUTCOME_S else None
-    if end is not None:
-      self.cue = None
-      line = {"when": c["when"], "mode": c["mode"], "kph": c["kph"], "passes": c["passes"], "share": round(c["share"], 2), "p": round(c["p"], 2),
-              "held": c["held"], "dur": round(c["last"] - c["start"], 2), "end": end, "after": round(now - c["start"], 1), "kph1": round(v_ego * 3.6, 1)}
-      self.later(self.log, json.dumps(line, separators=(",", ":")))
+    if end is None:
+      return c
+    line = {"when": c["when"], "mode": c["mode"], "kph": c["kph"], "passes": c["passes"], "share": round(c["share"], 2), "p": round(c["p"], 2),
+            "held": c["held"], "dur": round(c["last"] - c["start"], 2), "end": end, "after": round(now - c["start"], 1), "kph1": round(v_ego * 3.6, 1),
+            "gen": self.gen}
+    if other:
+      line["other"] = True
+    if c["held"]:
+      line["undo"] = end == "gas" and now - c["held_t"] <= UNDO_S
+    self.later(self.log, json.dumps(line, separators=(",", ":")))
+    return None
 
 
 class Gps(SimpleNamespace):

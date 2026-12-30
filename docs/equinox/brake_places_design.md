@@ -57,10 +57,10 @@
 
 ## 4. 설정과 파일
 
-- 설정 "자주 감속하는 곳 기억"(`EquinoxBrakePlaces`): 끄기 / **기록만**(기본값) / 켜기. "콤마 페달 엔진브레이크"가 끄기면 켜도 페달은 그대로다.
+- 설정 "자주 감속하는 곳 기억"(`EquinoxBrakePlaces`): 끄기 / 기록만 / 켜기 / **자동**(기본값). 자동은 기록만으로 시작해, 맞으면 스스로 켜고 자주 되돌리면 다시 기록만 한다(`auto_switch_design.md`). "콤마 페달 엔진브레이크"가 끄기면 켜도 페달은 그대로다.
 - 이번 주행에서 배운 것은 다음 시동부터 쓴다.
 - `/data/log/equinox/brake_places.bin`: 점 하나 16바이트, 100km에 0.16MB, 최근 4,000km까지. **다니는 곳의 위치가 들어 있으므로 저장소에 넣지 않는다.** 지우면 모두 잊는다.
-- `/data/log/equinox/brake_places.jsonl`: 좌표 없이 신호마다 한 줄. `held`는 실제로 페달을 눌렀는지, `end`는 뒤이은 조작(brake, gas, none).
+- `/data/log/equinox/brake_places.jsonl`: 좌표 없이 신호마다 한 줄. `held`는 실제로 페달을 눌렀는지, `end`는 뒤이은 조작(brake, gas, none). `other`는 신호가 없던 아는 길로, 자동이 비교에 쓴다.
 
 | 파일 | 한 일 |
 |---|---|

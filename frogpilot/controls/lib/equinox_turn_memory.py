@@ -12,7 +12,9 @@ And until the car is that close, it says to wait: the navigation's distance alon
 Both only with the driver's blinker on. How far the car steers stays the camera model's: following the way driven before was tried and was
 worse (the design document, section 2).
 
-With EquinoxTurnMemory On it does that, with Log (the default) it learns and writes down what it would have done, with Off nothing.
+With EquinoxTurnMemory On it does that, with Log it learns and writes down what it would have done, with Off nothing. Auto (the default) goes
+from Log to On and back by itself, by what the log says (equinox_auto_switch.py): "sig" is how many metres before the turn its signal came,
+"would" how many it would have been with the memory.
 
 Files in /data/log/equinox (the first holds places the driver goes to: it stays on the device):
 
@@ -31,6 +33,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from openpilot.frogpilot.controls.lib.equinox_auto_switch import effective, generation
 from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
 
 LOG_DIR = os.getenv("EQUINOX_LOG_DIR", "/data/log/equinox")
@@ -40,7 +43,7 @@ LOG_MAX_BYTES = 1024 * 1024
 LINES_MAX = 1000
 VERSION = 1
 
-OFF, LOG, ON = 0, 1, 2             # EquinoxTurnMemory
+OFF, LOG, ON, AUTO = 0, 1, 2, 3    # EquinoxTurnMemory. TurnMemory.mode is never AUTO (read_mode)
 LEFT, RIGHT = "left", "right"
 SIDE = {1: LEFT, 2: RIGHT}         # xTurnInfo
 START = {LEFT: 1, RIGHT: 2}        # equinoxNavi.turnMemoryStart = equinox_desire BLINKER_LEFT / BLINKER_RIGHT
@@ -83,6 +86,11 @@ FIXES_MIN = 5
 # 2026-12-29 the second TURN_DEG of a turn of 100 deg and more was saved as a corner of its own, 8-40 m into the first one (42 of 306 lines).
 STRAIGHT_M, STRAIGHT_DEG = 10., 5.
 SAME_TURN_S = 6                    # so close after the line before, a line without "one" (saved before that) is the second half of that turn
+
+# *** the turn's signal, for the log ***
+SIGNAL_LAST_M = 15.                # a signal that comes further than this after the turn began is not its own
+SIGNAL_FAR_M = 100.
+BLINK_M = 20.                      # the blinker was on this close before it, and the car steered: else the turn was the driver's own
 
 # *** it was wrong there ***
 PUSH_BACK_S = .2
@@ -226,6 +234,7 @@ class TurnMemory:
 
   def __init__(self, path=CORNERS_PATH, log=None, mode=LOG):
     self.memory, self.log, self.mode = Memory(path), log or (lambda line: None), mode
+    self.gen = 0                     # equinox_auto_switch.py counts only the lines with its number
     self.t = None
     self._drop()
 
@@ -240,6 +249,8 @@ class TurnMemory:
     self.turning = None              # its side, until it has ended
     self.here = None                 # the corner ahead, while its instruction is up: {corner, left, start, ...}
     self.latched = 0
+    self.signals = deque(maxlen=4)   # [START of the side, d it came, d it was last there]
+    self.asked = {}                  # START of the side: d its blinker was last on while the car steers
     self.stop()
 
   def stop(self):
@@ -266,6 +277,7 @@ class TurnMemory:
     while self.fixes and self.d - self.fixes[0][0] > KEEP_M:
       self.fixes.popleft()
     self._point(s)
+    self._signal(s)
     self._ahead(s, dt)
     self._made(s)
     self.latched = s.latched
@@ -276,6 +288,26 @@ class TurnMemory:
       return
     self.fix_t = g.t
     self.fixes.append((self.d - s.v * (GPS_DELAY_S + s.t - g.t), s.t, g.la, g.lo, g.bearing if g.speed >= BEARING_SPEED_MIN else math.nan))
+
+  def _signal(self, s):
+    if s.latched and s.latched != self.latched:
+      self.signals.append([s.latched, self.d, self.d])
+    elif s.latched and self.signals:
+      self.signals[-1][2] = self.d
+    blinker = getattr(s, "blinker", 0)
+    if blinker and getattr(s, "steers", True):
+      self.asked[blinker] = self.d
+
+  def _signal_of(self, side, start, h):
+    """(metres before the turn began that its signal came, the same had the memory been used). None: there was none."""
+    on = next((a for q, a, b in reversed(self.signals) if q == START[side] and a < start + SIGNAL_LAST_M and b > start - SIGNAL_FAR_M), None)
+    would = on
+    if h is not None:
+      if on is not None and h["wait"] is not None:
+        would = max(on, h["wait"])                        # the navigation's distance would have had to wait
+      if h["start"] is not None and (would is None or h["start"] < would):
+        would = h["start"]
+    return tuple(None if d is None else round(start - d, 1) for d in (on, would))
 
   def _point(self, s):
     side = SIDE.get(s.info)
@@ -307,14 +339,19 @@ class TurnMemory:
           corner, left = c, ahead
     if corner is not None:
       if self.here is None or self.here["corner"] is not corner:
-        self.here = {"corner": corner, "said": None, "used": False, "push_t": 0.}
+        self.here = {"corner": corner, "said": None, "start": None, "wait": None, "refused": False, "used": False, "push_t": 0.}
       self.here["at"] = self.d + left
+      if s.pressed and (s.torque < 0. if side == LEFT else s.torque > 0.) and self.asked.get(START[side]) == self.d:
+        self.here["refused"] = True                        # pushed the other way: a turn is cancelled by that, and would not start again
       self.left = left
       if s.v <= SPEED_MAX and -LATE_M < left <= lead_m(s.v) and s.dist <= turn_start_m(s.v, right=side == RIGHT) + SOONER_MAX_M:
         self.here["said"] = self.d if self.here["said"] is None else self.here["said"]
+        if self.here["start"] is None and not self.here["refused"] and self.asked.get(START[side]) == self.d:
+          self.here["start"] = self.d                      # said with the blinker on and the steering working: here it starts the turn
         self.go = START[side] if self.mode == ON else 0
-      elif left > lead_m(s.v) + WAIT_MARGIN_M and self.mode == ON:
-        self.wait = WAIT[side]
+      elif left > lead_m(s.v) + WAIT_MARGIN_M:
+        self.here["wait"] = self.d
+        self.wait = WAIT[side] if self.mode == ON else 0
     if self.here is not None:
       self._watch(s, dt)
 
@@ -377,6 +414,10 @@ class TurnMemory:
     event = {"side": side, "nav": round(at - start, 1), "turns": len(h["corner"].turns) if known else 0}
     if known:                                       # where it thought the turn begins, and where it said so: from the real one
       event.update(off=round(h["at"] - start, 1), said=None if h["said"] is None else round(start - h["said"], 1), used=used)
+      event["sig"], would = self._signal_of(side, start, h)
+      if self.mode != ON:
+        event["would"] = would
+      event["blink"] = self.asked.get(START[side], -1e9) >= start - BLINK_M
     visit = self._place(side, start, at, s)
     if visit is None:
       event["learned"] = False
@@ -400,11 +441,17 @@ class TurnMemory:
     return {"v": VERSION, "side": side, "when": s.when, "la": round(la, 7), "lo": round(lo, 7), "h": round(h, 1), "nav": round(at - start, 1), "one": 1}
 
   def _write(self, s, event, **kw):
-    self.log(json.dumps({"t": round(s.t, 2), "when": s.when, "event": event, **kw}, separators=(",", ":")))
+    self.log(json.dumps({"t": round(s.t, 2), "when": s.when, "event": event, **kw, "mode": self.mode, "gen": self.gen}, separators=(",", ":")))
 
 
 class Gps(SimpleNamespace):
   """t: when it came (boot time), la, lo, error: horizontal accuracy [m], ok: has a fix, speed [m/s], bearing [deg]"""
+
+
+def _steers(controls):
+  """Whether the steering control is on."""
+  state = controls.lateralControlState
+  return bool(getattr(state, state.which()).active)
 
 
 def read_sample(sm, now, gps_service, wall):
@@ -416,7 +463,8 @@ def read_sample(sm, now, gps_service, wall):
     if sm.recv_time[gps_service] > 0. else None
   return SimpleNamespace(
     t=now, when=int(wall), v=float(cs.vEgo), curvature=float(sm["controlsState"].curvature), pressed=bool(cs.steeringPressed), torque=float(cs.steeringTorque),
-    latched=int(sm["frogpilotModelV2"].equinoxTurnLatched), info=int(navi.xTurnInfo) if fresh else 0, dist=float(navi.xDistToTurn) if fresh else 0., gps=gps)
+    latched=int(sm["frogpilotModelV2"].equinoxTurnLatched), blinker=1 if cs.leftBlinker else 2 if cs.rightBlinker else 0,
+    steers=_steers(sm["controlsState"]), info=int(navi.xTurnInfo) if fresh else 0, dist=float(navi.xDistToTurn) if fresh else 0., gps=gps)
 
 
 # *** on the car: a thread of equinox_nda ***
@@ -437,6 +485,8 @@ def read_mode(params):
   try:
     v = params.get("EquinoxTurnMemory")
     v = LOG if v is None or str(v) == "" else int(v)
+    if v == AUTO:
+      return effective("turns", v, LOG_DIR)
     return v if v in (OFF, LOG, ON) else LOG
   except Exception:        # a key this build does not know, or no number
     return LOG
@@ -460,7 +510,7 @@ def record(sm, gps_service, turns, params=None, frames=None):
       sm.update(1000)
       now = time.monotonic()
       if params is not None and now - mode_t > MODE_EVERY_S:
-        mode_t, turns.mode = now, read_mode(params)
+        mode_t, turns.mode, turns.gen = now, read_mode(params), generation("turns", LOG_DIR)      # they change with the ignition off only
       if turns.mode == OFF:
         _state = NOTHING
         turns.stop()

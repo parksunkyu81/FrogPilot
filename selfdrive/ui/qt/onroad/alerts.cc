@@ -134,10 +134,11 @@ bool OnroadAlerts::paintEquinoxCentreAlert() {
                            t.startsWith("preLaneChangeRight/") || t.startsWith("equinoxTurningLeft/") ||
                            t.startsWith("equinoxTurningRight/") || slowdown;
   // The steering about to switch off in a turn, the phone link or its camera data lost / back, a camera that needs the brake, the
-  // particulate filter's regeneration beginning / over: the bottom band would cover the speed, the wheel, the filter's
+  // particulate filter's regeneration beginning / over, a memory switched on or back by itself: the bottom band would cover the speed, the wheel, the filter's
   // gauge and the turn info
   const bool notice = t.startsWith("equinoxHoldWheel/") || t.startsWith("equinoxNaviLink/") ||
-                      t.startsWith("equinoxCameraBrake/") || t.startsWith("equinoxDpf");
+                      t.startsWith("equinoxCameraBrake/") || t.startsWith("equinoxDpf") ||
+                      t.startsWith("equinoxAutoSwitched/");
   // A car in the blind zone on the change side: red
   const bool blocked = t.startsWith("laneChangeBlocked/") || t.startsWith("laneChangeBlockedLoud/");
   if (!atc && !lane_change && !notice && !blocked) return false;

@@ -20,6 +20,7 @@ from openpilot.selfdrive.ui.feedback.feedbackd import FEEDBACK_MAX_DURATION
 from openpilot.system.hardware import HARDWARE
 
 from openpilot.frogpilot.common import frogpilot_variables
+from openpilot.frogpilot.controls.lib import equinox_auto_switch
 
 AlertSize = log.SelfdriveState.AlertSize
 AlertStatus = log.SelfdriveState.AlertStatus
@@ -465,6 +466,12 @@ def equinox_atc_prompt_alert(left: bool) -> AlertCallbackType:
     return Alert(text1, text2, AlertStatus.userPrompt, AlertSize.mid,
                  Priority.MID, VisualAlert.none, sound, .1)
   return func
+
+
+def equinox_auto_switched_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
+  text1, text2 = equinox_auto_switch.notice(sm["frogpilotPlan"].equinoxAutoSwitched)
+  return Alert(text1, text2, AlertStatus.userPrompt, AlertSize.mid,
+               Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 6.)
 
 
 def equinox_atc_turn_slowdown_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality, frogpilot_toggles: SimpleNamespace) -> Alert:
@@ -1472,6 +1479,11 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, FrogPilotAudibleAlert.equinoxDpfEnd, 3.),
+  },
+
+  # Equinox custom: the setting Auto turned a memory on or back since the last drive (equinox_auto_switch.py)
+  FrogPilotEventName.equinoxAutoSwitched: {
+    ET.PERMANENT: equinox_auto_switched_alert,
   },
 
   # Equinox custom: the 10 km/h steering cutoff is coming with the wheel turned (equinox_corner.py).

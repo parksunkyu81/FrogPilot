@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import random
+import time
 
 import numpy as np
 
@@ -9,7 +10,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import TurnDirection
 from openpilot.selfdrive.selfdrived.events import ET, EVENT_NAME, FROGPILOT_EVENT_NAME, AlertSize, EventName, FrogPilotEventName, Events
 
 from openpilot.frogpilot.common import frogpilot_paths, frogpilot_variables
-from openpilot.frogpilot.controls.lib import equinox_dpf
+from openpilot.frogpilot.controls.lib import equinox_auto_switch, equinox_dpf
 from openpilot.frogpilot.controls.lib.equinox_corner import EquinoxCornerWarning
 from openpilot.frogpilot.controls.lib.equinox_launch import EquinoxLeadDepart
 
@@ -53,6 +54,9 @@ class FrogPilotEvents:
     self.equinox_corner_warning = EquinoxCornerWarning()  # Equinox custom
     self.equinox_lead_depart = EquinoxLeadDepart()  # Equinox custom
     self.equinox_dpf_regen = equinox_dpf.UNKNOWN  # Equinox custom
+    self.equinox_auto_switched = equinox_auto_switch.to_tell()  # Equinox custom: this object is made anew for every drive
+    self.equinox_auto_told = False
+    self.equinox_started_at = None
 
     self.played_events = set()
 
@@ -249,6 +253,13 @@ class FrogPilotEvents:
     elif self.equinox_dpf_regen == equinox_dpf.REGENERATING and dpf_regen == equinox_dpf.OFF and sm["frogpilotCarState"].equinoxEngineRpm > 0:
       self.events.add(FrogPilotEventName.equinoxDpfEnd)
     self.equinox_dpf_regen = dpf_regen
+
+    # Equinox custom: "감속하는 곳 기억을 켰습니다", once, a moment into the drive: the start-up alert is over by then
+    if self.equinox_started_at is None:
+      self.equinox_started_at = time.monotonic()
+    if self.equinox_auto_switched and not self.equinox_auto_told and time.monotonic() - self.equinox_started_at >= equinox_auto_switch.TELL_AT_S:
+      self.events.add(FrogPilotEventName.equinoxAutoSwitched)
+      self.equinox_auto_told = True
 
     turn_direction = sm["frogpilotModelV2"].turnDirection
     if frogpilot_toggles.equinox_lane_change and turn_direction in (TurnDirection.turnLeft, TurnDirection.turnRight):

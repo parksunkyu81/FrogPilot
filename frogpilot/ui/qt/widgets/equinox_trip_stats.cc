@@ -13,9 +13,27 @@
 #include <QPainterPath>
 #include <QTimer>
 
-static QString totalsPath() {
+static QString logPath(const char *name) {
   const char *dir = std::getenv("EQUINOX_LOG_DIR");
-  return QString(dir != nullptr ? dir : "/data/log/equinox") + "/trip_totals.json";
+  return QString(dir != nullptr ? dir : "/data/log/equinox") + "/" + name;
+}
+
+static QString totalsPath() { return logPath("trip_totals.json"); }
+
+bool EquinoxAutoSwitch::refresh() {
+  const QString path = logPath("auto_switch.json");
+  const QDateTime changed = QFileInfo(path).lastModified();   // null without a file
+  if (changed == read_) return false;
+  read_ = changed;
+
+  QFile file(path);
+  const QJsonObject o = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+  lines.clear();
+  for (const QJsonValue &v : o.value("lines").toArray()) {
+    const QJsonArray line = v.toArray();
+    if (line.size() == 3) lines.append(Line{line[0].toString(), line[1].toString(), line[2].toString()});
+  }
+  return true;
 }
 
 static EquinoxTripTotals::Period periodOf(const QJsonValue &value) {

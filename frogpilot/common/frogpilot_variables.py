@@ -28,6 +28,7 @@ from openpilot.system.hardware.power_monitoring import VBATT_PAUSE_CHARGING
 from openpilot.system.version import get_build_metadata
 
 from openpilot.frogpilot.common import frogpilot_paths, frogpilot_status
+from openpilot.frogpilot.controls.lib import equinox_auto_switch
 
 CITY_SPEED_LIMIT = 25                     # m/s, ~56 mph; at or above this counts as highway driving
 CRUISING_SPEED = 5                        # m/s, roughly the speed cars go when not touching the gas while in drive
@@ -892,7 +893,7 @@ SETTING_LABELS = {
   "EquinoxAtcTurnSpeed": {"name": "Navigation Turn Speed", "unit": " km/h"},
   "EquinoxAtcTurnEnd": {"name": "Navigation Target Speed Timing", "unit": " s"},
   "EquinoxAtcDecelRate": {"name": "Navigation Slowdown Rate", "values": {10: "Auto", 15: "0.15 m/s²", 20: "0.20 m/s²", 25: "0.25 m/s²", 30: "0.30 m/s²", 35: "0.35 m/s²"}},
-  "EquinoxTurnMemory": {"name": "Remembered Turn Starts", "values": {0: "Off", 1: "Log Only", 2: "On"}},
+  "EquinoxTurnMemory": {"name": "Remembered Turn Starts", "values": {0: "Off", 1: "Log Only", 2: "On", 3: "Auto"}},
   "EquinoxCamera": {"name": "Speed Camera Slowdown"},
   "EquinoxCamDecelRate": {"name": "Speed Camera Slowdown Rate", "values": {16: "Auto", 17: "0.17 m/s²", 18: "0.18 m/s²", 19: "0.19 m/s²", 20: "0.20 m/s²"}},
   "EquinoxLaunchBoost": {"name": "Comma Pedal Launch Assist"},
@@ -900,7 +901,7 @@ SETTING_LABELS = {
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
   "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "On"}},
   "EquinoxStopCoast": {"name": "Comma Pedal Stop Coasting", "values": {0: "Off", 1: "Log Only"}},
-  "EquinoxBrakePlaces": {"name": "Remembered Braking Places", "values": {0: "Off", 1: "Log Only", 2: "On"}},
+  "EquinoxBrakePlaces": {"name": "Remembered Braking Places", "values": {0: "Off", 1: "Log Only", 2: "On", 3: "Auto"}},
   "EquinoxEngineBrakeLevel": {"name": "Comma Pedal Engine Braking", "values": {0: "Off", 1: "Relaxed", 2: "Balanced", 3: "Active"}},
   "EquinoxTrafficMode": {"name": "Traffic Driving Profile"},
   "ExperimentalMode": {"name": "Experimental Mode"},
@@ -1696,7 +1697,9 @@ class FrogPilotVariables:
     # 2, 3: the planner slows the car for the instruction (frogpilot_vcruise.py).
     toggle.equinox_atc = self.get_value("EquinoxAtc", cast=int, condition=CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and toggle.equinox_nda)
     # Equinox custom: for the turn prompt (equinox_atc.py) and the driving screen's pin; the memory itself (equinox_turn_memory.py) reads the setting
-    toggle.equinox_turn_memory = self.get_value("EquinoxTurnMemory", cast=int, condition=CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and toggle.equinox_nda)
+    # Auto comes to Log Only or On here, by what was decided with the ignition off (equinox_auto_switch.py); the same for the braking places below
+    turn_memory = self.get_value("EquinoxTurnMemory", cast=int, condition=CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and toggle.equinox_nda)
+    toggle.equinox_turn_memory = equinox_auto_switch.effective("turns", turn_memory)
     # Equinox custom: the 0.8.14 TmapNDA speed camera / section / speed bump slowdown (P2). While it
     # is on and TmapNDA is linked, the speed limit controller's target is left out (frogpilot_vcruise).
     toggle.equinox_camera = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and toggle.equinox_nda and self.get_value("EquinoxCamera")
@@ -1736,7 +1739,7 @@ class FrogPilotVariables:
     # Equinox custom: engine braking (docs/equinox/engine_brake_activation_design.md). 0 = worked out and logged only
     toggle.equinox_engine_brake = self.get_value("EquinoxEngineBrakeLevel", cast=int, condition=toggle.equinox_pedal)
     # Equinox custom: the places the driver brakes at, one more cue for it (docs/equinox/brake_places_design.md). 1 = learned and logged only
-    toggle.equinox_brake_places = self.get_value("EquinoxBrakePlaces", cast=int, condition=toggle.equinox_pedal)
+    toggle.equinox_brake_places = equinox_auto_switch.effective("places", self.get_value("EquinoxBrakePlaces", cast=int, condition=toggle.equinox_pedal))
 
     toggle.long_pitch = self.get_value("LongPitch", condition=toggle.openpilot_longitudinal and toggle.car_make == "gm" and not toggle.is_gm_cc_only)
 

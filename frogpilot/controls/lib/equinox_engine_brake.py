@@ -132,6 +132,7 @@ class EquinoxEngineBrake:
     self.ratio = 0.
     self.depth = 0.
     self.active = False       # the pedal ceiling is in force
+    self.place_open = False   # a place would count now, were there one
     self.place_cue = False    # a place the driver brakes at asks for engine braking, whether it is used or only logged
     self.place_leads = False  # ... it is used and asks for more than the other cues
     self.last_held_t = -1e9   # ... and the request was over it, so the pedal was really held down
@@ -147,7 +148,7 @@ class EquinoxEngineBrake:
 
   def reset(self):
     self.strength = self.prob = self.ratio = 0.
-    self.active = self.place_cue = self.place_leads = False
+    self.active = self.place_open = self.place_cue = self.place_leads = False
 
   def update(self, now, dt, level, allowed, v_ego, a_ego, gas, brake, pitch, a_target, lead, lead_two, leads_v3, model_v_t, model_v_x,
              model_accel, brake_probs, gas_probs, hard_brake_probs, pedal_cmd, coast_fn, held=False, place=0., use_place=False):
@@ -172,9 +173,11 @@ class EquinoxEngineBrake:
       self.ratio = needed_ratio(x[INPUTS.index('need')], coast_fn(v_ego), pitch) if lead[0] else 0.
       want = max((self.prob - prob_start(v_ego, a_target, lead)) / (P_RANGE[1] - P_RANGE[0]),
                  (self.ratio - R_RANGE[0]) / (R_RANGE[1] - R_RANGE[0]))
-      place = _clip(place, 0., 1.) if self.prob >= PLACE_PROB else 0.
+      self.place_open = self.prob >= PLACE_PROB
+      place = _clip(place, 0., 1.) if self.place_open else 0.
       if v_ego < MIN_SPEED_MS or (lead[0] and lead[2] > LEAD_OPENING_MS):
         want = place = 0.
+        self.place_open = False
       want = _clip(want, 0., 1.)
       self.place_cue = place > START_STRENGTH
       self.place_leads = use_place and self.place_cue and place > want

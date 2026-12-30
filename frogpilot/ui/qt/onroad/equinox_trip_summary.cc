@@ -20,6 +20,7 @@ static constexpr int BOX_W = 2 * PAD + LABEL_W + TRIP_W + 2 * PERIOD_W;
 static constexpr int HEAD_H = 72;
 static constexpr int COLUMN_H = 52;                // the columns' names
 static constexpr int ROW_H = 70;                   // with all nine rows it still ends below the CAPTURE button
+static constexpr int LINE_H = 44;                  // what the memories do, below the rows
 static constexpr int RADIUS = 24;
 static constexpr int BOTTOM_MARGIN = 53;           // the speed panel's, before the HUD has said where
 
@@ -31,6 +32,7 @@ static constexpr float MIN_FUEL_L = 0.005f;
 static const char *const ROWS[] = {"총 운행 시간", "정지 시간", "운행 시간", "주행 거리", "연비", "연료비", "퓨얼컷", "브레이크 /10km", "DPF 재생"};
 static constexpr int N_ROWS = 9;
 static constexpr int DPF_ROW = N_ROWS - 1;
+static constexpr int MAX_H = HEAD_H + COLUMN_H + N_ROWS * ROW_H;
 
 bool EquinoxTripSummary::on_screen_ = false;
 QPoint EquinoxTripSummary::bottom_centre_;
@@ -148,12 +150,16 @@ void EquinoxTripSummary::updateState() {
   on_screen_ = shown;
 }
 
+int EquinoxTripSummary::rowHeight() const {
+  const int rows = std::max(1, static_cast<int>(values_.size()));
+  return std::min(ROW_H, (MAX_H - HEAD_H - COLUMN_H - static_cast<int>(auto_.lines.size()) * LINE_H) / rows);
+}
+
 void EquinoxTripSummary::present() {
   // Read once per showing: the price is only changed in the settings
   if (!isVisible()) won_per_liter_ = params_.getInt("EquinoxFuelPrice");
 
   const QStringList values = valuesOf(trip_, won_per_liter_);
-  if (values.size() != values_.size()) setFixedSize(BOX_W, HEAD_H + COLUMN_H + values.size() * ROW_H);
 
   // The car writes them down again as it comes into P, a moment before this shows
   const double now = millis_since_boot();
@@ -165,7 +171,12 @@ void EquinoxTripSummary::present() {
       week_ = valuesOf(totals_.week);
       month_ = valuesOf(totals_.month);
     }
+    changed |= auto_.refresh();   // decided anew a few seconds after the ignition goes off, while this is still up
   }
+  changed |= values != values_;
+  values_ = values;
+  const int h = HEAD_H + COLUMN_H + values_.size() * rowHeight() + auto_.lines.size() * LINE_H;
+  if (h != height()) setFixedSize(BOX_W, h);
 
   const int left = sidebar_->isVisible() ? sidebar_->width() : 0;
   const int bottom = bottom_centre_.isNull() ? parentWidget()->height() - BOTTOM_MARGIN : parentWidget()->mapFromGlobal(bottom_centre_).y();
@@ -175,10 +186,7 @@ void EquinoxTripSummary::present() {
   // Switching between the driving screen and home raises that page
   if (parentWidget()->children().last() != this) raise();
 
-  if (changed || values != values_) {
-    values_ = values;
-    update();
-  }
+  if (changed) update();
 }
 
 void EquinoxTripSummary::mousePressEvent(QMouseEvent *event) {
@@ -222,18 +230,31 @@ void EquinoxTripSummary::paintEvent(QPaintEvent *event) {
   cell(week_left, PERIOD_W, HEAD_H, COLUMN_H, "이번 주");
   cell(month_left, PERIOD_W, HEAD_H, COLUMN_H, "이번 달");
 
+  const int row_h = rowHeight();
   for (int i = 0; i < N_ROWS && i < values_.size(); i++) {
-    const int top = HEAD_H + COLUMN_H + i * ROW_H;
+    const int top = HEAD_H + COLUMN_H + i * row_h;
     p.fillRect(QRect(PAD, top, width() - 2 * PAD, 2), QColor(255, 255, 255, 45));
     p.setFont(font(34));
     p.setPen(grey);
-    p.drawText(QRect(PAD, top, LABEL_W, ROW_H), Qt::AlignLeft | Qt::AlignVCenter, ROWS[i]);
+    p.drawText(QRect(PAD, top, LABEL_W, row_h), Qt::AlignLeft | Qt::AlignVCenter, ROWS[i]);
     p.setFont(font(40));
     p.setPen(value_colors[i]);
-    cell(trip_left, TRIP_W, top, ROW_H, values_[i]);
+    cell(trip_left, TRIP_W, top, row_h, values_[i]);
     p.setFont(font(36));
     p.setPen(QColor(225, 228, 231));
-    cell(week_left, PERIOD_W, top, ROW_H, week_[i]);
-    cell(month_left, PERIOD_W, top, ROW_H, month_[i]);
+    cell(week_left, PERIOD_W, top, row_h, week_[i]);
+    cell(month_left, PERIOD_W, top, row_h, month_[i]);
+  }
+
+  const int lines_top = HEAD_H + COLUMN_H + values_.size() * row_h;
+  for (int i = 0; i < auto_.lines.size(); i++) {
+    const EquinoxAutoSwitch::Line &line = auto_.lines[i];
+    const int top = lines_top + i * LINE_H;
+    if (i == 0) p.fillRect(QRect(PAD, top, width() - 2 * PAD, 2), QColor(255, 255, 255, 45));
+    p.setFont(font(28));
+    p.setPen(grey);
+    p.drawText(QRect(PAD, top, LABEL_W, LINE_H), Qt::AlignLeft | Qt::AlignVCenter, line.name);
+    p.setPen(line.state == "on" ? QColor(124, 255, 124) : line.state == "ended" ? QColor(255, 185, 15) : QColor(225, 228, 231));
+    p.drawText(QRect(trip_left, top, width() - trip_left - PAD, LINE_H), Qt::AlignLeft | Qt::AlignVCenter, line.text);
   }
 }
