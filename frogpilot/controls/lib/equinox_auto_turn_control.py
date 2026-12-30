@@ -146,6 +146,13 @@ TURN_SAME_TRAVEL_M = 40.
 # Roads limited to more than 50 keep the limit (their ramps are not measured), and so do left forks.
 RIGHT_FORK_SLOW_ROAD_KPH = 50
 RIGHT_FORK_MAX_KPH = 43
+# Equinox custom (2026-12-30): the lowest road limit seen over the last FORK_HOLD_M to a fork stays its target. 00000064 2526 s:
+# the target went from 30 to 50 km/h 76 m before a left fork, the cap from 36 to 53, and the car sped up from 30 to 39 km/h into
+# a bend of 25 m radius; the steering was then at its limit for 5 s and the car ran wide. Only while the limit is
+# RIGHT_FORK_SLOW_ROAD_KPH or less: on a faster road a wrong low value for a few seconds would slow the car all the way to the
+# fork. The 30 used when the phone knows no limit is not held.
+FORK_HOLD_M = 200.
+FORK_HOLD_JUMP_M = 30.      # the distance going up by more than this is another fork (on that one it went from 81 to 96 m)
 
 NO_LIMIT_KPH = 250.
 ATC_SAFE_SEC = 2.0          # update_auto_turn(): safe_sec = 2.0
@@ -235,6 +242,7 @@ class AutoTurnControl:
     # GuidePoint (carrot_serv.py __init__ defaults)
     self.nRoadLimitSpeed = 30
     self.nRoadLimitSpeed_counter = 0
+    self.road_limit_known = False    # nRoadLimitSpeed came from the phone, not the 30 for "no limit known"
     self.nTBTDist = 0
     self.nTBTTurnType = -1
     self.nTBTNextRoadWidth = 0
@@ -270,6 +278,11 @@ class AutoTurnControl:
     self.atc_desired = NO_LIMIT_KPH       # after the mode switch
     self.atc_desired_next = NO_LIMIT_KPH
 
+    # lowest road limit on the way to a fork (FORK_HOLD_M)
+    self.fork_hold_kph = NO_LIMIT_KPH
+    self.fork_hold_type = -1         # nTBTTurnType of that fork
+    self.fork_hold_dist = 0.
+
     # intersection-turn hold past the turn point
     self.turn_armed = 0              # xTurnInfo of the armed turn (1 / 2), 0 = none
     self.turn_hold_info = 0          # xTurnInfo of the turn whose cap is held past the point
@@ -294,7 +307,8 @@ class AutoTurnControl:
     self.last_packet_t = now
 
     nRoadLimitSpeed = _int(apilot.get("nRoadLimitSpeed"), 20)
-    if nRoadLimitSpeed > 0:
+    known = nRoadLimitSpeed > 0
+    if known:
       if nRoadLimitSpeed > 200:
         nRoadLimitSpeed = (nRoadLimitSpeed - 20) / 10
       elif nRoadLimitSpeed == 120:
@@ -307,6 +321,8 @@ class AutoTurnControl:
         self.nRoadLimitSpeed = nRoadLimitSpeed
     else:
       self.nRoadLimitSpeed_counter = 0
+    if self.nRoadLimitSpeed == nRoadLimitSpeed:
+      self.road_limit_known = known
 
     self.nTBTDist = _int(apilot.get("nTBTDist"), 0)
     self.nTBTTurnType = _int(apilot.get("nTBTTurnType"), -1)
@@ -360,6 +376,7 @@ class AutoTurnControl:
       self.xTurnInfoNext = -1
 
     self._update_turn_hold(delta_dist, steering_angle_deg)
+    self._update_fork_hold()
 
     v_ego_kph = v_ego * 3.6
     atc_desired, self.atcType, self.atcSpeed, self.atcDist = self._update_auto_turn(
@@ -426,17 +443,35 @@ class AutoTurnControl:
       self.turn_armed = self.xTurnInfo
       self.turn_last_dist = float(self.xDistToTurn)
 
+  def _update_fork_hold(self):
+    """Remember the lowest road limit seen within FORK_HOLD_M of the fork ahead; passing it or another instruction clears it."""
+    if self.xTurnInfo not in (3, 4) or not 0. < self.xDistToTurn <= FORK_HOLD_M:
+      self.fork_hold_kph = NO_LIMIT_KPH
+      self.fork_hold_type = -1
+      return
+    if self.nTBTTurnType != self.fork_hold_type or self.xDistToTurn > self.fork_hold_dist + FORK_HOLD_JUMP_M:
+      self.fork_hold_kph = NO_LIMIT_KPH
+    self.fork_hold_type = self.nTBTTurnType
+    self.fork_hold_dist = float(self.xDistToTurn)
+    if self.road_limit_known:
+      self.fork_hold_kph = min(self.fork_hold_kph, self.nRoadLimitSpeed)
+
   def _update_auto_turn(self, v_ego_kph, x_turn_info, x_dist_to_turn, steering_pressed, steering_torque,
                         check_steer=False):
-    """CarrotServ.update_auto_turn(), unchanged apart from the map switch (not ported) and the right fork's speed."""
+    """CarrotServ.update_auto_turn(), unchanged apart from the map switch (not ported) and the forks' speeds."""
     turn_speed = self._turn_speed()  # intersection turns
     straight_speed = self.autoTurnControlSpeedTurn
     fork_speed = self.nRoadLimitSpeed
-    right_fork_speed = min(fork_speed, RIGHT_FORK_MAX_KPH) if fork_speed <= RIGHT_FORK_SLOW_ROAD_KPH else fork_speed
+    left_fork_speed = right_fork_speed = fork_speed
+    if fork_speed <= RIGHT_FORK_SLOW_ROAD_KPH:
+      if check_steer:   # the instruction ahead, not the one after it
+        left_fork_speed = min(fork_speed, self.fork_hold_kph)
+      right_fork_speed = min(left_fork_speed, RIGHT_FORK_MAX_KPH)
     stop_speed = 1
     turn_dist_for_speed = self.autoTurnControlTurnEnd * turn_speed / 3.6  # 5
     straight_dist_for_speed = self.autoTurnControlTurnEnd * straight_speed / 3.6
     fork_dist_for_speed = self.autoTurnControlTurnEnd * fork_speed / 3.6  # 5
+    left_fork_dist_for_speed = self.autoTurnControlTurnEnd * left_fork_speed / 3.6
     right_fork_dist_for_speed = self.autoTurnControlTurnEnd * right_fork_speed / 3.6
     stop_dist_for_speed = 5
     start_fork_dist = _interp(self.nRoadLimitSpeed, (30, 50, 100), (160, 200, 350))
@@ -445,7 +480,7 @@ class AutoTurnControl:
       1: {"type": "turn left", "speed": turn_speed, "dist": turn_dist_for_speed, "start": start_fork_dist},
       2: {"type": "turn right", "speed": turn_speed, "dist": turn_dist_for_speed, "start": start_fork_dist},
       5: {"type": "straight", "speed": straight_speed, "dist": straight_dist_for_speed, "start": start_turn_dist},
-      3: {"type": "fork left", "speed": fork_speed, "dist": fork_dist_for_speed, "start": start_fork_dist},
+      3: {"type": "fork left", "speed": left_fork_speed, "dist": left_fork_dist_for_speed, "start": start_fork_dist},
       4: {"type": "fork right", "speed": right_fork_speed, "dist": right_fork_dist_for_speed, "start": start_fork_dist},
       6: {"type": "straight", "speed": fork_speed, "dist": fork_dist_for_speed, "start": start_fork_dist},
       7: {"type": "straight", "speed": stop_speed, "dist": stop_dist_for_speed, "start": 1000},
