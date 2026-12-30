@@ -139,6 +139,14 @@ EQUINOX_PEDAL_HARD_DECEL = -0.5  # m/s^2
 EQUINOX_PEDAL_FALL_LEAD_CLOSING = -1.0  # m/s
 EQUINOX_PEDAL_FALL_MIN_SPEED = 8. * CV.KPH_TO_MS
 
+# Equinox custom: the first part of the comma pedal does nothing. Over 12 km/h the engine reads its accelerator as 0 (0x1A1 byte 6)
+# and the car coasts, fuel cut included, up to a command of 0.055-0.065 (12-26..30 drives, 23 of them, 283 engaged min). A rise from
+# zero spent 0.25 s in there after a brake. It now starts at 0.05, where the engine still read 0 in over 99% of the time; at 0.055-0.06
+# some drives already answer. Replay with this code: the engine sees the pedal 0.60 -> 0.35 s after a brake release, error in the first
+# 8 s 0.229 -> 0.202 m/s^2, pedal direction changes the same; 0.5 km/h faster (2.1 at most) when the driver brakes again within 5 s.
+EQUINOX_PEDAL_DEAD_ZONE = 0.05
+EQUINOX_PEDAL_DEAD_ZONE_MIN_SPEED = 12. * CV.KPH_TO_MS   # slower, the car creeps and was not measured well enough
+
 # Equinox custom: engine braking (frogpilot/controls/lib/equinox_engine_brake.py). The planner's strength (0..1) and depth
 # put a ceiling on the pedal: the hold pedal for the grade, less depth x strength of it. It comes down
 # at 0.2/s from the pedal in use and never raises the pedal, so every faster fall above still wins. It cannot take the
@@ -369,6 +377,8 @@ class CarController(CarControllerBase):
     rise_per_s = self.equinox_rise_scale * equinox_pedal_rise_rate(v_ego, self.equinox_lead_distance, self.equinox_lead_v_rel)
     last = self.equinox_pedal_last
     request = pedal
+    if long_active and not paused and pedal > last and v_ego >= EQUINOX_PEDAL_DEAD_ZONE_MIN_SPEED:
+      last = max(last, min(pedal, EQUINOX_PEDAL_DEAD_ZONE))   # nothing happens below that: start there. The wait after a brake stays
     if paused or not long_active:
       self.equinox_eb_release_t = None
     elif self.equinox_eb_release_t is not None and self.equinox_eb_strength <= 0.:
