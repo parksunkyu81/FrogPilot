@@ -10,6 +10,7 @@ from openpilot.selfdrive.car.cruise import CRUISE_LONG_PRESS, ButtonType
 
 from openpilot.frogpilot.common import frogpilot_variables
 from openpilot.frogpilot.controls.lib.always_on_lateral import AlwaysOnLateral
+from openpilot.frogpilot.controls.lib.equinox_auto_traffic import EquinoxAutoTraffic
 from openpilot.frogpilot.controls.lib.equinox_dpf import EquinoxDpf
 from openpilot.frogpilot.controls.lib.equinox_trip import EquinoxTrip
 
@@ -30,6 +31,7 @@ class FrogPilotCard:
     # Equinox custom: Traffic is one of the four profiles of the HUD's TR tile, so it is kept like the others
     self.equinox_pedal = CP.openpilotLongitudinalControl and CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and CP.enableGasInterceptorDEPRECATED
     self.traffic_mode_enabled = bool(self.equinox_pedal and self.params.get_bool("EquinoxTrafficMode"))
+    self.equinox_auto_traffic = EquinoxAutoTraffic(self.traffic_mode_enabled) if self.equinox_pedal else None
     self.equinox_trip = EquinoxTrip() if CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC else None
     self.equinox_dpf = EquinoxDpf() if CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC else None
 
@@ -58,11 +60,22 @@ class FrogPilotCard:
     elif sm["carControl"].longActive and function == frogpilot_variables.BUTTON_FUNCTIONS["TRAFFIC_MODE"]:
       self.set_traffic_mode(not self.traffic_mode_enabled)
 
-  def set_traffic_mode(self, enabled):
+  def set_traffic_mode(self, enabled, driver=True):
+    if driver and self.equinox_auto_traffic is not None:
+      self.equinox_auto_traffic.driver(time.monotonic(), enabled)
     if enabled != self.traffic_mode_enabled:
       self.traffic_mode_enabled = enabled
       if self.equinox_pedal:
         self.params.put_bool_nonblocking("EquinoxTrafficMode", enabled)
+
+  def update_auto_traffic(self, carState, parked, sm):
+    auto = self.equinox_auto_traffic
+    if auto.update(time.monotonic(), time.time(), carState.vEgo, parked, sm["frogpilotPlan"].equinoxLeadDistance > 0.,
+                   sm["selfdriveState"].personality.raw):
+      self.set_traffic_mode(auto.traffic, driver=False)
+      # the tile goes through Relaxed on the way to Traffic: back to the step from before that
+      if not auto.traffic and auto.back is not None and auto.back != auto.personality:
+        self.params.put_nonblocking("LongitudinalPersonality", auto.back)
 
   def handle_experimental_mode(self, sm, frogpilot_toggles):
     if frogpilot_toggles.conditional_experimental_mode or frogpilot_toggles.slc_fallback_experimental_mode:
@@ -132,6 +145,9 @@ class FrogPilotCard:
     frogpilotCarState.pauseLateral = self.pause_lateral
     # Equinox custom: the car can also pause longitudinal (the pedal Equinox's MAIN button)
     frogpilotCarState.pauseLongitudinal = self.pause_longitudinal or frogpilotCarState.pauseLongitudinal
+    if self.equinox_auto_traffic is not None:
+      self.update_auto_traffic(carState, frogpilotCarState.parked, sm)
+      frogpilotCarState.equinoxTrafficAuto = self.equinox_auto_traffic.reason
     frogpilotCarState.trafficModeEnabled = self.traffic_mode_enabled
     frogpilotCarState.vEgo = carState.vEgo
 

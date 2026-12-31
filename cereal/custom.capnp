@@ -75,6 +75,7 @@ struct FrogPilotCarState @0xf35cc4560bbf6ec2 {
   equinoxTripFuelCutTime @45 :Float32;  # Equinox custom: this drive, s moving without fuel, part of equinoxTripMovingTime
   equinoxTripBrakes @46 :UInt16;  # Equinox custom: this drive, times the driver pressed the brake while moving (equinox_trip.py)
   equinoxDpfRegenLeft @47 :Int8;  # Equinox custom: about so many more minutes of this regeneration, 0 any moment now, -1 not known (equinox_dpf.py)
+  equinoxTrafficAuto @48 :UInt8;  # Equinox custom: what changed trafficModeEnabled last, 0 the driver, else equinox_auto_traffic.py
 
   enum DoorLockStatus {
     unavailable @0;
@@ -209,6 +210,8 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     equinoxDpfNear @53;
     # Equinox custom: the full steering torque does not hold this corner (equinox_corner.py EquinoxSteerLimit)
     equinoxSteerLimit @54;
+    # Equinox custom: Traffic went on in a jam or off after it by itself (equinox_auto_traffic.py)
+    equinoxTrafficAuto @55;
   }
 }
 

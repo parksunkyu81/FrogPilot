@@ -252,7 +252,9 @@ class FrogPilotEvents:
     self.startup_seen |= f"{FROGPILOT_EVENT_NAME[FrogPilotEventName.customStartupAlert]}/" in current_frogpilot_alert
 
     if sm["frogpilotCarState"].trafficModeEnabled != self.previous_traffic_mode:
-      if self.previous_traffic_mode:
+      if sm["frogpilotCarState"].equinoxTrafficAuto:  # Equinox custom: by itself, without a sound
+        self.events.add(FrogPilotEventName.equinoxTrafficAuto)
+      elif self.previous_traffic_mode:
         self.events.add(FrogPilotEventName.trafficModeInactive)
       else:
         self.events.add(FrogPilotEventName.trafficModeActive)

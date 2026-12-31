@@ -3,12 +3,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from cereal import custom, log
+from cereal import car, custom, log
 from opendbc.car.gm.values import CAR as GM
 
 from openpilot.frogpilot.controls import frogpilot_card
+from openpilot.frogpilot.controls.lib import equinox_auto_traffic
 from openpilot.frogpilot.controls.lib import equinox_follow_gap as gap
 from openpilot.frogpilot.controls.lib.conditional_experimental_mode import ConditionalExperimentalMode
+from openpilot.frogpilot.controls.lib.frogpilot_events import FrogPilotEvents
+from openpilot.selfdrive.selfdrived.events import ET, FROGPILOT_EVENTS
 from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD
 
 DT = 0.05
@@ -109,25 +112,37 @@ class FakeParams:
   def put_bool_nonblocking(self, key, value):
     self.store[key] = value
 
+  put_nonblocking = put_bool_nonblocking
 
-def make_card(monkeypatch, car=GM.CHEVROLET_EQUINOX_CC):
+
+@pytest.fixture(autouse=True)
+def no_auto_traffic_state(monkeypatch, tmp_path):
+  monkeypatch.setattr(equinox_auto_traffic, "LOG_DIR", str(tmp_path))
+
+
+def make_card(monkeypatch, fingerprint=GM.CHEVROLET_EQUINOX_CC):
   monkeypatch.setattr(frogpilot_card, "Params", FakeParams)
   monkeypatch.setattr(frogpilot_card, "AlwaysOnLateral", lambda *args: SimpleNamespace(update=lambda *a: None))
   monkeypatch.setattr(frogpilot_card.messaging, "sub_sock", lambda *args: None)
-  CP = SimpleNamespace(transmissionType=None, brand="gm", carFingerprint=car, openpilotLongitudinalControl=True,
+  CP = SimpleNamespace(transmissionType=None, brand="gm", carFingerprint=fingerprint, openpilotLongitudinalControl=True,
                        enableGasInterceptorDEPRECATED=True, safetyConfigs=[SimpleNamespace(safetyModel=0)])
   return frogpilot_card.FrogPilotCard(CP, None, None)
 
 
 def tap(card, monkeypatch, enabled):
-  event = custom.FrogPilotUIEvent.new_message(equinoxTrafficMode=enabled)
-  monkeypatch.setattr(frogpilot_card.messaging, "drain_sock", lambda sock: [SimpleNamespace(frogpilotUIEvent=event)])
+  return update(card, monkeypatch, [custom.FrogPilotUIEvent.new_message(equinoxTrafficMode=enabled)]).trafficModeEnabled
+
+
+def update(card, monkeypatch, events=(), personality=P.standard):
+  monkeypatch.setattr(frogpilot_card.messaging, "drain_sock", lambda sock: [SimpleNamespace(frogpilotUIEvent=e) for e in events])
   toggles = SimpleNamespace(distance_button_function=0, distance_long_button_function=0, distance_very_long_button_function=0,
                             lkas_button_function=0)
   CS = SimpleNamespace(buttonEvents=[], brakePressed=False, gasPressed=False, canValid=True, gearShifter=None, standstill=False, vEgo=0.)
   FPCS = SimpleNamespace(distancePressed=False, speedSensorsDisagree=False, pauseLongitudinal=False, equinoxFuelCounter=0, equinoxFuelCut=False,
                          equinoxDpfRegen=0, equinoxDpfSoot=0)
-  return card.update(CS, FPCS, {"pandaStates": []}, toggles).trafficModeEnabled
+  sm = {"pandaStates": [], "frogpilotPlan": custom.FrogPilotPlan.new_message(equinoxLeadDistance=8.),
+        "selfdriveState": log.SelfdriveState.new_message(personality=personality)}
+  return card.update(CS, FPCS, sm, toggles)
 
 
 def test_traffic_is_saved(monkeypatch):
@@ -143,6 +158,70 @@ def test_traffic_is_saved(monkeypatch):
 
 def test_other_cars_do_not_save_traffic(monkeypatch):
   monkeypatch.setattr(FakeParams, "store", {"EquinoxTrafficMode": True})
-  card = make_card(monkeypatch, car="OTHER")
+  card = make_card(monkeypatch, fingerprint="OTHER")
   assert not card.traffic_mode_enabled
   assert not tap(card, monkeypatch, True)
+
+
+def test_the_card_does_what_the_jam_says(monkeypatch):
+  monkeypatch.setattr(FakeParams, "store", {})
+  card = make_card(monkeypatch)
+  auto = card.equinox_auto_traffic
+  assert not update(card, monkeypatch).trafficModeEnabled
+
+  monkeypatch.setattr(auto, "jammed", lambda: True)
+  auto.kph.extend([5.] * equinox_auto_traffic.ON_S)
+  auto.sampled_at = None
+  on = update(card, monkeypatch)
+  assert on.trafficModeEnabled and on.equinoxTrafficAuto == equinox_auto_traffic.JAM and FakeParams.store["EquinoxTrafficMode"]
+
+  # by hand: the tile was on Relaxed only on the way, so Standard comes back
+  assert not tap(card, monkeypatch, False)
+  update(card, monkeypatch, personality=P.relaxed)
+  assert tap(card, monkeypatch, True) and card.equinox_auto_traffic.reason == equinox_auto_traffic.DRIVER
+  auto.armed = True
+  auto.kph.extend([60.] * equinox_auto_traffic.ON_S)
+  auto.sampled_at = None
+  off = update(card, monkeypatch, personality=P.relaxed)
+  assert not off.trafficModeEnabled and off.equinoxTrafficAuto == equinox_auto_traffic.CLEAR
+  assert FakeParams.store == {"EquinoxTrafficMode": False, "LongitudinalPersonality": P.standard}
+
+
+def test_other_cars_have_no_auto_traffic(monkeypatch):
+  monkeypatch.setattr(FakeParams, "store", {})
+  assert make_card(monkeypatch, fingerprint="OTHER").equinox_auto_traffic is None
+
+
+@pytest.mark.parametrize("reason", list(equinox_auto_traffic.NOTICES))
+def test_the_notice_is_silent(reason):
+  name = custom.FrogPilotOnroadEvent.EventName.equinoxTrafficAuto
+  sm = {"frogpilotCarState": custom.FrogPilotCarState.new_message(equinoxTrafficAuto=reason)}
+  alert = FROGPILOT_EVENTS[name][ET.PERMANENT](None, None, sm, True, 0, P.standard, None)
+  assert (alert.alert_text_1, alert.alert_text_2) == equinox_auto_traffic.notice(reason)
+  assert alert.audible_alert == car.CarControl.HUDControl.AudibleAlert.none
+
+
+def test_which_notice():
+  """Silent when it changed by itself, the usual one after a tap"""
+  E = custom.FrogPilotOnroadEvent.EventName
+  planner = SimpleNamespace(frogpilot_vcruise=SimpleNamespace(forcing_stop=False, slc=SimpleNamespace(speed_limit_changed_timer=0)),
+                            frogpilot_following=SimpleNamespace(equinox_launch=SimpleNamespace(standstill_go=False, shadow=SimpleNamespace(would_go=False))),
+                            lead_one=SimpleNamespace(status=False, modelProb=0., dRel=0., vLead=0.), lead_relevant=True,
+                            params=SimpleNamespace(get=lambda key: None))
+  toggles = SimpleNamespace(current_holiday_theme="stock", equinox_lane_change=False, equinox_pedal=True, lead_departing_alert=False, nnff=False,
+                            random_events=False, speed_limit_changed_alert=False)
+  tracker = FrogPilotEvents(planner, None)
+  told = []
+  for traffic, reason in ((False, 0), (True, equinox_auto_traffic.JAM), (True, equinox_auto_traffic.JAM), (False, equinox_auto_traffic.CLEAR),
+                          (True, 0), (False, 0), (False, 0)):
+    tracker.update(False, {
+      "carControl": car.CarControl.new_message(),
+      "carState": car.CarState.new_message(gearShifter="drive"),
+      "controlsState": log.ControlsState.new_message(),
+      "frogpilotCarState": custom.FrogPilotCarState.new_message(trafficModeEnabled=traffic, equinoxTrafficAuto=reason),
+      "frogpilotModelV2": custom.FrogPilotModelDataV2.new_message(),
+      "frogpilotSelfdriveState": custom.FrogPilotSelfdriveState.new_message(),
+      "selfdriveState": log.SelfdriveState.new_message(),
+    }, toggles)
+    told.append([e for e in tracker.events.names if e in (E.equinoxTrafficAuto, E.trafficModeActive, E.trafficModeInactive)])
+  assert told == [[], [E.equinoxTrafficAuto], [], [E.equinoxTrafficAuto], [E.trafficModeActive], [E.trafficModeInactive], []]
