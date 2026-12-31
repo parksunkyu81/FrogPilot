@@ -153,6 +153,7 @@ class EquinoxEngineBrake:
     self.ratio = 0.
     self.depth = 0.
     self.active = False       # the pedal ceiling is in force
+    self.inputs = None        # of this frame, for equinox_free_accel.py
     self.place_open = False   # a place would count now, were there one
     self.place_cue = False    # a place the driver brakes at asks for engine braking, whether it is used or only logged
     self.place_leads = False  # ... it is used and asks for more than the other cues
@@ -187,6 +188,7 @@ class EquinoxEngineBrake:
     if allowed and not gas and not brake and pitch is not None:
       x = model_inputs(v_ego, a_ego, pitch, a_target, lead, lead_two, leads_v3, model_v_t, model_v_x, model_accel,
                        brake_probs, gas_probs, hard_brake_probs, v_rel_1s_ago)
+    self.inputs = x
     if x is None or not all(math.isfinite(q) for q in x):
       self.reset()
     else:

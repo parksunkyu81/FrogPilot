@@ -21,6 +21,7 @@ from openpilot.frogpilot.controls.lib import equinox_brake_places
 from openpilot.frogpilot.controls.lib.conditional_experimental_mode import ConditionalExperimentalMode
 from openpilot.frogpilot.controls.lib.equinox_coast_learner import PARAM_KEY as EQUINOX_COAST_PARAM, EquinoxCoastLearner
 from openpilot.frogpilot.controls.lib.equinox_engine_brake import EquinoxEngineBrake
+from openpilot.frogpilot.controls.lib.equinox_free_accel import EquinoxFreeAccel, STATE as FREE_ACCEL
 from openpilot.frogpilot.controls.lib.equinox_pedal_level import LEVEL_IDS
 from openpilot.frogpilot.controls.lib.equinox_soft_return import MODEL_T_S as SOFT_RETURN_T_S, EquinoxSoftReturn
 from openpilot.frogpilot.controls.lib.equinox_stop_coast import EquinoxStopCoastShadow
@@ -96,6 +97,12 @@ class FrogPilotPlanner:
       self.equinox_engine_brake = None
     # Equinox custom: no strong pull right after a brake release (docs/equinox/soft_return_design.md)
     self.equinox_soft_return = EquinoxSoftReturn()
+    # ... and less acceleration on a free road while a brake is likely, with the same setting
+    try:
+      self.equinox_free_accel = EquinoxFreeAccel()
+    except Exception:
+      cloudlog.exception("equinox_free_accel: not loaded")
+      self.equinox_free_accel = None
     # Equinox custom: where the driver braked on the drives before, a cue for it (docs/equinox/brake_places_design.md). The bench keeps nothing
     self.equinox_brake_places = None if equinox_bench or self.equinox_engine_brake is None else equinox_brake_places.BrakePlaces().start()
 
@@ -105,7 +112,8 @@ class FrogPilotPlanner:
     # The learners skip the driver's gas then
     now = time.monotonic()
     return ((self.equinox_engine_brake is not None and self.equinox_engine_brake.eased_recently(now)) or
-            (self.equinox_soft_return is not None and self.equinox_soft_return.eased_recently(now)))
+            (self.equinox_soft_return is not None and self.equinox_soft_return.eased_recently(now)) or
+            (self.equinox_free_accel is not None and self.equinox_free_accel.eased_recently(now)))
 
   def update_equinox_soft_return(self, long_control_active, v_ego, sm):
     car_state, model_v, lead = sm["carState"], sm["modelV2"].velocity, sm["radarState"].leadOne
@@ -114,6 +122,15 @@ class FrogPilotPlanner:
     self.frogpilot_acceleration.max_accel = self.equinox_soft_return.update(
       time.monotonic(), DT_MDL, long_control_active and fresh, v_ego, car_state.brakePressed, car_state.gasPressed,
       lead.dRel if lead.status else 0., float(np.interp(SOFT_RETURN_T_S, model_v.t, model_v.x)) if known else None,
+      sm["longitudinalPlan"].aTarget, self.frogpilot_acceleration.max_accel)
+
+  def update_equinox_free_accel(self, long_control_active, v_ego, sm):
+    car_state, lead = sm["carState"], sm["radarState"].leadOne
+    fresh = all(sm.alive[s] and sm.valid[s] for s in ("carState", "carControl", "radarState"))
+    # the inputs are those of the frame before: engine braking comes later in update(), 0.05 s make no difference here
+    self.frogpilot_acceleration.max_accel = self.equinox_free_accel.update(
+      time.monotonic(), DT_MDL, long_control_active and fresh, v_ego, car_state.brakePressed, car_state.gasPressed,
+      lead.dRel if lead.status else 0., self.equinox_engine_brake.inputs if self.equinox_engine_brake is not None else None,
       sm["longitudinalPlan"].aTarget, self.frogpilot_acceleration.max_accel)
 
   def update_equinox_brake_places(self, v_ego, sm, frogpilot_toggles):
@@ -183,6 +200,12 @@ class FrogPilotPlanner:
       except Exception:
         cloudlog.exception("equinox_soft_return: disabled")
         self.equinox_soft_return = None
+    if frogpilot_toggles.equinox_soft_return and self.equinox_free_accel is not None:
+      try:
+        self.update_equinox_free_accel(long_control_active, v_ego, sm)
+      except Exception:
+        cloudlog.exception("equinox_free_accel: disabled")
+        self.equinox_free_accel = None
 
     self.frogpilot_vcruise.slc.frogpilot_toggles = frogpilot_toggles
 
@@ -373,6 +396,9 @@ class FrogPilotPlanner:
         frogpilotPlan.equinoxBrakePlace = self.equinox_brake_places.hud
       if frogpilot_toggles.equinox_soft_return and self.equinox_soft_return is not None:
         frogpilotPlan.equinoxSoftReturn = self.equinox_soft_return.state
+      if frogpilot_toggles.equinox_soft_return and self.equinox_free_accel is not None and self.equinox_free_accel.easing and \
+         frogpilotPlan.equinoxSoftReturn == 0:
+        frogpilotPlan.equinoxSoftReturn = FREE_ACCEL
     frogpilotPlan.equinoxAutoSwitched = self.frogpilot_events.equinox_auto_switched
 
     if self.frogpilot_following.equinox_follow_active:
