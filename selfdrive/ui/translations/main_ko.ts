@@ -3345,8 +3345,8 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>콤마 페달 부드러운 복귀</translation>
     </message>
     <message>
-        <source>&lt;b&gt;No strong pull right after you let go of the brake.&lt;/b&gt;&lt;br&gt;&lt;br&gt;From 25 km/h, with no car close ahead, and only while the driving model expects the car to get slower: the speed is held for up to 5 seconds, then acceleration comes back gradually. It never slows the car, and ends at once when you press a pedal. It does nothing in "Experimental Mode". Braking is still yours.</source>
-        <translation>&lt;b&gt;브레이크를 뗀 직후 차가 세게 나가지 않습니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;25 km/h 이상에서 가까운 앞차가 없고, 주행 모델이 곧 느려질 것으로 볼 때만 작동합니다. 최대 5초 동안 속도를 유지하고, 그 뒤 천천히 다시 가속합니다. 차를 줄이지는 않으며, 가스나 브레이크를 밟으면 바로 끝납니다. "실험 모드"에서는 작동하지 않습니다. 브레이크는 여전히 운전자가 밟습니다.</translation>
+        <source>&lt;b&gt;No strong pull right after you let go of the brake.&lt;/b&gt;&lt;br&gt;&lt;br&gt;From 25 km/h, with no car close ahead: the speed is held for 1 second, and for up to 5 seconds while the driving model expects the car to get slower, then acceleration comes back gradually. On an open road the car also speeds up less while you are likely to brake soon. It never slows the car, and ends at once when you press a pedal. It does nothing in "Experimental Mode". Braking is still yours.</source>
+        <translation>&lt;b&gt;브레이크를 뗀 직후 차가 세게 나가지 않습니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;25 km/h 이상에서 가까운 앞차가 없으면 1초 동안 속도를 유지하고, 주행 모델이 곧 느려질 것으로 보면 최대 5초까지 유지합니다. 그 뒤 천천히 다시 가속합니다. 앞이 빈 길에서 곧 브레이크를 밟을 것 같을 때도 덜 가속합니다. 차를 줄이지는 않으며, 가스나 브레이크를 밟으면 바로 끝납니다. "실험 모드"에서는 작동하지 않습니다. 브레이크는 여전히 운전자가 밟습니다.</translation>
     </message>
     <message>
         <source>Comma Pedal Engine Braking</source>

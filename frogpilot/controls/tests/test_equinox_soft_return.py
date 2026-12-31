@@ -39,9 +39,15 @@ def test_holds_the_speed_after_a_release_while_the_model_expects_less():
   assert d.m.state == sr.HOLDING
 
 
-def test_nothing_happens_without_the_expectation_or_without_a_brake():
-  assert set(released(slower=0.).run(6.)) == {USUAL}
-  assert set(released(slower=.2).run(6., slower=.2)) == {USUAL}     # under 1 km/h
+def test_every_release_holds_for_a_second_without_the_expectation_too():
+  for slower in (0., .2, -2.):
+    d = released(slower=slower)
+    seen = d.run(8., slower=slower)
+    assert set(seen[:round(sr.HOLD_MIN_S / DT)]) == {0.}
+    assert .1 < seen[round((sr.HOLD_MIN_S + .5) / DT)] < .2 and seen[-1] == USUAL
+
+
+def test_without_a_brake_nothing_happens():
   assert set(Drive().run(6., slower=2.)) == {USUAL}
 
 
@@ -51,7 +57,7 @@ def test_comes_back_step_by_step_and_only_once():
   back = d.run(6., slower=0.)
   steps = [b - a for a, b in zip(back, back[1:])]
   assert min(steps) >= 0. and max(steps) <= sr.RAMP * DT + 1e-9
-  assert back[int(.3 / DT)] == 0. and back[-1] == USUAL and d.m.state == sr.IDLE
+  assert back[int(.3 / DT)] == 0. and back[-1] == USUAL and d.m.state == sr.IDLE     # the second is over, the half second is not
   assert set(d.run(6., slower=2.)) == {USUAL}
 
 
@@ -63,17 +69,27 @@ def test_ends_after_the_longest_hold_with_the_expectation_still_there():
 
 def test_the_model_may_see_it_up_to_two_seconds_late():
   late = released(slower=0.)
-  late.run(1.5)
-  assert late.run(1., slower=1.)[-1] == 0.
+  assert late.run(1.5)[-1] > 0.
+  assert late.run(1., slower=1.)[-1] == 0. and late.m.state == sr.HOLDING
   too_late = released(slower=0.)
   too_late.run(2.5)
-  assert set(too_late.run(3., slower=1.)) == {USUAL}
+  seen = too_late.run(3., slower=1.)
+  assert seen == sorted(seen) and seen[-1] == USUAL
 
 
-def test_seen_late_the_plan_comes_down_gradually():
+def test_openpilot_may_take_over_a_little_later():
+  d = released()
+  d.run(1., active=False)
+  assert set(d.run(1.)) == {0.}
+  d = released()
+  d.run(2.5, active=False)
+  assert set(d.run(3.)) == {USUAL}
+
+
+def test_the_plan_comes_down_gradually():
   d = released(slower=0.)
-  d.run(1., plan=.7)
-  seen = d.run(1.5, slower=1., plan=.7)
+  d.run(.5, active=False)
+  seen = d.run(1., plan=.7)
   first = next(i for i, c in enumerate(seen) if c < USUAL)
   down = seen[first:]
   assert abs(down[0] - .7) < 1e-9 and down[-1] == 0.
@@ -115,11 +131,12 @@ def test_never_raises_the_ceiling_or_goes_under_zero_by_itself():
     assert max(seen) <= usual and min(seen) >= min(usual, 0.)
 
 
-def test_missing_or_broken_model_speed_does_nothing():
-  assert set(released(model=False).run(3., model=False)) == {USUAL}
+def test_missing_or_broken_model_speed_leaves_only_the_second():
+  plain = released(slower=0.).run(8.)
+  assert released(model=False).run(8., model=False) == plain
   m = sr.EquinoxSoftReturn()
-  for brake in (True, False, False):
-    assert m.update(1., DT, not brake, V, brake, False, 0., math.nan, 0., USUAL) == USUAL
+  m.update(1., DT, False, V, True, False, 0., math.nan, 0., USUAL)
+  assert [m.update(1., DT, True, V, False, False, 0., math.nan, 0., USUAL) for _ in plain] == plain
 
 
 def test_learners_skip_the_gas_for_four_seconds_after():
