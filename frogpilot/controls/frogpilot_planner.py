@@ -22,6 +22,7 @@ from openpilot.frogpilot.controls.lib.conditional_experimental_mode import Condi
 from openpilot.frogpilot.controls.lib.equinox_coast_learner import PARAM_KEY as EQUINOX_COAST_PARAM, EquinoxCoastLearner
 from openpilot.frogpilot.controls.lib.equinox_engine_brake import EquinoxEngineBrake
 from openpilot.frogpilot.controls.lib.equinox_pedal_level import LEVEL_IDS
+from openpilot.frogpilot.controls.lib.equinox_soft_return import MODEL_T_S as SOFT_RETURN_T_S, EquinoxSoftReturn
 from openpilot.frogpilot.controls.lib.equinox_stop_coast import EquinoxStopCoastShadow
 from openpilot.frogpilot.controls.lib.frogpilot_acceleration import FrogPilotAcceleration
 from openpilot.frogpilot.controls.lib.frogpilot_events import FrogPilotEvents
@@ -93,13 +94,27 @@ class FrogPilotPlanner:
     except Exception:
       cloudlog.exception("equinox_engine_brake: not loaded")
       self.equinox_engine_brake = None
+    # Equinox custom: no strong pull right after a brake release (docs/equinox/soft_return_design.md)
+    self.equinox_soft_return = EquinoxSoftReturn()
     # Equinox custom: where the driver braked on the drives before, a cue for it (docs/equinox/brake_places_design.md). The bench keeps nothing
     self.equinox_brake_places = None if equinox_bench or self.equinox_engine_brake is None else equinox_brake_places.BrakePlaces().start()
 
   @property
   def equinox_pedal_eased(self):
-    # Equinox custom: engine braking really holds the pedal down, or did a moment ago. The learners skip the driver's gas then
-    return self.equinox_engine_brake is not None and self.equinox_engine_brake.eased_recently(time.monotonic())
+    # Equinox custom: engine braking really holds the pedal down, or did a moment ago, or the speed is held after a brake release.
+    # The learners skip the driver's gas then
+    now = time.monotonic()
+    return ((self.equinox_engine_brake is not None and self.equinox_engine_brake.eased_recently(now)) or
+            (self.equinox_soft_return is not None and self.equinox_soft_return.eased_recently(now)))
+
+  def update_equinox_soft_return(self, long_control_active, v_ego, sm):
+    car_state, model_v, lead = sm["carState"], sm["modelV2"].velocity, sm["radarState"].leadOne
+    fresh = all(sm.alive[s] and sm.valid[s] for s in ("carState", "carControl", "radarState"))
+    known = len(model_v.t) > 0 and len(model_v.t) == len(model_v.x)
+    self.frogpilot_acceleration.max_accel = self.equinox_soft_return.update(
+      time.monotonic(), DT_MDL, long_control_active and fresh, v_ego, car_state.brakePressed, car_state.gasPressed,
+      lead.dRel if lead.status else 0., float(np.interp(SOFT_RETURN_T_S, model_v.t, model_v.x)) if known else None,
+      sm["longitudinalPlan"].aTarget, self.frogpilot_acceleration.max_accel)
 
   def update_equinox_brake_places(self, v_ego, sm, frogpilot_toggles):
     car_state, engine_brake = sm["carState"], self.equinox_engine_brake
@@ -160,6 +175,14 @@ class FrogPilotPlanner:
     self.lead_relevant = self.is_lead_relevant(self.lead_one, sm["carState"].standstill, v_ego)
 
     self.frogpilot_acceleration.update(v_ego, sm, frogpilot_toggles)
+
+    # Equinox custom: only lowers the acceleration ceiling just set. A failure ends it for the drive and leaves that ceiling
+    if frogpilot_toggles.equinox_soft_return and self.equinox_soft_return is not None:
+      try:
+        self.update_equinox_soft_return(long_control_active, v_ego, sm)
+      except Exception:
+        cloudlog.exception("equinox_soft_return: disabled")
+        self.equinox_soft_return = None
 
     self.frogpilot_vcruise.slc.frogpilot_toggles = frogpilot_toggles
 
@@ -348,6 +371,8 @@ class FrogPilotPlanner:
         frogpilotPlan.equinoxEbActive = bool(self.equinox_engine_brake.active)
       if self.equinox_brake_places is not None:
         frogpilotPlan.equinoxBrakePlace = self.equinox_brake_places.hud
+      if frogpilot_toggles.equinox_soft_return and self.equinox_soft_return is not None:
+        frogpilotPlan.equinoxSoftReturn = self.equinox_soft_return.state
     frogpilotPlan.equinoxAutoSwitched = self.frogpilot_events.equinox_auto_switched
 
     if self.frogpilot_following.equinox_follow_active:

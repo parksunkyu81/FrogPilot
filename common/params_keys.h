@@ -244,6 +244,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxCamDecelRate", {PERSISTENT, INT, "16", "16", 0}},  // Equinox custom: camera slowdown slope [0.01 m/s^2], 17-20; 16 = Auto (learned coast)
     {"EquinoxCoastLearn", {PERSISTENT, STRING}},  // Equinox custom: learned coast decel per speed (JSON, 0.8.14 CommaFollowLearn format)
     {"EquinoxLaunchBoost", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 ActiveStopAccelBoost
+    {"EquinoxSoftReturn", {PERSISTENT, BOOL, "1", "0", 0}},  // Equinox custom: no strong pull right after a brake release (docs/equinox/soft_return_design.md)
     {"EquinoxStandstillLaunch", {PERSISTENT, BOOL, "0", "0", 0}},  // Equinox custom: 0.8.14 StandstillAutoLaunch on/off (stops are logged either way)
     {"EquinoxStopCoast", {PERSISTENT, INT, "1", "0", 0}},  // Equinox custom: stop coasting (docs/equinox/stop_coast_design.md), 0 off, 1 log only
     {"EquinoxEngineBrakeLevel", {PERSISTENT, INT, "0", "0", 0}},  // Equinox custom: engine braking (docs/equinox/engine_brake_activation_design.md), 0 off (logged only), 1 relaxed, 2 balanced, 3 active

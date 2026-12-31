@@ -901,6 +901,7 @@ SETTING_LABELS = {
   "EquinoxLaunchBoost": {"name": "Comma Pedal Launch Assist"},
   "EquinoxNda": {"name": "TmapNDA Navigation Link"},
   "EquinoxPedalLevel": {"name": "Comma Pedal Level", "values": {0: "LOW", 1: "MID", 2: "HIGH", 3: "AUTO"}},
+  "EquinoxSoftReturn": {"name": "Comma Pedal Soft Return"},
   "EquinoxStandstillLaunch": {"name": "Comma Pedal Auto Launch From Stop", "values": {0: "Off", 1: "On"}},
   "EquinoxStopCoast": {"name": "Comma Pedal Stop Coasting", "values": {0: "Off", 1: "Log Only"}},
   "EquinoxBrakePlaces": {"name": "Remembered Braking Places", "values": {0: "Off", 1: "Log Only", 2: "On", 3: "Auto"}},
@@ -1746,6 +1747,8 @@ class FrogPilotVariables:
     toggle.equinox_engine_brake = self.get_value("EquinoxEngineBrakeLevel", cast=int, condition=toggle.equinox_pedal)
     # Equinox custom: the places the driver brakes at, one more cue for it (docs/equinox/brake_places_design.md). 1 = learned and logged only
     toggle.equinox_brake_places = equinox_auto_switch.effective("places", self.get_value("EquinoxBrakePlaces", cast=int, condition=toggle.equinox_pedal))
+    # Equinox custom: no strong pull right after a brake release (docs/equinox/soft_return_design.md)
+    toggle.equinox_soft_return = self.get_value("EquinoxSoftReturn", condition=toggle.equinox_pedal)
 
     toggle.long_pitch = self.get_value("LongPitch", condition=toggle.openpilot_longitudinal and toggle.car_make == "gm" and not toggle.is_gm_cc_only)
 

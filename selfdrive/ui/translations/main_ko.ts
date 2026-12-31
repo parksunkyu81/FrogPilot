@@ -3341,6 +3341,14 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>&lt;b&gt;가다 서다 하는 길에서 앞차가 움직이면 빠르게 따라 출발합니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;출발해 1 km/h를 넘으면 25 km/h까지, 앞차가 멀어지는 속도에 맞춰 페달을 더 밀어 주고 출발하는 동안 차간 시간을 1.0초로 줄입니다. 브레이크를 밟거나, 앞차가 다시 서거나, 앞차와 가까워지면 바로 멈춥니다. 완전히 멈춘 상태에서 openpilot이 차를 출발시키는 것은 "콤마 페달 정차 후 자동 출발"이 켜져 있을 때뿐입니다.</translation>
     </message>
     <message>
+        <source>Comma Pedal Soft Return</source>
+        <translation>콤마 페달 부드러운 복귀</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;No strong pull right after you let go of the brake.&lt;/b&gt;&lt;br&gt;&lt;br&gt;From 25 km/h, with no car close ahead, and only while the driving model expects the car to get slower: the speed is held for up to 5 seconds, then acceleration comes back gradually. It never slows the car, and ends at once when you press a pedal. It does nothing in "Experimental Mode". Braking is still yours.</source>
+        <translation>&lt;b&gt;브레이크를 뗀 직후 차가 세게 나가지 않습니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;25 km/h 이상에서 가까운 앞차가 없고, 주행 모델이 곧 느려질 것으로 볼 때만 작동합니다. 최대 5초 동안 속도를 유지하고, 그 뒤 천천히 다시 가속합니다. 차를 줄이지는 않으며, 가스나 브레이크를 밟으면 바로 끝납니다. "실험 모드"에서는 작동하지 않습니다. 브레이크는 여전히 운전자가 밟습니다.</translation>
+    </message>
+    <message>
         <source>Comma Pedal Engine Braking</source>
         <translation>콤마 페달 엔진브레이크</translation>
     </message>

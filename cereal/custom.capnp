@@ -313,6 +313,7 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxEbActive @73 :Bool;
   equinoxBrakePlace @74 :UInt8;  # Equinox custom: the remembered braking places on the HUD, equinox_brake_places.py HUD_*
   equinoxAutoSwitched @75 :UInt8;  # Equinox custom: what Auto changed before this drive, equinox_auto_switch.py TELL
+  equinoxSoftReturn @76 :UInt8;  # Equinox custom: after a brake release, equinox_soft_return.py: 0 nothing, 1 speed held, 2 on the way back
 }
 
 struct FrogPilotProcessState @0x9ccdc8676701b412 {
