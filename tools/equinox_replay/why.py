@@ -3,7 +3,7 @@
   look()   at once, from the log alone: what changed in the seconds before, and everything in them that is past a limit of events.py, or
            close to one, or a state of the car a driver may not expect. These are candidates: what the owner felt is not in the log.
   Ask      the AI reads the log and the code and names the cause and the solution. It changes nothing: it gets no tool that writes, and
-           besides what Claude Code lets pass as only reading (ls) the one command it may run is `fixtool.py look`. The answer stays in the cache.
+           besides what Claude Code lets pass as only reading (ls, git log) the one command it may run is `fixtool.py look`. The answer stays in the cache.
 
   python why.py 0000004c 1030        what look() finds in the 12 s before
 """
@@ -277,24 +277,46 @@ def split(text):
 
 
 class Ask:
-  """One question at a time."""
+  """One question at a time, each with a key its answer is kept under. analysis.py asks about a whole drive with it."""
+  dir, turns, first = DIR, MAX_TURNS, "장면의 로그를 읽는 중"
+  taken = "다른 장면의 원인을 찾는 중입니다. 끝난 뒤 다시 눌러 주세요."
+
   def __init__(self):
     self.lock, self.process, self.stopping, self.now = threading.Lock(), None, False, None
 
-  @staticmethod
-  def path(key):
-    return os.path.join(DIR, re.sub(r"[^\w.-]", "_", key) + ".json")
+  def question(self, m, note, others):
+    return brief(m, note, look(m, others))
+
+  def answer(self, text, m, others):
+    return split(text)
+
+  def path(self, key):
+    return os.path.join(self.dir, re.sub(r"[^\w.-]", "_", key) + ".json")
 
   def read(self, key):
     """The running or the last question about a moment, or None. After one that failed: the answer from before, with the error."""
     now = self.now if self.now and self.now["key"] == key else None
     if now and now["step"] in ("run", "done"):
       return now
+    kept = self.kept(key)
+    return kept | ({"error": now["error"]} if now else {}) if kept else now
+
+  def kept(self, key):
+    """The last answer, or None."""
     try:
       with open(self.path(key), encoding="utf8") as f:
-        return json.load(f) | ({"error": now["error"]} if now else {})
+        return json.load(f)
     except (OSError, ValueError):
-      return now
+      return None
+
+  def keep(self, job):
+    self.write(job["key"], job)
+
+  def write(self, key, data):
+    path = self.path(key)
+    with open(path + ".tmp", "w", encoding="utf8") as f:
+      json.dump(data, f, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
 
   def busy(self):
     return self.now is not None and self.now["step"] == "run"
@@ -305,7 +327,7 @@ class Ask:
       raise fix.FixError("Claude Code에 로그인이 필요합니다. '문제점' 화면 아래의 안내를 따라 주세요." if state["installed"] else "Claude Code가 이 PC에 설치되어 있지 않습니다. '문제점' 화면 아래의 안내를 따라 주세요.")
     with self.lock:
       if self.busy():
-        raise fix.FixError("다른 장면의 원인을 찾는 중입니다. 끝난 뒤 다시 눌러 주세요.")
+        raise fix.FixError(self.taken)
       self.stopping, self.now = False, {"key": m["key"], "step": "run", "note": note, "began": time.time(), "log": [], "error": None}
     threading.Thread(target=self.run, args=(self.now, m, note, others), daemon=True).start()
 
@@ -322,13 +344,13 @@ class Ask:
     say = lambda text: job.update(log=[*job["log"], text[:400]][-200:])
     done = {}
     try:
-      os.makedirs(DIR, exist_ok=True)
-      say("장면의 로그를 읽는 중")
-      text = brief(m, note, look(m, others))
+      os.makedirs(self.dir, exist_ok=True)
+      say(self.first)
+      text = self.question(m, note, others)
       if self.stopping:
         raise fix.FixError("멈춤")
-      args = fix.arguments(fix.claude(), tools="Read,Grep,Glob,Bash", commands=("look ",), turns=MAX_TURNS)
-      done = {"step": "done", **split(fix.talk(args, text, fix.REPO, fix.clean_env() | fix.AI_ENV, DIR, say, self.started))}
+      args = fix.arguments(fix.claude(), tools="Read,Grep,Glob,Bash", commands=("look ",), turns=self.turns, mode=fix.READ_ONLY)
+      done = {"step": "done", **self.answer(fix.talk(args, text, fix.REPO, fix.clean_env() | fix.AI_ENV, self.dir, say, self.started), m, others)}
     except Exception as e:
       done = {"step": "failed", "error": str(e) if isinstance(e, fix.FixError) else repr(e)[:300]}
     finally:
@@ -337,9 +359,7 @@ class Ask:
       self.process = None
       job.update(done, ended=time.time())
       if job["step"] == "done":                        # a question that failed leaves the answer from before
-        with open(self.path(job["key"]) + ".tmp", "w", encoding="utf8") as f:
-          json.dump(job, f, ensure_ascii=False)
-        os.replace(self.path(job["key"]) + ".tmp", self.path(job["key"]))
+        self.keep(job)
 
 
 def main():

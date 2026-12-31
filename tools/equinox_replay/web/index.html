@@ -22,6 +22,7 @@
     <button id="dpf-open" title="DPF가 재생한 때마다 걸린 시간과 그때의 차 상태를 봅니다">DPF 재생 이력</button>
     <div class="tabs" id="views" role="tablist">
       <button role="tab" id="view-play" aria-selected="true">주행 재생</button>
+      <button role="tab" id="view-analysis" aria-selected="false">AI 분석</button>
       <button role="tab" id="view-problems" aria-selected="false">문제점</button>
     </div>
     <p id="work" role="status"></p>
@@ -94,6 +95,7 @@
     <div id="total"><b>-</b><span></span></div>
     <p id="total-note"></p>
     <div id="parts"></div>
+    <button id="analysis-open" title="이 주행의 지표와 AI가 쓴 분석을 함께 봅니다">AI 분석 보기</button>
     <label id="own">내가 느낀 점수 <input id="own-score" type="number" min="0" max="100" step="1" placeholder="0~100"></label>
   </section>
   <section id="rating">
@@ -121,6 +123,20 @@
     <div id="places"></div>
   </section>
 </aside>
+
+<section id="analysis" hidden aria-label="AI 분석">
+  <header id="analysis-head"></header>
+  <div id="analysis-body" hidden>
+    <aside id="analysis-facts" aria-label="AI가 보는 지표"></aside>
+    <div>
+      <div id="analysis-ask"></div>
+      <div id="analysis-answer"></div>
+      <label id="analysis-auto-label" hidden><input type="checkbox" id="analysis-auto"> AI 수정이 재생기 검사를 모두 통과하면 콤마3까지 자동으로 넣기 <small>'문제점' 화면의 것과 같은 설정입니다. 조향과 페달 수정은 언제나 확인을 기다립니다.</small></label>
+      <p id="analysis-error" class="bad" role="alert"></p>
+      <div id="analysis-jobs"></div>
+    </div>
+  </div>
+</section>
 
 <section id="problems" hidden aria-label="문제점">
   <header>
@@ -240,6 +256,7 @@
 <script src="/web/health.js"></script>
 <script src="/web/dpf.js"></script>
 <script src="/web/problems.js"></script>
+<script src="/web/analysis.js"></script>
 <script src="/web/sync.js"></script>
 <script>begin();</script>
 </body>

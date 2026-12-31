@@ -61,7 +61,7 @@ async function loadDrives() {
       el("span", {}, r.start ? r.label.slice(11) : r.route.slice(0, 8)),
       el("b", {}, r.total === null ? "-" : r.total.toFixed(0)),
       el("small", { class: "rated" + (r.rating ? "" : " none") }, r.rating ? starText(r.rating.stars) : "평가 없음"),
-      el("small", {}, `${r.km.toFixed(1)}km` + (r.atc ? driveCheck(r.atc) : "") + (r.total === null ? " · 2km 미만" : "") + (r.video ? "" : " · 영상 없음"))));
+      el("small", {}, `${r.km.toFixed(1)}km` + (r.atc ? driveCheck(r.atc) : "") + (r.total === null ? " · 2km 미만" : "") + (r.video ? "" : " · 영상 없음") + (r.analysed ? " · AI 분석" : ""))));
   }
   if (D) { R = app.drives.find((r) => r.route === D.route) || R; showScore(); loadCheck(D.route); loadTrip(D.route); loadBrakes(D.route); }
   else {
@@ -78,7 +78,7 @@ async function watchWork() {
     if (s.limits) showLimits(s.limits);
     showMemoryState(s.memory);
     checkHealth(w.health);
-    if (s.version !== version) { await loadDrives(); if (!$("problems").hidden) loadProblems(); }
+    if (s.version !== version) { await loadDrives(); if (!$("problems").hidden) loadProblems(); loadAnalysis(); }
     $("work").textContent = w.busy ? `${w.step}${w.total ? ` ${w.done}/${w.total}` : ""} …` : (w.error || (app.drives.length ? `주행 ${app.drives.length}개` : "이 PC에 주행이 없습니다. '콤마3에서 받기'를 누르세요."));
     $("refresh").disabled = w.busy;
     setTimeout(watchWork, w.busy || s.sync.step !== "idle" ? 700 : 4000);
@@ -124,6 +124,7 @@ async function openDrive(route) {
   for (const v of [front, rear]) { v.classList.remove("on"); v.removeAttribute("src"); v.load(); v.seg = null; }
   document.querySelectorAll(".drive").forEach((b) => b.setAttribute("aria-selected", b.dataset.route === route));
   showScore();
+  loadAnalysis();
   seek(D.segments[0].t0 + .1);
 }
 
@@ -578,7 +579,7 @@ $("back").onclick = () => hop(-5);
 $("fwd").onclick = () => hop(5);
 $("clip-again").onclick = (e) => { e.target.blur(); if (clip) seek(clip.a, true); };
 $("clip-off").onclick = (e) => { e.target.blur(); leaveClip(); draw(); };
-$("clip-back").onclick = () => showView("problems");
+$("clip-back").onclick = () => showView(returnTo);
 $("prev-turn").onclick = () => jump(-1);
 $("next-turn").onclick = () => jump(1);
 $("rate").onchange = (e) => { rate = +e.target.value; front.playbackRate = rate; e.target.blur(); };
@@ -599,7 +600,7 @@ $("fuel-price").onchange = (e) => {
   showTrip();
 };
 addEventListener("keydown", (e) => {
-  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$("problems").hidden || $("trend").open || $("check").open || $("sync").open || $("history").open || $("dpf").open) return;
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$("problems").hidden || !$("analysis").hidden || $("trend").open || $("check").open || $("sync").open || $("history").open || $("dpf").open) return;
   const keys = { " ": toggle, ArrowLeft: () => hop(e.shiftKey ? -.05 : -5), ArrowRight: () => hop(e.shiftKey ? .06 : 5), "[": () => jump(-1), "]": () => jump(1) };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });

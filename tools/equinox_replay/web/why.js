@@ -83,7 +83,7 @@ function drawWhy() {
     parts.push(el("h3", {}, "AI가 찾은 원인"), el("div", { class: "answer" }, el("div", { class: "row" }, el("span", { class: "case-badge" }, SOURCE[ask.source]), el("span", { class: "case-badge " + ask.sure }, SURELY[ask.sure])),
       el("p", {}, ...rich(ask.cause)), ...(ask.fix ? [el("h4", {}, "해결책"), el("p", { class: "solution" }, ...rich(ask.fix))] : []),
       ...(ask.check ? [el("h4", {}, "확인할 것"), el("p", {}, ...rich(ask.check))] : []), ...(ask.proof ? [el("details", {}, el("summary", {}, "근거"), el("p", {}, ...rich(ask.proof)))] : []),
-      el("div", { class: "row" }, ...(got.open ? [el("button", { class: ask.source === "code" ? "main" : "", title: "문제점 화면에서 이 장면을 고르고 분석 내용을 적어 둡니다. 'AI 수정'은 직접 누릅니다", onclick: () => toFix(got.key, note) }, "이 해결책으로 AI 수정 준비")] : [el("small", {}, "이미 고쳤거나 코드로 못 고치는 장면으로 나뉘어 AI 수정은 맡길 수 없습니다.")]))));
+      el("div", { class: "row" }, ...(got.open ? [el("button", { class: ask.source === "code" ? "main" : "", title: "문제점 화면에서 이 장면을 고르고 분석 내용을 적어 둡니다. 'AI 수정'은 직접 누릅니다", onclick: () => toFix([got.key], note) }, "이 해결책으로 AI 수정 준비")] : [el("small", {}, "이미 고쳤거나 코드로 못 고치는 장면으로 나뉘어 AI 수정은 맡길 수 없습니다.")]))));
   }
   if (running) parts.push(el("h3", {}, `AI가 원인을 찾는 중 … ${mmss(Date.now() / 1000 - ask.began)}`), el("div", { class: "log" }, ask.log.slice(-40).join("\n")), el("div", { class: "row" }, el("button", { onclick: (e) => { e.target.disabled = true; post("/api/why/stop"); } }, "멈추기"), el("small", {}, "다른 장면을 봐도 계속합니다.")));
   if (ask && ask.error && !running) parts.push(el("p", { class: "bad" }, ask.error));

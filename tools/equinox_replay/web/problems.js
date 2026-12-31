@@ -9,15 +9,14 @@ const post = async (url, data) => {
   return body;
 };
 
+let returnTo = "problems";                       // the view a scene was opened from
 function showView(name) {
-  const on = name === "problems";
-  if (on) pause();
-  $("problems").hidden = !on;
-  document.querySelector("main").hidden = $("info").hidden = on;
-  $("view-play").setAttribute("aria-selected", !on);
-  $("view-problems").setAttribute("aria-selected", on);
-  if (on) { loadProblems(); loadJobs(); loadRedo(); } else draw();
+  if (name !== "play") pause();
+  for (const [id, box] of [["play", document.querySelector("main")], ["play", $("info")], ["problems", $("problems")], ["analysis", $("analysis")]]) box.hidden = id !== name;
+  for (const id of ["play", "analysis", "problems"]) $("view-" + id).setAttribute("aria-selected", id === name);
+  if (name === "problems") { loadProblems(); loadJobs(); loadRedo(); } else if (name === "analysis") { say(""); if (!redo) loadRedo(); loadAnalysis(); } else draw();
 }
+$("view-analysis").onclick = $("analysis-open").onclick = () => showView("analysis");
 $("view-play").onclick = () => showView("play");
 $("view-problems").onclick = () => showView("problems");
 document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".drive") && !$("problems").hidden) showView("play"); });
@@ -117,7 +116,7 @@ function drawProblem(p) {
     el("button", { class: "fold", "aria-expanded": open, "aria-label": p.title + " 장면 보기", onclick: flip }, open ? "▲" : "▼")));
   if (!open) return box;
   const stamp = (m) => el("span", {}, m.start ? m.label.slice(5, 10) + (m.t0 == null ? "" : " " + wall(m.start, m.t - m.t0)) : m.route.slice(0, 8));
-  const look = (m) => el("button", { onclick: () => { showView("play"); openAt(m.route, m.t, { ...m, title: p.title }); } }, "보기");
+  const look = (m) => el("button", { onclick: () => { returnTo = "problems"; showView("play"); openAt(m.route, m.t, { ...m, title: p.title }); } }, "보기");
   const back = (m, on, name) => el("button", { onclick: async (e) => { say(""); e.target.disabled = true; try { await post("/api/problems/back", { key: m.key, on }); } catch (x) { say(x); } loadProblems(); } }, name);
   const again = (m) => canRedo(p.id) ? [el("button", { title: "작업 폴더의 지금 코드로 이 장면을 다시 달려 봅니다", onclick: () => startRedo([m.key]) }, "다시 돌리기")] : [];
   const small = (...parts) => { const text = parts.filter(Boolean).join(" · "); return text ? [el("small", { class: "why" }, text)] : []; };
@@ -152,21 +151,21 @@ function drawBar(list = P ? shown() : []) {
     el("small", {}, "그 전에는 '요청문 복사'를 눌러 Claude 앱의 이 폴더 대화창에 붙여 넣으면 같은 일을 맡길 수 있습니다."));
 }
 
-const say = (e) => { $("fix-error").textContent = e ? e.message || e : ""; };
+const say = (e) => { $("fix-error").textContent = $("analysis-error").textContent = e ? e.message || e : ""; };
 const request = () => ({ moments: [...picked], note: $("fix-note").value, auto: $("fix-auto").checked });
-$("fix-auto").checked = localStorage.getItem("fix-auto") !== "no";
-$("fix-auto").onchange = (e) => localStorage.setItem("fix-auto", e.target.checked ? "yes" : "no");
+$("fix-auto").checked = $("analysis-auto").checked = localStorage.getItem("fix-auto") !== "no";
+$("fix-auto").onchange = (e) => { $("analysis-auto").checked = e.target.checked; localStorage.setItem("fix-auto", e.target.checked ? "yes" : "no"); };
 $("fix-go").onclick = async () => {
   say(""); $("fix-go").disabled = true;
   try { await post("/api/fix", request()); picked.clear(); $("fix-note").value = ""; drawProblems(); await loadJobs(); $("fix-jobs").scrollIntoView({ behavior: "smooth" }); }
   catch (e) { say(e); drawBar(); }
 };
-// from the panel of causes: one scene is chosen and what was found is written down, the owner presses the button
-async function toFix(key, note) {
-  recent = 0; onDay = ""; area = "전체"; picked = new Set([key]);
+// from the panel of causes and the AI's view of a drive: the scenes are chosen and what was found is written down, the owner presses the button
+async function toFix(keys, note) {
+  recent = 0; onDay = ""; area = "전체"; picked = new Set(keys);
   showView("problems");
   await loadProblems();
-  picked = new Set(P && P.problems.some((p) => p.moments.some((m) => m.key === key)) ? [key] : []);
+  picked = new Set(P ? P.problems.flatMap((p) => p.moments.map((m) => m.key)).filter((k) => keys.includes(k)) : []);
   $("fix-note").value = note.slice(0, 2000);
   drawProblems();
   $("fix-bar").scrollIntoView({ block: "end" });
@@ -281,7 +280,8 @@ const titles = (j) => [...new Set(j.moments.map((m) => m.title))].join(", ") + `
 const act = (j, what, ask) => async (e) => {
   if (ask && !confirm(ask)) return;
   say(""); e.target.disabled = true;
-  try { await post(`/api/fix/${j.id}/${what}`); } catch (x) { say(x); $("fix-error").scrollIntoView({ block: "center" }); }
+  try { await post(`/api/fix/${j.id}/${what}`); } catch (x) { say(x); $($("analysis").hidden ? "fix-error" : "analysis-error").scrollIntoView({ block: "center" }); }
+  if (!$("analysis").hidden) { anJobs = ""; return followAnalysis(); }
   job = null; seen = ""; await Promise.all([loadProblems(), loadJobs()]);
 };
 

@@ -48,6 +48,7 @@ FIXED = ("applied", "push", *SHIPPED)          # the working folder has the fix
 WORDS = ("fixed", "unknown", "limit", *causes.WHY)      # what the AI may say of a moment it did not fix itself (cases.py)
 AGAIN = "장면만 된다. rerun으로 그 장면을 고친 코드로 다시 달려 문제가 없어지는지 본다. 앞차와 모델의 계획은 로그 그대로라, 마지막 확인은 실제 주행이다."
 JOB_RE = re.compile(r"\d{8}-\d{6}")
+READ_ONLY = "dontAsk"          # permission mode of an AI that works in the working folder itself
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 AI_ENV = {"PYTHONDONTWRITEBYTECODE": "1", "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")}      # `python` is this one
 
@@ -77,9 +78,10 @@ def command(path):
   return ["cmd", "/c", path] if path.lower().endswith((".cmd", ".bat")) else [sys.executable, path] if path.endswith(".py") else [path]
 
 
-def arguments(path, tools="Read,Grep,Glob,Edit,Write,Bash", commands=("look ", "test", "check", "rerun "), turns=MAX_TURNS):
-  """The task itself goes in through stdin. --restricted and the list of tools keep the AI to the files of the copy and to fixtool.py."""
-  return [*command(path), "-p", "--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config", "--permission-mode", "acceptEdits",
+def arguments(path, tools="Read,Grep,Glob,Edit,Write,Bash", commands=("look ", "test", "check", "rerun "), turns=MAX_TURNS, mode="acceptEdits"):
+  """The task itself goes in through stdin. --restricted and the list of tools keep the AI to the files of the copy and to fixtool.py.
+  mode: acceptEdits also lets Bash do rm, touch and sed -i in the folder. READ_ONLY refuses them (tried 2026-12-31, Claude Code 2.1.356)."""
+  return [*command(path), "-p", "--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config", "--permission-mode", mode,
           "--permission-prompts", "none", "--max-turns", str(turns), "--tools", tools,
           "--allowedTools", *(f"Bash(python {TOOL} {k}*)" for k in commands)]
 

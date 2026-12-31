@@ -22,6 +22,7 @@ from multiprocessing import Pool, freeze_support
 import numpy as np
 from aiohttp import web
 
+import analysis
 import atc_inputs
 import brake_places
 import carcode
@@ -295,6 +296,7 @@ class Work:
 work = Work()
 jobs = fix.Jobs()
 asking = why.Ask()
+analysing = analysis.Ask(lambda: list_changed())
 comma = sync.Sync(work.arrived, work.rated)
 LOOK = 180.                 # [s] between two quiet looks for new drives
 
@@ -327,7 +329,7 @@ async def drives(_):
   for seg in local_videos():
     have.add(seg.rsplit("--", 1)[0])
   small = [{k: v for k, v in r.items() if k not in ("windows",)} | {"video": r["route"] in have, "atc": brief(work.atc.get(r["route"])),
-                                                                           "rating": work.ratings.get(r["route"])}
+                                                                           "rating": work.ratings.get(r["route"]), "analysed": analysing.has(r["route"])}
            for r in work.results]
   return packed({"version": work.version, "state": work.state, "drives": small,
                  "parts": {k: {"name": n, "weight": w} for k, (n, w, _) in score.PARTS.items()},
@@ -768,6 +770,55 @@ async def why_stop(_):
   return web.json_response({"ok": True})
 
 
+# *** the AI about a whole drive ***
+
+def drive_facts(route):
+  """(the indicators of the drive, the problem list they come from)"""
+  r = next((r for r in work.results if r["route"] == route), None)
+  segments = available().get(route)
+  if r is None or not segments:
+    raise web.HTTPNotFound()
+  found = listed()
+  hands = rating._job((route, segments, r.get("events") or []))[1]
+  return analysis.facts(r, work.results, found, work.ratings.get(route), hands), found
+
+
+def analysis_data(route):
+  facts, found = drive_facts(route)
+  now, answers = analysing.read(route), analysing.all(route)
+  return {"facts": facts, "scenes": analysis.told_before(facts, asking), "now": now if now and now["step"] != "done" else None, "error": now and now.get("error"),
+          "answers": [analysis.today(a, found) | {"older": analysis.older(a, facts), "log": []} for a in answers]}
+
+
+async def analysis_one(request):
+  """The indicators of a drive, the AI's answers about it (the newest first) and about its scenes, and the question that is running."""
+  return packed(await asyncio.to_thread(analysis_data, checked(ROUTE_RE, request.match_info["route"])))
+
+
+async def analysis_state(request):
+  return packed(analysing.read(checked(ROUTE_RE, request.match_info["route"])))
+
+
+async def analysis_ask(request):
+  """{"note": what the owner asks or adds}"""
+  route, note = checked(ROUTE_RE, request.match_info["route"]), (await request.json()).get("note") or ""
+  if not isinstance(note, str):
+    raise web.HTTPBadRequest()
+  if work.state["busy"]:
+    return refused("새 로그를 읽는 중입니다. 끝난 뒤 다시 눌러 주세요.")
+  facts, _ = await asyncio.to_thread(drive_facts, route)
+  try:
+    await asyncio.to_thread(analysing.start, {"key": route, "facts": facts, "before": analysis.told_before(facts, asking)}, note.strip()[:1000], None)
+  except fix.FixError as e:
+    return refused(e)
+  return packed(analysing.read(route))
+
+
+async def analysis_stop(_):
+  await asyncio.to_thread(analysing.stop)
+  return web.json_response({"ok": True})
+
+
 async def refresh(_):
   work.start()
   return web.json_response({"ok": True})
@@ -837,6 +888,7 @@ def application():
     web.get("/api/fix/{job}", fix_one), web.post("/api/fix/{job}/{what:stop|apply|undo|discard|to_car|take_out}", fix_do),
     web.get("/api/again", again_state), web.post("/api/again", again_start), web.get("/api/again/{file}", again_lines),
     web.get("/api/why", why_look), web.get("/api/why/ask", why_state), web.post("/api/why/ask", why_ask), web.post("/api/why/stop", why_stop),
+    web.post("/api/analysis/stop", analysis_stop), web.get("/api/analysis/{route}", analysis_one), web.post("/api/analysis/{route}", analysis_ask), web.get("/api/analysis/{route}/now", analysis_state),
     web.get("/api/own", get_own), web.post("/api/own/{route}", set_own),
   ])
   return app
@@ -892,6 +944,8 @@ def main():
   finally:
     comma.stop()
     jobs.close()
+    asking.stop()
+    analysing.stop()
 
 
 if __name__ == "__main__":
