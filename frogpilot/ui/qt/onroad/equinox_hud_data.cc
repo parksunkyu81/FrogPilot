@@ -95,11 +95,6 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.gear = fp_car_state.getEquinoxGear();
   d.gear_target = fp_car_state.getEquinoxGearTarget();
   d.fuel_level_pct = d.gear_seen ? fp_car_state.getEquinoxFuelLevel() : 0.0f;
-  // As the trip summary shown in P works them out; the average jumps about over the first kilometre
-  constexpr float MIN_FUEL_L = 0.005f, MIN_ECONOMY_M = 1000.0f;
-  const float trip_fuel = fp_car_state.getEquinoxTripFuel(), trip_m = fp_car_state.getEquinoxTripDistance();
-  d.trip_fuel_l = d.gear_seen && trip_fuel >= MIN_FUEL_L ? trip_fuel : 0.0f;
-  d.trip_km_per_l = d.trip_fuel_l > 0.0f && trip_m >= MIN_ECONOMY_M ? trip_m / 1000.0f / d.trip_fuel_l : 0.0f;
   d.fuel_cut = d.gear_seen && fp_car_state.getEquinoxFuelCut();
   const float moving_s = fp_car_state.getEquinoxTripMovingTime();
   d.fuel_cut_pct = moving_s > 0.0f
@@ -133,6 +128,7 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.nda_fresh = ndaFresh(fpsm);
   if (d.nda_fresh) {
     d.nda_active = navi.getActive();
+    d.is_highway = navi.getIsHighway();
     d.road_limit = navi.getRoadLimitSpeed();
     d.cam_type = navi.getCamType();
     d.cam_limit = navi.getCamLimitSpeed();
@@ -155,6 +151,7 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
     d.atc_type = QString::fromUtf8(navi.getAtcType().cStr());
   } else {
     d.nda_active = 0;
+    d.is_highway = false;
     d.road_limit = d.cam_type = d.cam_limit = d.cam_dist = d.sec_limit = d.sec_dist = d.bump_dist = 0;
     d.turn_info = d.go_pos_dist = d.go_pos_time = 0;
     d.dist_to_turn = 0.0f;

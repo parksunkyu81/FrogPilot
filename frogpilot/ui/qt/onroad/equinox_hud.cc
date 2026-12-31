@@ -80,12 +80,6 @@ static constexpr int DPF_BOX_X = TILE_LEFT + DEVICE_STRIP_W + DEVICE_STRIP_GAP +
 static constexpr int DPF_BOX_W = TILE_LEFT + 5 * CELL_W - DPF_BOX_X;
 static constexpr int DPF_BOX_H = DEVICE_STRIP_H;
 static constexpr int DPF_HIGH_PCT = 80;
-static constexpr int TANK_LITERS = 52;
-// Drive info over the speed panel while no camera or bump is ahead: from the panel's left edge to the speed-limit
-// board's right one, four cells, the last one wider for "10(42)". From FUEL_LOW_L the litres left are yellow.
-static constexpr int DRIVE_INFO_W = SPEED_BOARD_X + SPEED_BOARD_DRAWN_W - SPEED_GROUP_X;   // 391
-static constexpr int DRIVE_INFO_CELLS[3] = {82, 92, 88};
-static constexpr int FUEL_LOW_L = 10;
 // Narrower than this a sidebar is open (full screen 2141, with it 1835)
 static constexpr int DEVICE_COL_MIN_WIDTH = 2000;
 // The one green and the one red of every tile and the device strip
@@ -1171,43 +1165,6 @@ static void drawDpfBox(QPainter &p, const QRectF &box, bool regen, int minutes_l
   p.setPen(Qt::NoPen);
 }
 
-static int litersLeft(float level_pct) {
-  return std::clamp(static_cast<int>(std::lround(level_pct / 100.0f * TANK_LITERS)), 0, TANK_LITERS);
-}
-
-// Filter soot %, this drive's km/L and litres used, litres left in the tank (and missing to a full one). "--" unknown.
-static void drawDriveInfo(QPainter &p, const QRect &box, const EquinoxHudData &d) {
-  const QColor white(255, 255, 255, 245), yellow(255, 200, 0), grey(150, 150, 150);
-  const int left = litersLeft(d.fuel_level_pct);
-  const bool fuel_seen = d.fuel_level_pct > 0.0f;
-  struct Cell { QString title, value; QColor color; };
-  const Cell cells[4] = {
-    {"DPF%", d.dpf_regen ? QString("재생") : d.dpf_soot > 0 ? QString::number(d.dpf_soot) : QString("--"),
-     d.dpf_regen ? QColor(255, 150, 30) : d.dpf_soot <= 0 ? grey : d.dpf_soot >= DPF_HIGH_PCT ? yellow : TILE_GREEN},
-    {"연비", d.trip_km_per_l > 0.0f ? QString::number(std::min(d.trip_km_per_l, 99.9f), 'f', 1) : QString("--"),
-     d.trip_km_per_l > 0.0f ? white : grey},
-    {"사용L", d.trip_fuel_l > 0.0f ? QString::number(d.trip_fuel_l, 'f', 1) : QString("--"), d.trip_fuel_l > 0.0f ? white : grey},
-    {"남음L", fuel_seen ? QString("%1(%2)").arg(left).arg(TANK_LITERS - left) : QString("--"),
-     !fuel_seen ? grey : left <= FUEL_LOW_L ? yellow : TILE_GREEN},
-  };
-
-  p.setPen(Qt::NoPen);
-  p.setBrush(QColor(0, 0, 0, 160));
-  p.drawRoundedRect(box, 10, 10);
-  int x = box.left();
-  for (int i = 0; i < 4; i++) {
-    const int w = i < 3 ? DRIVE_INFO_CELLS[i] : box.left() + box.width() - x;
-    if (i > 0) p.fillRect(QRect(x - 1, box.top() + 14, 2, box.height() - 28), QColor(255, 255, 255, 50));
-    configFont(p, "Noto Sans KR", 23, "Bold");
-    drawTextWithColor(p, x + w / 2, box.top() + 30, cells[i].title, QColor(201, 206, 211));
-    if (i == 0 && d.dpf_regen) configFont(p, "Noto Sans KR", 31, "Bold");
-    else configFont(p, "Open Sans", 34, "Bold");
-    drawTextWithColor(p, x + w / 2, box.top() + 68, cells[i].value, cells[i].color);
-    x += w;
-  }
-  p.setPen(Qt::NoPen);
-}
-
 // Hidden beside an open sidebar, which shows the same three values.
 bool EquinoxHud::deviceColumnShown() const {
   return data_.device_seen && width() >= DEVICE_COL_MIN_WIDTH;
@@ -1336,32 +1293,30 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
     p.drawText(angle_rect, Qt::AlignCenter, angle_text);
     p.setPen(Qt::NoPen);
 
-    // Over the speed panel, from its left edge: the event ahead and its distance in yellow
-    // (NDA badge), else the drive info, which needs no phone.
-    const int nda_left = SPEED_GROUP_X;   // level with the speed panel's left edge
-    const int board_top = speed_board_top_ > 0 ? speed_board_top_ : wheel_cy - wheel_d / 2;
-    const int nda_top = board_top - 10 - angle_h;
-    QString nda_text;
+    // NDA badge over the speed panel, from its left edge: the event ahead and its distance
+    // in yellow, or the road class in green.
     if (data_.nda_fresh && data_.nda_active > 0) {
       auto dist_text = [](int m) {
         return m < 1000 ? QString("%1m").arg(m) : QString::number(m / 1000.0, 'f', 1) + "km";
       };
 
+      QString nda_text;
+      bool event = true;
       if (data_.bump_dist > 0) {
         nda_text = ndaSafetyLabel(SPEED_BUMP_CAM_TYPE) + " " + dist_text(data_.bump_dist);
       } else if (data_.cam_dist > 0 && data_.cam_type != SPEED_BUMP_CAM_TYPE && (data_.cam_type != 0 || data_.cam_limit > 0)) {
         nda_text = ndaSafetyLabel(data_.cam_type == 0 ? 1 : data_.cam_type) + " " + dist_text(data_.cam_dist);
       } else if (data_.sec_limit > 0 && data_.sec_dist > 0) {
         nda_text = "구간단속 " + dist_text(data_.sec_dist);
+      } else {
+        nda_text = data_.is_highway ? "고속도로" : "일반도로";
+        event = false;
       }
-    }
 
-    if (nda_text.isEmpty()) {
-      drawDriveInfo(p, QRect(nda_left, nda_top, DRIVE_INFO_W, angle_h), data_);
-      configFont(p, "Open Sans", 43, "Bold");
-    } else {
       const int nda_w = std::max(badge_min_w, angle_fm.horizontalAdvance(nda_text) + 38);
-      QRect nda_rect(nda_left, nda_top, nda_w, angle_h);
+      const int nda_left = SPEED_GROUP_X;   // level with the speed panel's left edge
+      const int board_top = speed_board_top_ > 0 ? speed_board_top_ : wheel_cy - wheel_d / 2;
+      QRect nda_rect(nda_left, board_top - 10 - angle_h, nda_w, angle_h);
       // Kept clear of the CSC box over the CEM box (TASK-362): a line long
       // enough to reach it keeps its place and gets a smaller font instead
       // (moving it up would cover the status tiles).
@@ -1384,7 +1339,7 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
 
       p.setBrush(QColor(0, 0, 0, 160));
       p.drawRoundedRect(nda_rect, 10, 10);
-      p.setPen(QColor(255, 200, 0, 255));
+      p.setPen(event ? QColor(255, 200, 0, 255) : QColor(0, 255, 0, 255));
       p.drawText(nda_rect, Qt::AlignCenter, nda_text);
       p.setPen(Qt::NoPen);
       if (nda_shrunk) configFont(p, "Open Sans", 43, "Bold");
@@ -1542,9 +1497,10 @@ void EquinoxHud::drawBottomIcons(QPainter &p) {
   const QRect c_state = cell(1, 0);
   if (data_.gear_shifter == static_cast<int>(cereal::CarState::GearShifter::PARK)) {
     // The pedals do nothing in P: litres left in the tank and, in brackets, litres missing to a full one
+    constexpr int TANK_LITERS = 52;
     cellTitle(c_state, "연료 잔량");
     if (data_.fuel_level_pct > 0.0f) {
-      const int left = litersLeft(data_.fuel_level_pct);
+      const int left = std::clamp(static_cast<int>(std::lround(data_.fuel_level_pct / 100.0f * TANK_LITERS)), 0, TANK_LITERS);
       cellValue(c_state, QString("%1(%2)L").arg(left).arg(TANK_LITERS - left), QColor(255, 255, 255, 245), "88(88)L");
     } else {
       cellValue(c_state, "--", QColor(150, 150, 150), "88(88)L");
