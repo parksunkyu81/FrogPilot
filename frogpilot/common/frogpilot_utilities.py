@@ -223,12 +223,17 @@ def calculate_lane_widths(model_data):
   return lane_widths, road_edge_distances
 
 
-def calculate_road_curvature(model_data, v_ego, lateral_acceleration, roll_compensation, equinox=False):
+def model_road_curvature(model_data, v_ego):
   velocity = np.asarray(model_data.velocity.x)
   road_curvature = np.where(velocity >= frogpilot_variables.MINIMUM_PLANNED_SPEED, np.asarray(model_data.orientationRate.z) / np.maximum(velocity, 1), 0)
 
   distance_to_point = np.concatenate(([0], np.cumsum(np.hypot(np.diff(model_data.position.x), np.diff(model_data.position.y)))))
   time_to_point = distance_to_point / max(v_ego, frogpilot_variables.CRUISING_SPEED)
+  return road_curvature, time_to_point
+
+
+def calculate_road_curvature(model_data, v_ego, lateral_acceleration, roll_compensation, equinox=False):
+  road_curvature, time_to_point = model_road_curvature(model_data, v_ego)
 
   peak_curvature = float(np.abs(road_curvature).max())
   if equinox:  # Equinox custom: curves further ahead come out tighter than the model shows (equinox_corner.py)

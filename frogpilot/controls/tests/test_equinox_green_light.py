@@ -33,6 +33,7 @@ def spoken(steps, equinox_pedal=True):
       tracker.update(False, {
         "carControl": car.CarControl.new_message(),
         "carState": car.CarState.new_message(gearShifter="drive", standstill=True, leftBlinker=left, rightBlinker=right),
+        "controlsState": log.ControlsState.new_message(),
         "frogpilotCarState": custom.FrogPilotCarState.new_message(),
         "frogpilotModelV2": custom.FrogPilotModelDataV2.new_message(),
         "frogpilotSelfdriveState": custom.FrogPilotSelfdriveState.new_message(),

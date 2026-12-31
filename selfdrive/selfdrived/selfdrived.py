@@ -473,6 +473,8 @@ class SelfdriveD:
         # FrogPilot variables
         if self.frogpilot_toggles.goat_scream_alert:
           self.frogpilot_events.add(FrogPilotEventName.goatSteerSaturated)
+        elif self.equinox_car and self.frogpilot_toggles.equinox_pedal:
+          pass  # Equinox custom: equinoxSteerLimit says it, at any speed (equinox_corner.py)
         else:
           self.events.add(EventName.steerSaturated)
 

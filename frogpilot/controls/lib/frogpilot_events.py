@@ -11,7 +11,7 @@ from openpilot.selfdrive.selfdrived.events import ET, EVENT_NAME, FROGPILOT_EVEN
 
 from openpilot.frogpilot.common import frogpilot_paths, frogpilot_variables
 from openpilot.frogpilot.controls.lib import equinox_auto_switch, equinox_dpf
-from openpilot.frogpilot.controls.lib.equinox_corner import EquinoxCornerWarning
+from openpilot.frogpilot.controls.lib.equinox_corner import EquinoxCornerWarning, EquinoxSteerLimit
 from openpilot.frogpilot.controls.lib.equinox_launch import EquinoxLeadDepart
 
 ALWAYS_ON_LATERAL_WAITING_ALERT_TIME = 10
@@ -53,6 +53,7 @@ class FrogPilotEvents:
     self.random_event_timer = 0
     self.tracked_lead_distance = 0
     self.equinox_corner_warning = EquinoxCornerWarning()  # Equinox custom
+    self.equinox_steer_limit = EquinoxSteerLimit()  # Equinox custom
     self.equinox_lead_depart = EquinoxLeadDepart()  # Equinox custom
     self.equinox_dpf_regen = equinox_dpf.UNKNOWN  # Equinox custom
     self.equinox_auto_switched = equinox_auto_switch.to_tell()  # Equinox custom: this object is made anew for every drive
@@ -134,6 +135,11 @@ class FrogPilotEvents:
       if self.equinox_corner_warning.update(DT_MDL, sm["carControl"].latActive, sm["carState"].steeringPressed, sm["carState"].vEgo,
                                             sm["carState"].aEgo, sm["carState"].steeringAngleDeg):
         self.events.add(FrogPilotEventName.equinoxHoldWheel)
+
+      # Equinox custom: the full steering torque does not hold this corner, at any speed
+      if self.equinox_steer_limit.update(DT_MDL, sm["carControl"].latActive, sm["carState"].steeringPressed, sm["carState"].vEgo,
+                                         sm["carControl"].actuators.torque, sm["controlsState"].desiredCurvature, sm["controlsState"].curvature):
+        self.events.add(FrogPilotEventName.equinoxSteerLimit)
     elif not sm["carState"].standstill:
       self.tracked_lead_distance = self.frogpilot_planner.lead_one.dRel if self.frogpilot_planner.lead_one.status else 0
     elif self.frogpilot_planner.lead_one.status and sm["carState"].gearShifter not in frogpilot_variables.NON_DRIVING_GEARS:

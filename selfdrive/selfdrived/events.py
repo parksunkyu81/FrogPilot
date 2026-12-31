@@ -1505,6 +1505,16 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 1.8),
   },
 
+  # Equinox custom: the steering is at its limit and the car turns less than planned. MID: the lane change and turn alerts
+  # are often up in the same corner, and at LOW they would keep the voice from being heard
+  FrogPilotEventName.equinoxSteerLimit: {
+    ET.PERMANENT: Alert(
+      "핸들을 잡아주세요",
+      "조향 힘이 한계입니다",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, FrogPilotAudibleAlert.equinoxSteerRequired, 1.8),
+  },
+
   # Equinox custom: stands in for steerTempUnavailableSilent (same text, priority and
   # duration, warning only), speaking the 0.8.14 "핸들을 잡아주세요" voice in place of the chime
   FrogPilotEventName.equinoxSteerRequired: {

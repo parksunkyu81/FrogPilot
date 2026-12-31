@@ -164,6 +164,7 @@ def spoken(states, rpm=950, soot=0, clock=None, auto_switched=0, wanted=(FrogPil
     tracker.update(False, {
       "carControl": car.CarControl.new_message(),
       "carState": car.CarState.new_message(gearShifter="park", standstill=True),
+      "controlsState": log.ControlsState.new_message(),
       "frogpilotCarState": custom.FrogPilotCarState.new_message(equinoxDpfRegen=state, equinoxDpfSoot=soot, equinoxEngineRpm=rpm),
       "frogpilotModelV2": custom.FrogPilotModelDataV2.new_message(),
       "frogpilotSelfdriveState": custom.FrogPilotSelfdriveState.new_message(),

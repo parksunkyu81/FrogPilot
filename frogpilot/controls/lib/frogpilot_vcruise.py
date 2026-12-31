@@ -10,6 +10,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import CRUIS
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.curve_speed_controller import CurveSpeedController
 from openpilot.frogpilot.controls.lib.equinox_atc import EquinoxAtc, navi_fresh
+from openpilot.frogpilot.controls.lib.equinox_corner import EquinoxCurveExit
 from openpilot.frogpilot.controls.lib.equinox_speed_limiter import EquinoxSpeedLimiter
 from openpilot.frogpilot.controls.lib.speed_limit_controller import SpeedLimitController
 
@@ -21,6 +22,7 @@ class FrogPilotVCruise:
     self.slc = SpeedLimitController(self)
     self.equinox_atc = EquinoxAtc()  # Equinox custom: 0.8.14 AutoTurnControl slowdown and prompts
     self.equinox_speed = EquinoxSpeedLimiter()  # Equinox custom: 0.8.14 camera / section / bump slowdown
+    self.equinox_curve_exit = EquinoxCurveExit()  # Equinox custom: less dull out of a curve
 
     self.csc_active = False
     self.csc_controlling_speed = False
@@ -106,6 +108,15 @@ class FrogPilotVCruise:
 
     self.csc_controlling_speed = self.csc_active and self.csc_target == v_cruise
     self.taco_controlling_speed = taco_active and taco_target == v_cruise
+
+    # Equinox custom: out of a curve the planner sees more of the gap to the curve speed (equinox_corner.EquinoxCurveExit)
+    if frogpilot_toggles.equinox_pedal:
+      if self.csc_controlling_speed:
+        curvature, time_to_point = frogpilot_utilities.model_road_curvature(sm["modelV2"], v_ego)
+        opens = self.equinox_curve_exit.opens(curvature, time_to_point, v_ego, sm["controlsState"].desiredCurvature)
+        v_cruise = self.equinox_curve_exit.update(DT_MDL, opens, v_cruise, v_ego, sm["carState"].aEgo, min(targets[1:]))
+      else:
+        self.equinox_curve_exit.blend = 0.
 
     return v_cruise
 

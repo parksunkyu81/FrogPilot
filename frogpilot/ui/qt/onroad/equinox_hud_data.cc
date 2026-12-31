@@ -50,7 +50,8 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
   d.a_ego = car_state.getAEgo();
   d.cruise_kph = car_state.getVCruiseCluster();
   d.cruise_set = d.cruise_kph > 0.0f && d.cruise_kph < 255.0f;
-  d.apply_kph = frogpilot_plan.getVCruise() * (float)MS_TO_KPH;
+  // in a curve the planner may see more than the curve speed (equinox_corner.py EquinoxCurveExit): show the curve speed
+  d.apply_kph = (frogpilot_plan.getCscControllingSpeed() ? frogpilot_plan.getCscSpeed() : frogpilot_plan.getVCruise()) * (float)MS_TO_KPH;
 
   // Tiles
   d.pedal_out = actuators_output.getGas();

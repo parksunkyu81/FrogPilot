@@ -196,7 +196,7 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     equinoxStandstillLaunchFailed @46;
     # Equinox custom: the car ahead pulled away and we are still standing (equinox_launch.EquinoxLeadDepart)
     equinoxLeadDeparted @47;
-    # Equinox custom: a corner the steering cannot hold is coming, or it is about to cut out at 10 km/h (equinox_corner.py)
+    # Equinox custom: the steering is about to cut out at 10 km/h with the wheel turned (equinox_corner.py)
     equinoxHoldWheel @48;
     # Equinox custom: greenLight with a voice (출발하세요) in place of the chime
     equinoxGreenLight @49;
@@ -207,6 +207,8 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
     equinoxAutoSwitched @52;
     # Equinox custom: at start-up the filter was so full that its regeneration is near (equinox_dpf.py)
     equinoxDpfNear @53;
+    # Equinox custom: the full steering torque does not hold this corner (equinox_corner.py EquinoxSteerLimit)
+    equinoxSteerLimit @54;
   }
 }
 

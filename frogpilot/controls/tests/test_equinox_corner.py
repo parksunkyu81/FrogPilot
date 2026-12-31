@@ -1,7 +1,7 @@
 import numpy as np
 
 from openpilot.frogpilot.controls.lib.equinox_corner import CORNER_MIN_SPEED, MIN_STEER_SPEED, RIGHT_LAT_ACCEL, STEER_LEFT, STEER_RIGHT, EquinoxCornerWarning, \
-  corner_geometric_lat_accel, corner_lat_accel, corner_speed, far_curvature_gain
+  EquinoxCurveExit, EquinoxSteerLimit, corner_geometric_lat_accel, corner_lat_accel, corner_speed, far_curvature_gain
 
 DT = 0.05
 
@@ -106,3 +106,69 @@ def test_warns_once_per_slowdown():
   assert drive(w, 0.5, v_kph=kph, accel=-0.8, angle=120.) == 0
   assert drive(w, 2.5) == 0
   assert drive(w, 1., v_kph=kph, accel=-0.8, angle=120.) == 1
+
+
+def limit(w, seconds, v_kph=30., torque=-1., planned=0.035, held=0.0238, lat=True, pressed=False):
+  """Voices started. The numbers are the right-hand ramp of 2026-12-31 10:17:41."""
+  shown = [w.active] + [w.update(DT, lat, pressed, v_kph / 3.6, torque, planned, held) for _ in range(round(seconds / DT))]
+  return sum(b and not a for a, b in zip(shown, shown[1:], strict=False))
+
+
+def test_the_steering_limit_speaks_at_30_kph():
+  w = EquinoxSteerLimit()
+  assert limit(w, 0.4) == 0 and limit(w, 0.2) == 1                                  # after half a second
+  assert limit(w, 8.) == 0 and w.active                                             # once, the text stays
+  assert limit(EquinoxSteerLimit(), 2., torque=1., planned=-0.035, held=-0.0238) == 1
+
+
+def test_no_voice_while_the_car_follows_or_has_torque_left():
+  assert limit(EquinoxSteerLimit(), 5., held=0.0306, planned=0.031) == 0
+  assert limit(EquinoxSteerLimit(), 5., torque=-0.9) == 0
+  assert limit(EquinoxSteerLimit(), 5., torque=1.) == 0                             # full torque the other way: leaving the corner
+  assert limit(EquinoxSteerLimit(), 5., v_kph=12.) == 0                             # little lateral accel
+  assert limit(EquinoxSteerLimit(), 5., lat=False) == 0
+
+
+def test_no_voice_with_the_hand_on_the_wheel():
+  w = EquinoxSteerLimit()
+  assert limit(w, 3., pressed=True) == 0
+  assert limit(w, 1.5) == 0 and limit(w, 1.) == 1                                   # let go of it, and still short
+  limit(w, DT, pressed=True)
+  assert not w.active
+
+
+def test_one_voice_per_corner():
+  w = EquinoxSteerLimit()
+  assert limit(w, 2.) == 1
+  assert limit(w, 1., torque=-0.5) == 0 and not w.active
+  assert limit(w, 2.) == 0                                                          # the same corner
+  assert limit(w, 2.5, torque=-0.5) == 0
+  assert limit(w, 2.) == 1                                                          # the next one
+
+
+T_POINTS = np.linspace(0., 10., 33) ** 2 / 10.
+
+
+def test_a_curve_opens_only_past_its_tightest_part():
+  opening = np.interp(T_POINTS, [0., 4.], [0.015, 0.002])
+  assert EquinoxCurveExit.opens(opening, T_POINTS, 8.5, 0.015) and EquinoxCurveExit.opens(-opening, T_POINTS, 8.5, -0.015)
+  assert not EquinoxCurveExit.opens(opening[::-1], T_POINTS, 8.5, 0.002)            # tighter ahead
+  s_curve = np.where(T_POINTS < 2., 0.012, -0.02)
+  assert not EquinoxCurveExit.opens(s_curve, T_POINTS, 8.5, 0.012)                  # and to the other side
+  assert not EquinoxCurveExit.opens(opening, T_POINTS, 9.5, 0.015)                  # 1.35 m/s^2: little steering to spare
+  assert not EquinoxCurveExit.opens(opening, T_POINTS, 8.5, 0.025)                  # the car still has to turn more than the road
+
+
+def test_out_of_a_curve_the_gap_counts_twice_but_the_speed_stays():
+  e = EquinoxCurveExit()
+  assert 9. < e.update(DT, True, 9., 8., 0., 20.) < 10.                                 # comes in over half a second
+  for _ in range(20):
+    out = e.update(DT, True, 9., 8., 0., 20.)
+  assert np.isclose(out, 10.)
+  assert e.update(DT, True, 9., 8., -0.5, 20.) == out
+  assert np.isclose(e.update(DT, True, 9., 8., 0.2, 20.), 9.4) and e.update(DT, True, 9., 8.4, 0.3, 20.) == 9.   # eases off before it is there
+  assert e.update(DT, True, 9., 9., 0., 20.) == 9. and e.update(DT, True, 9., 9.4, 0., 20.) == 9.
+  assert e.update(DT, True, 9., 8., 0., 9.3) == 9.3                                     # never past another speed limit
+  for _ in range(20):
+    out = e.update(DT, False, 9., 8., 0., 20.)
+  assert out == 9.

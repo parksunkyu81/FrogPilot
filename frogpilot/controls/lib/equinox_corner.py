@@ -23,7 +23,18 @@ wheel the car held 1.1-1.8 m/s^2 to the right against about 2 to the left. The w
 * EquinoxCornerWarning: says that slowing further switches the steering off, with the wheel turned (2026-12-23:
   under 15 km/h and 3 s ahead; before, only "핸들을 잡아주세요" from about 1 s ahead). No sound. The owner had the warning before
   corners tighter than the steering holds removed on 2026-12-22: it played "핸들을 잡아주세요" at the
-  300 torque cap. FrogPilot's own steerSaturated alert still covers a corner the wheel cannot hold.
+  300 torque cap.
+* EquinoxSteerLimit (2026-12-31, the owner's request): says "핸들을 잡아주세요" once the full torque does fall short of the plan,
+  never ahead of a corner. FrogPilot's own steerSaturated counts from 36 km/h up only: on 12-31 at 30 km/h the command sat
+  at the limit for 9 s, 1.6 m/s^2 of the 2.4 planned, without a word.
+* EquinoxCurveExit (2026-12-31, the owner's request: less dull, with the curve speeds as they are): past the tightest part of a
+  curve the plan closes in on the curve speed with twice the gap. On the 12-30/31 drives half of the time in right curves the
+  car had 2.5 km/h or more to spare under its own curve speed, and the plan asked for 0.23 m/s^2 (median). The curve speed itself
+  is never raised, and nothing changes while the steering is near its limit or a tighter part lies ahead. The real planner,
+  1.5 m/s under the curve speed: 0.45 -> 0.65 m/s^2 after 2 s, there in 4.1 s instead of 5.1, past it by 0.4 km/h more (1.9 without
+  EXIT_AHEAD_S). Closed-loop replay of 49 curves: planned accel as a curve opens 0.41 -> 0.49 m/s^2, time past what the steering
+  holds 31.3 -> 32.3 s and 36.7 -> 37.0 s of about 460 (two car models). Tried and dropped: driving on until coasting is just enough for the corner ahead. It gained 0.6 km/h and put
+  7-9 s more past the steering, for the model shows many corners tighter only late.
 
 Curvature is positive to the right on this car (modelV2.orientationRate and controlsState.curvature).
 """
@@ -51,6 +62,21 @@ CUTOFF_MIN_DECEL = -0.2                   # m/s^2
 CUTOFF_HARD_S = 1.0                       # harder braking, from any speed
 CUTOFF_MARGIN = 0.3                       # m/s
 CUTOFF_MIN_ANGLE_DEG = 45.
+
+LIMIT_TORQUE = 0.98                       # of the full steering command
+LIMIT_SHORT = 0.2                         # the car turns this share less than planned
+LIMIT_MIN_LAT_ACCEL = 1.0                 # m/s^2 planned
+LIMIT_CONFIRM_S = 0.5
+LIMIT_HAND_S = 2.0                        # a driver who turned the wheel this recently has it in hand
+
+EXIT_GAIN = 2.0                           # the gap to the curve speed, as the plan sees it
+EXIT_NEAR_S = 1.0                         # the road the car is on now
+EXIT_FAR_S = 5.0                          # up to here nothing may be tighter than that
+EXIT_TIGHTER = 1.05
+EXIT_MAX_LAT_ACCEL = 1.2                  # m/s^2, with room to what the steering holds
+EXIT_MAX_STEER_SPEED = 0.17               # 1/s, curvature x speed
+EXIT_BLEND_S = 0.5
+EXIT_AHEAD_S = 3.0                        # what the car gains in this time at its present accel counts as reached
 
 
 def corner_lat_accel(curvature, lateral_acceleration):
@@ -117,3 +143,57 @@ class EquinoxCornerWarning:
     elif self.confirm_t >= WARN_CONFIRM_S - 1e-6 and not self.warned and not steering_pressed:
       self.active = self.warned = True
     return self.active
+
+
+class EquinoxSteerLimit:
+  """The steering gives all it has and the car still turns less than planned: the driver has to take the wheel."""
+  def __init__(self):
+    self.short_t = 0.
+    self.clear_t = CLEAR_S
+    self.hand_t = LIMIT_HAND_S
+    self.active = False
+
+  @staticmethod
+  def falls_short(v_ego, torque, desired_curvature, curvature):
+    """torque: the steering command, -1..1, + is left. Curvature: + is right."""
+    side = 1. if desired_curvature > 0. else -1.
+    planned = desired_curvature * side * v_ego ** 2
+    return (planned > LIMIT_MIN_LAT_ACCEL and -torque * side >= LIMIT_TORQUE and
+            curvature * side * v_ego ** 2 < planned * (1. - LIMIT_SHORT))
+
+  def update(self, dt, lat_active, steering_pressed, v_ego, torque, desired_curvature, curvature):
+    """True while the alert is up. It comes once per corner."""
+    self.hand_t = 0. if steering_pressed else self.hand_t + dt
+    short = lat_active and self.falls_short(v_ego, torque, desired_curvature, curvature)
+    self.short_t = self.short_t + dt if short else 0.
+    armed = self.clear_t >= CLEAR_S
+    self.clear_t = 0. if short and (self.active or not armed) else self.clear_t + dt
+    if self.active:
+      self.active = lat_active and not steering_pressed and self.clear_t < HOLD_S
+    elif armed and self.short_t >= LIMIT_CONFIRM_S - 1e-6 and self.hand_t >= LIMIT_HAND_S:
+      self.active = True
+      self.clear_t = 0.
+    return self.active
+
+
+class EquinoxCurveExit:
+  """Past the tightest part of a curve: go up to the curve speed with more vigour, and ease off before it is reached."""
+  def __init__(self):
+    self.blend = 0.
+
+  @staticmethod
+  def opens(curvature, time_to_point, v_ego, desired_curvature):
+    """curvature: the model's path (array), time_to_point: s to each of its points at this speed."""
+    curvature, time_to_point = np.abs(np.asarray(curvature, dtype=float)), np.asarray(time_to_point, dtype=float)
+    near = curvature[time_to_point <= EXIT_NEAR_S].max(initial=0.)
+    far = curvature[(time_to_point > EXIT_NEAR_S) & (time_to_point <= EXIT_FAR_S)].max(initial=0.)
+    here = max(near, abs(desired_curvature))
+    return bool(far <= near * EXIT_TIGHTER and here * v_ego ** 2 < EXIT_MAX_LAT_ACCEL and here * v_ego < EXIT_MAX_STEER_SPEED)
+
+  def update(self, dt, opens, curve_speed, v_ego, a_ego, other_limit):
+    """The cruise speed for the planner. other_limit: the lowest of the other speed limits."""
+    self.blend = min(self.blend + dt / EXIT_BLEND_S, 1.) if opens else max(self.blend - dt / EXIT_BLEND_S, 0.)
+    if curve_speed <= v_ego:
+      return curve_speed
+    gap = max(curve_speed - v_ego - EXIT_AHEAD_S * max(a_ego, 0.), 0.)
+    return max(min(curve_speed + self.blend * (EXIT_GAIN - 1.) * gap, other_limit), curve_speed)
