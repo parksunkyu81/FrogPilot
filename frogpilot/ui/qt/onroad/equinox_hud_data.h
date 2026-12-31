@@ -58,7 +58,9 @@ struct EquinoxHudData {
   int cpu_level = 0;
   int memory_level = 0;
 
-  float fuel_level_pct = 0.0f;  // the tank, 0 unknown (연료 잔량, the 페달 상태 tile in P)
+  float fuel_level_pct = 0.0f;  // the tank, 0 unknown (연료 잔량, the 페달 상태 tile in P and the drive info)
+  float trip_fuel_l = 0.0f;     // this drive, 0 unknown
+  float trip_km_per_l = 0.0f;   // this drive's average, 0 unknown or too early to tell
 
   // No fuel goes into the engine (coasting), and the share of this drive's moving time that was so, %
   bool fuel_cut = false;
@@ -87,7 +89,6 @@ struct EquinoxHudData {
   // TmapNDA (equinoxNavi); everything below is zero unless nda_fresh
   bool nda_fresh = false;
   int nda_active = 0;
-  bool is_highway = false;
   int road_limit = 0;
   int cam_type = 0;
   int cam_limit = 0;
