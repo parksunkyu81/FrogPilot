@@ -906,7 +906,16 @@ def open_window(url):
   return None
 
 
+def not_said(loop, context):
+  """The window drops a video it does not need any more. asyncio on Windows then closes a connection that is gone already and tells of it with
+  a traceback (proactor_events._call_connection_lost). Nothing is wrong: only this one is left out."""
+  if isinstance(context.get("exception"), ConnectionResetError) and "_call_connection_lost" in repr(context.get("handle")):
+    return
+  loop.default_exception_handler(context)
+
+
 async def serve(args):
+  asyncio.get_running_loop().set_exception_handler(not_said)
   runner = web.AppRunner(application())
   await runner.setup()
   site = web.TCPSite(runner, "127.0.0.1", args.port)
