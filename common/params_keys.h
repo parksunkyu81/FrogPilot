@@ -229,6 +229,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxFollowLearn", {PERSISTENT, STRING}},  // Equinox custom: learned following-gap scale (JSON)
     {"EquinoxFuelPrice", {PERSISTENT, INT, "0", "0", 0}},  // Equinox custom: won per liter for the trip summary, 0 not set
     {"EquinoxHud", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 onroad HUD in place of the stock / FrogPilot one
+    {"EquinoxLaneCentre", {PERSISTENT, INT, "1", "0", 0}},  // Equinox custom: bring the car to the middle of its lane (docs/equinox/lane_centre_design.md), 0 off, 1 half, 2 on
+    {"EquinoxLensOffset", {PERSISTENT, INT, "0", "0", 0}},  // Equinox custom: the comma 3's lens right of the car's middle [cm], for EquinoxLaneCentre
     {"EquinoxLaneChange", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 lane change / turn desire (equinox_desire.py)
     {"EquinoxLaneChangeLowSpeed", {PERSISTENT, INT, "30", "30", 0}},  // Equinox custom: 0.8.14 LaneChangeLowSpeed [km/h], 30/40/50/60
     {"EquinoxTurnDesire", {PERSISTENT, BOOL, "0", "0", 0}},  // Equinox custom: 0.8.14 turn desire on/off (off: computed and logged only)

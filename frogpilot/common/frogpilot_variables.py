@@ -886,6 +886,8 @@ SETTING_LABELS = {
   "EngageVolume": {"name": "Engage Volume", "unit": "%", "values": {0: "Muted", 101: "Auto"}},
   "EquinoxFuelPrice": {"name": "Fuel Price Per Liter", "unit": " won", "values": {0: "Not Set"}},
   "EquinoxHud": {"name": "0.8.14 Driving Screen"},
+  "EquinoxLaneCentre": {"name": "Lane Centering Correction", "values": {0: "Off", 1: "Half", 2: "On"}},
+  "EquinoxLensOffset": {"name": "Camera Lens Position", "unit": " cm"},
   "EquinoxLaneChange": {"name": "Smart Lane Changes and Turns"},
   "EquinoxLaneChangeLowSpeed": {"name": "Nudge-Only Lane Changes Below", "unit": " km/h"},
   "EquinoxTurnDesire": {"name": "Turn Steering", "values": {0: "Off", 1: "On"}},
@@ -1687,6 +1689,10 @@ class FrogPilotVariables:
     toggle.equinox_lane_change = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.get_value("EquinoxLaneChange")
     toggle.equinox_lane_change_low_speed = self.get_value("EquinoxLaneChangeLowSpeed", cast=int, condition=toggle.equinox_lane_change)
     toggle.equinox_turn_desire = self.get_value("EquinoxTurnDesire", condition=toggle.equinox_lane_change)
+
+    # Equinox custom: bring the car to the middle of its lane (equinox_lane_centre.py). The lens is in cm right of the car's middle
+    toggle.equinox_lane_centre = self.get_value("EquinoxLaneCentre", cast=int, condition=CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC)
+    toggle.equinox_lens_offset = self.get_value("EquinoxLensOffset", cast=int, condition=toggle.equinox_lane_centre != 0, minimum=-20, maximum=20) / 100.
 
     # Equinox custom: the 0.8.14 onroad HUD and its TmapNDA link (docs/equinox/hud_port_design.md)
     toggle.equinox_hud = CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.get_value("EquinoxHud")

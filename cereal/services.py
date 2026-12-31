@@ -102,6 +102,7 @@ _services: dict[str, tuple] = {
   "customReservedRawData0": (True, 0.),
   "customReservedRawData1": (True, 0.),
   "customReservedRawData2": (True, 0.),
+  "equinoxLaneCentre": (True, 20., 10),  # Equinox custom: equinox_lane_centre.py, from controlsd
   "equinoxNavi": (True, 10.),  # Equinox custom: TmapNDA navigation (frogpilot/system/equinox_nda.py)
 
   # FrogPilot variables

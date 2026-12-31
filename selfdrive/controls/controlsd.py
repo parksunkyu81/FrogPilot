@@ -26,6 +26,7 @@ from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
 from openpilot.frogpilot.controls.lib.equinox_catch_up import PedalFeedforward
 from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
+from openpilot.frogpilot.controls.lib.equinox_lane_centre import EquinoxLaneCentre
 from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxCeilingRelease, EquinoxPedalResume, EquinoxResponseWait, pedal_is_empty
 from openpilot.frogpilot.controls.lib.equinox_steer_cutoff import EquinoxSteerCutoff
 from openpilot.frogpilot.controls.lib.equinox_turn_help import (EquinoxPathHelp, EquinoxPushHelp, EquinoxTurnHelp, EquinoxTurnOppositeLimit, held_curvature,
@@ -55,7 +56,13 @@ class Controls:
     self.sm = messaging.SubMaster(['liveDelay', 'liveParameters', 'liveTorqueParameters', 'modelV2', 'selfdriveState',
                                    'liveCalibration', 'livePose', 'longitudinalPlan', 'carState', 'carOutput',
                                    'driverMonitoringState', 'onroadEvents', 'driverAssistance'], poll='selfdriveState')
-    self.pm = messaging.PubMaster(['carControl', 'controlsState'])
+    self.equinox_lane_centre = None
+    if self.CP.carFingerprint == "CHEVROLET_EQUINOX_CC" and self.CP.lateralTuning.which() == "torque":
+      # Equinox custom: slowly to the middle of the lane (equinox_lane_centre.py)
+      self.equinox_lane_centre = EquinoxLaneCentre()
+      self.pm = messaging.PubMaster(['carControl', 'controlsState', 'equinoxLaneCentre'])
+    else:
+      self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.steer_limited_by_safety = False
     self.curvature = 0.0
@@ -228,7 +235,13 @@ class Controls:
     # Equinox custom: no curvature away from the turn while a turn desire is out, except to straighten the car
     # before the turn can begin, and a gradual release after a cancel (equinox_turn_help.py)
     if self.equinox_turn_help is not None:
+      # the middle of the lane first, so that the turn's limits and clip_curvature below hold for the sum
+      signal = CS.leftBlinker or CS.rightBlinker or model_v2.meta.laneChangeState != LaneChangeState.off or self.sm['frogpilotModelV2'].equinoxDesire != 0
+      centre_curvature = self.equinox_lane_centre.update(self.frogpilot_toggles.equinox_lane_centre, self.frogpilot_toggles.equinox_lens_offset,
+                                                         CC.latActive, CS.vEgo, CS.steeringPressed, signal, model_v2,
+                                                         self.sm.updated['modelV2'], self.sm.alive['modelV2'])
       if CC.latActive:
+        new_desired_curvature += centre_curvature
         fp_model, navi = self.sm['frogpilotModelV2'], self.sm['equinoxNavi']
         turn_dir = turn_dir_from_desire(fp_model.equinoxDesire)
         known_m = navi.turnMemoryDist if navi.turnMemoryStart == (1 if turn_dir < 0.0 else 2) else None   # equinox_turn_memory.py
@@ -363,6 +376,16 @@ class Controls:
       cs.lateralControlState.torqueState = lac_log
 
     self.pm.send('controlsState', dat)
+
+    # Equinox custom
+    if self.equinox_lane_centre is not None and self.sm.updated['modelV2']:
+      centre_send = messaging.new_message('equinoxLaneCentre')
+      centre_send.valid = self.sm.valid['modelV2']
+      centre_send.equinoxLaneCentre.state = self.equinox_lane_centre.state
+      centre_send.equinoxLaneCentre.offset = float(self.equinox_lane_centre.offset)
+      centre_send.equinoxLaneCentre.learned = float(self.equinox_lane_centre.learned)
+      centre_send.equinoxLaneCentre.accel = float(self.equinox_lane_centre.accel)
+      self.pm.send('equinoxLaneCentre', centre_send)
 
     # carControl
     cc_send = messaging.new_message('carControl')

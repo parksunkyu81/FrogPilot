@@ -2646,7 +2646,7 @@ struct Event {
     frogpilotUIEvent @137 :Custom.FrogPilotUIEvent;
     frogpilotUIRequest @139 :Custom.FrogPilotUIRequest;
     equinoxNavi @140 :Custom.EquinoxNavi;
-    customReserved15 @141 :Custom.CustomReserved15;
+    equinoxLaneCentre @141 :Custom.EquinoxLaneCentre;
     customReserved16 @142 :Custom.CustomReserved16;
     mapdExtendedOut @143 :Custom.MapdExtendedOut;
     mapdIn @144 :Custom.MapdIn;

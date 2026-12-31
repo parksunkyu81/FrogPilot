@@ -2166,6 +2166,30 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>&lt;b&gt;회전, 갈림길, 유턴, 목적지에서 TmapNDA 경로 안내(TmapNDA의 카카오맵 안내)를 따릅니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"차로": 회전이나 갈림길 직전에 어느 차로로 옮길지 화면과 알림음 한 번으로 알려 줍니다. 15 km/h 이상이고 그쪽에 공간이 있으면 방향지시등을 톡 쳐서 한 차로 옮길 수 있습니다. 회전은 방향지시등을 켜야 시작합니다(55 m 전에 음성 안내). 내비 안내만으로 차가 옆으로 움직이는 일은 없으며, 반대쪽 방향지시등을 켜면 안내가 취소됩니다. "스마트 차로 변경·회전"이 켜져 있어야 합니다. "감속": 지점에 닿기 전에 가속을 멈춰 회전은 "내비 회전 속도", 갈림길은 도로 제한 속도, 유턴과 목적지는 20 km/h로 맞추며, 시작할 때 "○○ 감속"이라고 말합니다. "차로 + 감속"은 둘 다 합니다. 이 차는 브레이크를 걸 수 없어 타력으로만 줄어듭니다.</translation>
     </message>
     <message>
+        <source>Lane Centering Correction</source>
+        <translation>차로 가운데 맞추기</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Bring the car slowly to the middle of its lane.&lt;/b&gt;&lt;br&gt;&lt;br&gt;On straight roads this car keeps about 14 cm left of the middle. From 45 km/h, with both lane lines in view, openpilot measures that and moves the car over about 20 seconds. "Half" moves it 5-7 cm at most, to see on the road how it feels; "On" all the way. It lets go for the turn signal, lane changes, turns, your hand on the wheel and right bends, where the car already keeps right.</source>
+        <translation>&lt;b&gt;차를 차로 가운데로 천천히 옮깁니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;이 차는 직선에서 가운데보다 약 14cm 왼쪽으로 달립니다. 45km/h부터 두 차선이 다 보이면 위치를 재서 약 20초에 걸쳐 옮깁니다. "절반"은 최대 5~7cm만 옮겨 느낌을 먼저 볼 때, "켬"은 가운데까지 옮길 때 씁니다. 깜빡이, 차로 변경, 회전, 핸들을 잡을 때와 이미 오른쪽으로 붙는 오른쪽 커브에서는 보정을 뺍니다.</translation>
+    </message>
+    <message>
+        <source>Camera Lens Position</source>
+        <translation>카메라 렌즈 위치</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;How far the comma's front lens sits from the middle of the windshield, right of it positive, left of it negative.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"Lane Centering Correction" counts from the lens. Measure from the lens to the left and to the right edge of the windshield: half the difference is this number. Measure again whenever the comma has been fixed anew.</source>
+        <translation>&lt;b&gt;콤마 앞쪽 렌즈가 앞유리 가운데에서 떨어진 거리입니다. 오른쪽이면 +, 왼쪽이면 -입니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;"차로 가운데 맞추기"는 렌즈를 기준으로 잽니다. 렌즈에서 앞유리 왼쪽 끝과 오른쪽 끝까지 재서 그 차이의 절반을 넣으세요. 콤마를 다시 붙이면 다시 재야 합니다.</translation>
+    </message>
+    <message>
+        <source>Half</source>
+        <translation>절반</translation>
+    </message>
+    <message>
+        <source> cm</source>
+        <translation> cm</translation>
+    </message>
+    <message>
         <source>Remembered Turn Starts</source>
         <translation>회전 시작 위치 기억</translation>
     </message>

@@ -560,7 +560,12 @@ struct EquinoxNavi @0xb057204d7deadf3f {
   phoneFrozen @37 :Bool;
 }
 
-struct CustomReserved15 @0xbd443b539493bc68 {
+# Equinox custom: bringing the car to the middle of its lane (equinox_lane_centre.py), from controlsd on each model frame
+struct EquinoxLaneCentre @0xbd443b539493bc68 {
+  state @0 :UInt8;  # 0 off, 1 measuring, 2 holding the last value, 3 paused (blinker, lane change, turn, driver, no lines)
+  offset @1 :Float32;  # m, the car left of the lane's middle, smoothed, as last measured
+  learned @2 :Float32;  # m/s^2, right positive
+  accel @3 :Float32;  # m/s^2, added to the model's curvature now
 }
 
 struct CustomReserved16 @0xfc6241ed8877b611 {
