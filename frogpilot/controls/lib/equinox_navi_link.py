@@ -67,22 +67,32 @@ INCIDENT_TYPE_MIN = 90    # camType from here on (accident, roadworks) comes fro
 
 
 class EquinoxNaviCameras:
-  """Says that the phone is linked but its camera data is missing, and that it is there."""
+  """Says that the phone is linked but its camera data is missing or stands still, and that it is there."""
 
   def __init__(self):
     self.last_t = None
     self.works = False     # TMAP has sent something in this drive
     self.told = False      # since the last long loss of the link
     self.told_once = False
+    self.frozen = False
     self.dist = 0.         # driven with the link and without anything from TMAP
     self.linked_s = 0.
     self.silent_s = 0.
 
-  def update(self, now, linked, v_ego, cam_type, section_dist, bump_dist, road_limit):
-    """linked: a fresh packet is behind the equinoxNavi values. Returns "no_cameras", then "cameras" when they come,
-    else None."""
+  def update(self, now, linked, v_ego, cam_type, section_dist, bump_dist, road_limit, frozen=False):
+    """linked: a fresh packet is behind the equinoxNavi values. frozen: the phone keeps sending one old packet
+    (equinox_navi_freeze). Returns "no_cameras" or "frozen", then "cameras" when they come, else None."""
     dt = 0. if self.last_t is None else min(max(now - self.last_t, 0.), 0.5)
     self.last_t = now
+    if frozen:
+      if self.frozen:
+        return None
+      # what TMAP sent before proves nothing any more: judge it anew once the packets change again
+      self.frozen = self.told_once = True
+      self.works = self.told = False
+      self.dist = self.linked_s = self.silent_s = 0.
+      return "frozen"
+    self.frozen = False
     if self.works:
       return None
     if not linked:

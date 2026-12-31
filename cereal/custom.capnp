@@ -551,6 +551,10 @@ struct EquinoxNavi @0xb057204d7deadf3f {
   # The road limit as the phone sent it, 30 while it sends none. Only tells whether its TMAP part works
   # (equinox_navi_link.EquinoxNaviCameras), never a speed to drive: it can stay at one value for kilometres.
   phoneRoadLimit @36 :Int16;
+
+  # The phone keeps sending one old packet while the car moves, or packets that cannot be read (equinox_navi_freeze.py):
+  # the camera, section and bump fields are empty then, the turn fields are left as they are.
+  phoneFrozen @37 :Bool;
 }
 
 struct CustomReserved15 @0xbd443b539493bc68 {

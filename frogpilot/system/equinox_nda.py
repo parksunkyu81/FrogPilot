@@ -36,6 +36,7 @@ from openpilot.common.params import Params
 
 from openpilot.frogpilot.controls.lib.equinox_auto_turn_control import AUTO_DECEL_FALLBACK, AutoTurnControl, DEFAULT_MODE, \
   DEFAULT_SPEED_TURN, DEFAULT_TURN_END, NO_LIMIT_KPH, STALE_S as ATC_STALE_S, auto_decel_rate
+from openpilot.frogpilot.system.equinox_navi_freeze import NaviFreeze
 from openpilot.frogpilot.system.equinox_navi_reconnect import NaviReconnect, SWEEP_PACE_S, Wifi, sweep_targets
 
 try:
@@ -291,6 +292,7 @@ class RoadLimitSpeedServer:
     self.lock = threading.Lock()
     self.remote_addr = None
     self.apilot = None   # latest TmapNda apilot not yet consumed by main()
+    self.freeze = NaviFreeze()
 
     self.remote_gps_addr = None
 
@@ -545,6 +547,8 @@ class RoadLimitSpeedServer:
       self.active = 0
 
   def get_limit_val(self, key, default=None):
+    if self.freeze.frozen:
+      return default   # the camera or section of a packet that stands still has long been passed
     road_limit = self.json_road_limit
     if isinstance(road_limit, dict) and key in road_limit:
       return road_limit[key]
@@ -873,6 +877,9 @@ def fill_navi(msg, server, turn_guide, route_map, now, link_retry=0):
   if turn_memory_state is not None:
     msg.turnMemoryStart, msg.turnMemoryDist = turn_memory_state(now)
   turn_guide.fill(msg)
+  msg.phoneFrozen = server.freeze.wrong(now, server.last_rx, server.last_updated)
+  if msg.phoneFrozen:
+    msg.sdiDescr = ""
   if route_map is not None:
     route_map.fill(msg, now)
 
@@ -928,6 +935,9 @@ def main():
 
           with server.lock:
             apilot, server.apilot = server.apilot, None
+          change = server.freeze.update(now, apilot, v_ego)
+          if change is not None:
+            server.link_log.event('payload_' + change, kph=round(v_ego * 3.6, 1))
           for name, fn in (("auto turn", lambda: turn_guide.update(now, apilot, v_ego, steering_pressed, steering_torque, steering_angle_deg)),
                            ("section log", lambda: section_log.update(now, apilot, server.json_road_limit, v_ego)),
                            ("route map", lambda: route_map is not None and route_map.update(now, apilot, v_ego))):

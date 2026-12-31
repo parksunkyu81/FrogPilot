@@ -605,10 +605,10 @@ class SelfdriveD:
       # a drive that never had the phone only matters to what needs it
       if state in ("lost", "back") or (state is not None and (atc or camera)):
         frogpilot_alerts.append(equinox_navi_link_alert(state, atc, camera))
-      # linked, but the phone's camera data is missing
+      # linked, but the phone's camera data is missing or stands still
       linked = 0. <= navi.lastPacketAgeS < LINKED_S and time.monotonic() - self.sm.recv_time['equinoxNavi'] < LINKED_S
       state = self.equinox_navi_cameras.update(time.monotonic(), linked, CS.vEgo, navi.camType, navi.sectionLeftDist, navi.bumpLeftDist,
-                                               navi.phoneRoadLimit)
+                                               navi.phoneRoadLimit, navi.phoneFrozen)
       if state is not None:
         frogpilot_alerts.append(equinox_navi_link_alert(state, atc, camera))
     # Equinox custom: lifting the pedal is not enough for the camera ahead, the driver has to brake (10 Hz)
