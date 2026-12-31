@@ -263,6 +263,24 @@ def user_soft_disable_alert(alert_text_2: str) -> AlertCallbackType:
     return UserSoftDisableAlert(alert_text_2)
   return func
 
+# Equinox custom: shifting out of D to park is no emergency. All 172 gear alarms in the logs up to 2026-12-31 came at 1.4 km/h or less.
+# Only the alert changes: openpilot disengages as before, and from this speed up the alarm stays.
+EQUINOX_PARKING_SPEED = 2. / 3.6  # m/s
+
+def equinox_parking(CP: car.CarParams, CS: car.CarState) -> bool:
+  return CP.carFingerprint == "CHEVROLET_EQUINOX_CC" and abs(CS.vEgo) < EQUINOX_PARKING_SPEED
+
+def wrong_gear_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  if equinox_parking(CP, CS):
+    # Nothing at all: N is passed on the way to R, which has its own chime. LOWEST, so it covers no other alert
+    return Alert("", "", AlertStatus.normal, AlertSize.none, Priority.LOWEST, VisualAlert.none, AudibleAlert.none, 0.)
+  return user_soft_disable_alert("Gear not D")(CP, CS, sm, metric, soft_disable_time, personality)
+
+def reverse_gear_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  if equinox_parking(CP, CS):
+    return EngagementAlert(AudibleAlert.disengage)
+  return ImmediateDisableAlert("Reverse Gear")
+
 def startup_master_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   branch = get_short_branch()  # Ensure get_short_branch is cached to avoid lags on startup
   if "REPLAY" in os.environ:
@@ -1029,7 +1047,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.wrongGear: {
-    ET.SOFT_DISABLE: user_soft_disable_alert("Gear not D"),
+    ET.SOFT_DISABLE: wrong_gear_alert,
     ET.NO_ENTRY: NoEntryAlert("Gear not D"),
   },
 
@@ -1202,7 +1220,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "",
       AlertStatus.normal, AlertSize.full,
       Priority.LOWEST, VisualAlert.none, AudibleAlert.none, .2, creation_delay=0.5),
-    ET.USER_DISABLE: ImmediateDisableAlert("Reverse Gear"),
+    ET.USER_DISABLE: reverse_gear_alert,
     ET.NO_ENTRY: NoEntryAlert("Reverse Gear"),
   },
 
