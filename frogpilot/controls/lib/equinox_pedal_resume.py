@@ -31,7 +31,10 @@ still zero pedal through its feedforward, and the pedal comes back as soon as th
 """
 import numpy as np
 
-MIN_SPEED_MS = 10. / 3.6
+# Until 2026-12-31 this was 10 km/h, so a press let go while rolling just under it still wound up. 00000062 1432 s, brake released at
+# 8.8 km/h: command 0.15 -> 0.53 in 1.2 s with the pedal still on its way, then 2.6 m/s^2. Replay: command 0.39, 2.1 m/s^2.
+# 00000064 558, 1456 and 2724 s no longer jump. Launches start from a stop, far under this.
+MIN_SPEED_MS = 8.5 / 3.6
 PEDAL_ON = 0.001      # pedal units
 CAUGHT_UP = 0.01      # pedal units under the request
 RISE_EPS = 1e-4       # pedal units; the slowest limited rise is about 0.002 per 25 Hz step

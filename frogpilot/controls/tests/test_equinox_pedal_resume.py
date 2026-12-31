@@ -44,6 +44,18 @@ def test_launches_are_unchanged():
   assert not any(run(EquinoxPedalResume(), ramp(1.), v=MIN_SPEED_MS - 0.1))
 
 
+def test_a_press_let_go_just_under_10_kph_counts():
+  r = EquinoxPedalResume()
+  up = ramp(1.2)
+  assert all(run(r, up[:50], v=8.8 / 3.6))
+  assert all(run(r, up[50:], v=8.1 / 3.6))     # 00000062 1432 s: the car slows on while the pedal comes back
+
+
+def test_a_launch_that_passes_the_speed_does_not_start_it():
+  r = EquinoxPedalResume()
+  assert not any(r.update(True, i * DT * 2., p, 1., DT) for i, p in enumerate(ramp(2.)))
+
+
 def test_new_press_starts_again():
   r = EquinoxPedalResume()
   run(r, [0.1] * 50)
