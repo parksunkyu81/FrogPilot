@@ -86,5 +86,33 @@ def test_waits_from_where_the_car_is_after_a_press():
   assert r.update(1., -0.2, 21 * KPH, False, DT) == 0.
 
 
+def test_nothing_builds_up_while_the_car_stands():
+  """00000069 1637 s: the command went 0.20 -> 0.55 in 2 s at a stop, where it does not reach the pedal."""
+  before, after = (drive(w, 0., lambda t: 1.2, seconds=2., delay=5.)[0] for w in (False, True))   # delay: the car never moves
+  assert before[-1] - before[50] > 0.15
+  assert after[-1] - after[100] < 0.01
+  assert after[-1] >= 0.25 * 1.2      # the feedforward is still there
+
+
+def test_the_integrator_still_goes_down_at_a_stop():
+  r = EquinoxResponseWait()
+  assert r.update(-0.3, 0., 0.5 * KPH, False, DT) == pytest.approx(-0.3)
+  assert r.update(0.5, 0.8, 0.5 * KPH, False, DT) == pytest.approx(-0.3)
+
+
+def test_a_launch_waits_from_where_the_car_is():
+  r = EquinoxResponseWait()
+  assert r.update(1.2, 0., 0.9 * KPH, False, DT) == 0.
+  errors = [r.update(1.2, 0., 3. * KPH, False, DT) for _ in range(300)]
+  assert errors == sorted(errors) and errors[0] < 0.05
+  assert errors[-1] == pytest.approx(1.2, rel=0.01)     # a car that does not follow is still filled in
+
+
+def test_a_plan_rising_while_rolling_slowly_waits():
+  """00000069 4026 s: the brake let go at 1.1 km/h, the plan rose and the command with it before the car answered."""
+  before, after = (drive(w, 4., rise, seconds=1.5, delay=5.)[0][-1] for w in (False, True))
+  assert after < before - 0.02
+
+
 def test_launches_are_unchanged():
   assert EquinoxResponseWait().update(1.2, 0., MIN_SPEED_MS - 0.1, False, DT) == pytest.approx(1.2)

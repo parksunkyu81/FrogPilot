@@ -21,7 +21,11 @@ hands over the pedal the plan needs at once, but the integrator added the same a
 00000050 919 s: command 0.28 -> 0.41 in 0.8 s while the car had not answered yet, then 1.8 m/s^2 at 921 s. 0000004e 296 and
 306 s: the command also peaked at 0.41, the car at 1.6 and 1.2 m/s^2. The integrator now compares the car with the plan as
 the car can follow it, RESPONSE_TAU_S behind. What the car still misses after that is filled in as before. A plan under
-zero counts at once, so easing off is not later, and launches under MIN_SPEED_MS are unchanged.
+zero counts at once, so easing off is not later.
+
+Launches wait as well. Under PEDAL_MIN_SPEED_MS the command is not sent to the pedal at all (the standstill launch pedal has its own
+level), so the integrator may only go down there. 00000069 1637-1639 s: command 0.20 -> 0.55 with the car standing, all of it on the
+pedal as soon as the car rolled, then 2.7 m/s^2; 295 and 3946 s the same. From there up to MIN_SPEED_MS it waits for the car as above.
 
 pedal_is_empty is the same at the other end: the car cannot brake, so a plan under its coast is never met and the integrator
 kept going down with the pedal long at zero. 00000042 607-615 s: command -0.98 behind a slower lead, then the lead pulled away
@@ -35,6 +39,7 @@ import numpy as np
 # 8.8 km/h: command 0.15 -> 0.53 in 1.2 s with the pedal still on its way, then 2.6 m/s^2. Replay: command 0.39, 2.1 m/s^2.
 # 00000064 558, 1456 and 2724 s no longer jump. Launches start from a stop, far under this.
 MIN_SPEED_MS = 8.5 / 3.6
+PEDAL_MIN_SPEED_MS = 1. / 3.6   # carcontroller's EQUINOX_PEDAL_MIN_SPEED
 PEDAL_ON = 0.001      # pedal units
 CAUGHT_UP = 0.01      # pedal units under the request
 RISE_EPS = 1e-4       # pedal units; the slowest limited rise is about 0.002 per 25 Hz step
@@ -117,8 +122,11 @@ class EquinoxResponseWait:
     """The acceleration error for the integrator, never larger than the plan's own and never of the other sign.
     held: the pedal is still on its way (the two classes above), so the car's answer has not started."""
     error = a_target - a_ego
-    if v_ego < MIN_SPEED_MS:
-      self.expected = a_target
+    if v_ego < PEDAL_MIN_SPEED_MS:
+      self.expected = min(a_target, a_ego)
+      return min(error, 0.)
+    if self.expected is None and v_ego < MIN_SPEED_MS:
+      self.expected = a_target   # taken over while rolling slowly: only what the plan adds from here on waits
     elif self.expected is None or held:
       self.expected = min(a_target, a_ego)
     else:
