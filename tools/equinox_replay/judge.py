@@ -27,7 +27,7 @@ from config import CACHE
 from drive import Drive, available
 from score import find_turns, runs
 
-VERSION = 7
+VERSION = 8
 DIR = os.path.join(CACHE, "judge")
 LEAD_S = 1.               # signal on this long before the car starts to turn
 OFF_S = 3.                # signal off this long after the turn at the latest
@@ -35,7 +35,7 @@ OVER_KPH = 5.
 HEARD_S, HEARD_M = 3., 150.
 DOWNHILL = np.radians(-1.5)
 LOST_S, SAME_POINT_M = 5., 15.              # an instruction lost for less than this (equinox_atc.REARM_S) and back at the same point is the same one
-PROMPT_TURN = 2
+PROMPT_TURN = 2, 3            # frogpilotPlan.equinoxAtcPromptKind: a turn, a turn at a remembered corner
 PROCESSES = 3              # a long drive takes about 0.5 GB
 MATCH = {"latch": 99., "cap": 98.}          # below it a drive's verdicts are marked "재생 정확도 낮음"
 SHIFT_S, SHIFT_M = .2, 5.                   # a smaller change between two codes is not listed
@@ -161,7 +161,7 @@ def judge_turn(x, d, r, car, q, same_code):
 
   # prompt
     side_now, kind, pt = r.plan[:, P["prompt"]].astype(int), r.plan[:, P["kind"]].astype(int), x.plan_t
-    shown = np.where(kind == PROMPT_TURN, side_now, 0)
+    shown = np.where(np.isin(kind, PROMPT_TURN), side_now, 0)
     rise = np.flatnonzero((shown > 0) & (shown != np.r_[0, shown[:-1]]))
     said = [int(shown[i]) for i in rise if window[0] <= pt[i] <= min(window[1], end)]          # the next turn's prompt can follow at once
     numbers["prompts"] = len(said)
