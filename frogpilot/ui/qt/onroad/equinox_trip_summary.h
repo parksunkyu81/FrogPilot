@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include <QPoint>
 #include <QString>
 #include <QStringList>
@@ -19,6 +21,8 @@ inline QString equinoxDpfLeft(int minutes) {
 // off (the car is usually switched off within ten seconds of P). Gone at once in any
 // other gear, under an alert, or with a tap until the next P. The totals are
 // frogpilotCarState.equinoxTrip* (frogpilot/controls/lib/equinox_trip.py).
+// Below the rows the driver can rate the drive with 1 to 5 stars (frogpilot/ui/equinox_drive_rating.h): only after some driving on openpilot,
+// and never asked for with a sound or a window of its own. Not touched, the drive stays not rated.
 class EquinoxTripSummary : public QWidget {
 public:
   EquinoxTripSummary(QWidget *parent, QWidget *sidebar);
@@ -50,8 +54,17 @@ private:
   void present();
   int rowHeight() const;    // lower while the memories' lines or the filter's notice stand below the rows
   int noticeHeight() const { return trip_.dpf_on ? NOTICE_H : 0; }
+  int ratingHeight() const { return ratingShown() ? RATING_H : 0; }
+  bool ratingShown() const;
+  bool inPark() const;      // right now, not at the last frame
+  QRect ratingRect() const;
+  QRect starRect(int star) const;   // 1 to 5
+  QRect clearRect() const;
+  void rate(int stars);     // 0 takes it back
+  void drawRating(QPainter &p);
 
   static constexpr int NOTICE_H = 68;   // leave the engine on: the filter regenerates
+  static constexpr int RATING_H = 108;  // the stars
 
   static bool on_screen_;
   static QPoint bottom_centre_;   // global, null until the HUD has been drawn
@@ -64,6 +77,11 @@ private:
   EquinoxAutoSwitch auto_;
   QStringList values_, week_, month_;
   int won_per_liter_ = 0;
+  std::string route_;             // the drive the stars are for
+  int stars_ = 0;                 // as on the disk, 0 not rated
+  bool save_failed_ = false;
+  double openpilot_ms_ = 0.0;     // moving with openpilot steering or on the pedal
+  double updated_at_ = 0.0;
   bool was_started_ = false;
   bool equinox_ = false;
   bool parked_ = false;

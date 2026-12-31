@@ -24,6 +24,7 @@ import cases
 import causes
 import drivecode
 import judge
+import rating
 import rerun
 import ship
 from cases import CAR_CODE
@@ -161,6 +162,7 @@ def brief(moments, note, base=None):
     lines += ["## 이 주행들 뒤에 들어간 수정 (새것이 위)", *(f"- {c}" for c in commits)]
     lines += [f"- 주행 {r}: 위에서 {after[g]}개가 이 주행 뒤에 들어갔다." for r, g in dict.fromkeys((m["route"][:8], m["git"]) for m in moments) if g in after]
     lines += ["원인이 이 가운데 하나로 이미 고쳐졌으면 다시 고치지 말고 그 커밋을 적는다.", ""]
+  lines += rating.brief([m["route"] for m in moments])
   if note:
     lines += ["## 사용자가 덧붙인 말", note, ""]
   lines += [

@@ -25,7 +25,7 @@ button:hover { background: #2f2f2f; }
 .drive { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; }
 .drive:hover { background: var(--surface); }
 .drive[aria-selected=true] { background: var(--raised); box-shadow: inset 3px 0 0 var(--s1); }
-.drive b { font-size: 18px; font-weight: 600; align-self: center; grid-row: span 2; }
+.drive b { font-size: 18px; font-weight: 600; align-self: center; grid-row: span 3; }
 .drive small { grid-column: 1; }
 .day { color: var(--ink-2); font-size: 12px; padding: 10px 10px 3px; }
 
@@ -68,6 +68,12 @@ main canvas, #info canvas, dialog canvas { width: 100%; display: block; }
 .part b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 #own { display: block; margin-top: 8px; color: var(--ink-2); font-size: 12px; }
 #own input { width: 82px; padding: 3px 6px; margin-left: 6px; }
+.drive .rated { color: #ffc400; letter-spacing: 1px; }
+.drive .rated.none, #rating-stars.none { color: var(--ink-2); letter-spacing: 0; }
+#rating-stars { font-size: 26px; line-height: 1.25; letter-spacing: 3px; color: #ffc400; }
+#rating-stars.none { font-size: 15px; }
+#rating-note { color: var(--ink-2); font-size: 12px; }
+#rating-rows b { font-weight: 600; }
 #trip-rows { display: grid; grid-template-columns: auto 1fr; gap: 0; margin: 0; }
 #trip-rows dt, #trip-rows dd { margin: 0; padding: 5px 0; line-height: 22px; border-top: 1px solid var(--line); }
 #trip-rows dt:first-of-type, #trip-rows dd:first-of-type { border-top: 0; }

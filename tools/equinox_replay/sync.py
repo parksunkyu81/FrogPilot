@@ -14,6 +14,7 @@ import threading
 import time
 
 import device
+import rating
 from config import CACHE, DEVICE_LOGS, RLOGS, SEGMENT_RE, VIDEO_DIR, local_rlogs, local_videos
 
 LOG, VIDEO = "rlog.zst", "qcamera.ts"
@@ -87,8 +88,9 @@ def forget(segments):
 
 class Sync:
   """Looks what is new on the comma 3 and brings it here, in a thread of its own. state is what the window shows."""
-  def __init__(self, arrived=lambda replaced: None):
+  def __init__(self, arrived=lambda replaced: None, rated=lambda: None):
     self.arrived = arrived          # called when a drive is complete, with the segments that had been here in part
+    self.rated = rated              # called when the driver has rated a drive, or changed a rating
     self.state = {"step": "idle", "host": None, "driving": False, "error": None, "note": None, "checked": None,
                   "on_device": 0, "drives": 0, "segments": 0, "bytes": 0, "sizes": [], "done": 0, "total": 0, "speed": 0, "drive": 0, "drive_count": 0}
     self.files = []
@@ -127,6 +129,9 @@ class Sync:
       if search:
         self.state["error"] = "콤마3를 찾지 못했습니다. 콤마3가 켜져 있고 이 PC와 같은 와이파이(또는 핫스팟)에 있는지 확인해 주세요."
       return
+    # At every look: a drive can be rated, or rated anew, after its logs were copied
+    if not found["driving"] and rating.fetch(found["host"]):
+      self.rated()
     there = on_device(found["host"], names)
     self.files = missing(there)
     sizes = {}

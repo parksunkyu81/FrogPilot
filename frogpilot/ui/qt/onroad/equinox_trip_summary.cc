@@ -10,6 +10,7 @@
 
 #include "common/timing.h"
 #include "selfdrive/ui/ui.h"
+#include "frogpilot/ui/equinox_drive_rating.h"
 #include "frogpilot/ui/frogpilot_ui.h"
 
 static constexpr int PAD = 30;
@@ -28,6 +29,12 @@ static constexpr double PARK_DELAY_MS = 1000.0;    // not for a P that is only p
 static constexpr double AFTER_OFF_MS = 30000.0;
 static constexpr float MIN_DISTANCE_M = 50.0f;     // not in P before setting off
 static constexpr float MIN_FUEL_L = 0.005f;
+
+// The rating: only for a drive that openpilot had a part in
+static constexpr float RATE_DISTANCE_M = 1000.0f;
+static constexpr double RATE_OPENPILOT_MS = 60000.0;
+static constexpr int STAR_W = 120;                 // a finger's width and more
+static constexpr int CLEAR_W = 150;
 
 static const char *const ROWS[] = {"총 운행 시간", "정지 시간", "운행 시간", "주행 거리", "연비", "연료비", "퓨얼컷", "브레이크 /10km", "DPF 재생"};
 static constexpr int N_ROWS = 9;
@@ -108,6 +115,9 @@ void EquinoxTripSummary::updateState() {
     if (!was_started_) {
       trip_ = Trip();
       parked_ = dismissed_ = false;
+      openpilot_ms_ = 0.0;
+      route_.clear();
+      stars_ = 0;
     }
     off_since_ = -1.0;
     equinox_ = frogpilotUIState()->frogpilot_scene.frogpilot_toggles.value(QLatin1String("equinox_hud")).toBool();
@@ -129,7 +139,12 @@ void EquinoxTripSummary::updateState() {
       const uint64_t now_ns = nanos_monotonic();
       if (started_ns > 0 && now_ns > started_ns) trip_.total_s = static_cast<int>((now_ns - started_ns) / 1000000000ULL);
 
-      const bool parked = sm["carState"].getCarState().getGearShifter() == cereal::CarState::GearShifter::PARK;
+      const auto car_control = fpsm["carControl"].getCarControl();
+      if (was_started_ && !sm["carState"].getCarState().getStandstill() && (car_control.getLatActive() || car_control.getLongActive())) {
+        openpilot_ms_ += std::min(now - updated_at_, 1000.0);
+      }
+
+      const bool parked = inPark();
       if (parked && !parked_) park_since_ = now;
       if (!parked) dismissed_ = false;
       parked_ = parked;
@@ -144,6 +159,7 @@ void EquinoxTripSummary::updateState() {
     shown = parked_ && off_since_ >= 0.0 && now - off_since_ < AFTER_OFF_MS;
   }
   was_started_ = s.scene.started;
+  updated_at_ = now;
 
   shown &= equinox_ && !dismissed_ && trip_.distance_m >= MIN_DISTANCE_M;
   if (shown) present();
@@ -153,12 +169,37 @@ void EquinoxTripSummary::updateState() {
 
 int EquinoxTripSummary::rowHeight() const {
   const int rows = std::max(1, static_cast<int>(values_.size()));
-  return std::min(ROW_H, (MAX_H - HEAD_H - COLUMN_H - static_cast<int>(auto_.lines.size()) * LINE_H - noticeHeight()) / rows);
+  return std::min(ROW_H, (MAX_H - HEAD_H - COLUMN_H - static_cast<int>(auto_.lines.size()) * LINE_H - noticeHeight() - ratingHeight()) / rows);
+}
+
+bool EquinoxTripSummary::inPark() const {
+  return (*uiState()->sm)["carState"].getCarState().getGearShifter() == cereal::CarState::GearShifter::PARK;
+}
+
+bool EquinoxTripSummary::ratingShown() const {
+  // One given at a stop before stays in sight
+  return !route_.empty() && (stars_ > 0 || (trip_.distance_m >= RATE_DISTANCE_M && openpilot_ms_ >= RATE_OPENPILOT_MS));
+}
+
+QRect EquinoxTripSummary::ratingRect() const { return QRect(0, height() - noticeHeight() - RATING_H, width(), RATING_H); }
+QRect EquinoxTripSummary::starRect(int star) const { return QRect(PAD + LABEL_W + (star - 1) * STAR_W, ratingRect().top(), STAR_W, RATING_H); }
+QRect EquinoxTripSummary::clearRect() const { return QRect(width() - PAD - CLEAR_W, ratingRect().top(), CLEAR_W, RATING_H); }
+
+void EquinoxTripSummary::rate(int stars) {
+  save_failed_ = !equinox_drive_rating::save(route_, stars, trip_.distance_m / 1000.0f);
+  if (!save_failed_) stars_ = stars;
+  update();
 }
 
 void EquinoxTripSummary::present() {
   // Read once per showing: the price is only changed in the settings
-  if (!isVisible()) won_per_liter_ = params_.getInt("EquinoxFuelPrice");
+  if (!isVisible()) {
+    won_per_liter_ = params_.getInt("EquinoxFuelPrice");
+    // loggerd's: kept after the ignition goes off, until the next drive
+    route_ = params_.get("CurrentRoute");
+    stars_ = equinox_drive_rating::read(route_);
+    save_failed_ = false;
+  }
 
   const QStringList values = valuesOf(trip_, won_per_liter_);
 
@@ -176,7 +217,7 @@ void EquinoxTripSummary::present() {
   }
   changed |= values != values_;
   values_ = values;
-  const int h = HEAD_H + COLUMN_H + values_.size() * rowHeight() + auto_.lines.size() * LINE_H + noticeHeight();
+  const int h = HEAD_H + COLUMN_H + values_.size() * rowHeight() + auto_.lines.size() * LINE_H + noticeHeight() + ratingHeight();
   if (h != height()) setFixedSize(BOX_W, h);
 
   const int left = sidebar_->isVisible() ? sidebar_->width() : 0;
@@ -191,10 +232,67 @@ void EquinoxTripSummary::present() {
 }
 
 void EquinoxTripSummary::mousePressEvent(QMouseEvent *event) {
+  // The stars count in P only: this can be up for a frame after the gear has changed
+  if (ratingShown() && ratingRect().contains(event->pos()) && (!uiState()->scene.started || inPark())) {
+    for (int star = 1; star <= 5; star++) {
+      if (starRect(star).contains(event->pos())) rate(star);
+    }
+    if (stars_ > 0 && clearRect().contains(event->pos())) rate(0);
+    event->accept();   // beside a star: nothing, and the summary stays
+    return;
+  }
+
   dismissed_ = true;
   on_screen_ = false;
   setVisible(false);
   event->accept();   // not HomeWindow's sidebar toggle
+}
+
+static QPainterPath starPath(const QPointF &centre, double radius) {
+  QPolygonF points;
+  for (int i = 0; i < 10; i++) {
+    const double r = i % 2 == 0 ? radius : 0.42 * radius, angle = M_PI * i / 5.0;
+    points << centre + QPointF(r * std::sin(angle), -r * std::cos(angle));
+  }
+  QPainterPath path;
+  path.addPolygon(points);
+  path.closeSubpath();
+  return path;
+}
+
+void EquinoxTripSummary::drawRating(QPainter &p) {
+  const QRect band = ratingRect();
+  const QColor gold(255, 196, 0), grey(201, 206, 211);
+  auto text = [&p](const QRect &r, int size, const QColor &color, const QString &s, int flags) {
+    QFont f("Noto Sans KR");
+    f.setPixelSize(size);
+    f.setStyleName("Bold");
+    p.setFont(f);
+    p.setPen(color);
+    p.drawText(r, flags, s);
+  };
+
+  p.fillRect(band, QColor(28, 32, 38));
+  p.fillRect(QRect(0, band.top(), width(), 2), QColor(255, 255, 255, 45));
+  text(QRect(PAD, band.top() + 8, LABEL_W, 52), 36, Qt::white, "주행 평가", Qt::AlignLeft | Qt::AlignVCenter);
+  text(QRect(PAD, band.top() + 58, LABEL_W, 40), 26, save_failed_ ? QColor(255, 110, 90) : stars_ > 0 ? QColor(124, 255, 124) : grey,
+       save_failed_ ? "저장하지 못했습니다" : stars_ > 0 ? QString("%1점 저장됨").arg(stars_) : QString("별을 눌러 주세요"), Qt::AlignLeft | Qt::AlignVCenter);
+
+  for (int star = 1; star <= 5; star++) {
+    const QPainterPath path = starPath(QRectF(starRect(star)).center() + QPointF(0, 3), 42.0);
+    const bool on = star <= stars_;
+    p.setPen(QPen(on ? gold : QColor(150, 156, 163), 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(on ? QBrush(gold) : QBrush(Qt::NoBrush));
+    p.drawPath(path);
+  }
+  p.setBrush(Qt::NoBrush);
+
+  if (stars_ > 0) {
+    const QRect button = clearRect().adjusted(0, 24, 0, -20);
+    p.setPen(QPen(QColor(110, 116, 123), 2));
+    p.drawRoundedRect(button, 12, 12);
+    text(button, 28, grey, "지우기", Qt::AlignCenter);
+  }
 }
 
 void EquinoxTripSummary::paintEvent(QPaintEvent *event) {
@@ -232,16 +330,17 @@ void EquinoxTripSummary::paintEvent(QPaintEvent *event) {
   cell(month_left, PERIOD_W, HEAD_H, COLUMN_H, "이번 달");
 
   const int row_h = rowHeight();
+  const int value_size = std::min(40, row_h * 4 / 5);   // smaller only where the stars, the memories and the filter come together
   for (int i = 0; i < N_ROWS && i < values_.size(); i++) {
     const int top = HEAD_H + COLUMN_H + i * row_h;
     p.fillRect(QRect(PAD, top, width() - 2 * PAD, 2), QColor(255, 255, 255, 45));
-    p.setFont(font(34));
+    p.setFont(font(std::min(34, value_size)));
     p.setPen(grey);
     p.drawText(QRect(PAD, top, LABEL_W, row_h), Qt::AlignLeft | Qt::AlignVCenter, ROWS[i]);
-    p.setFont(font(40));
+    p.setFont(font(value_size));
     p.setPen(value_colors[i]);
     cell(trip_left, TRIP_W, top, row_h, values_[i]);
-    p.setFont(font(36));
+    p.setFont(font(std::min(36, value_size)));
     p.setPen(QColor(225, 228, 231));
     cell(week_left, PERIOD_W, top, row_h, week_[i]);
     cell(month_left, PERIOD_W, top, row_h, month_[i]);
@@ -258,6 +357,8 @@ void EquinoxTripSummary::paintEvent(QPaintEvent *event) {
     p.setPen(line.state == "on" ? QColor(124, 255, 124) : line.state == "ended" ? QColor(255, 185, 15) : QColor(225, 228, 231));
     p.drawText(QRect(trip_left, top, width() - trip_left - PAD, LINE_H), Qt::AlignLeft | Qt::AlignVCenter, line.text);
   }
+
+  if (ratingShown()) drawRating(p);
 
   if (trip_.dpf_on) {
     const QRect notice(PAD, height() - NOTICE_H + 4, width() - 2 * PAD, NOTICE_H - 14);

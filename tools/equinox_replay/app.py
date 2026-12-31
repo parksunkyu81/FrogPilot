@@ -36,6 +36,7 @@ import judge
 import limits
 import mapdata
 import problems
+import rating
 import rerun
 import score
 import sync
@@ -114,6 +115,7 @@ class Work:
     self.results, self.atc = [], {}
     self.memory = None          # turn_memory.window()
     self.memory_state = {"busy": False, "error": None}
+    self.ratings = rating.last()             # {route: the driver's stars, and what the drive had more of than others}
     self.brakes = brake_places.last()        # brake_places.window(): the one from before until the drives are looked through
     self.version = 0
     self.lock = threading.Lock()
@@ -127,6 +129,12 @@ class Work:
   def arrived(self, replaced):
     """A drive came in from the comma 3."""
     self.stale |= replaced
+    self.start()
+
+  def rated(self):
+    """The comma 3 had a new or another rating: the stars at once, the comparison when it is worked out."""
+    self.ratings = rating.last()
+    self.version += 1
     self.start()
 
   def run(self):
@@ -160,6 +168,7 @@ class Work:
           self.state["error"] = f"읽지 못한 구간 {len(failed)}개. 첫 번째: {failed[0]}"
       self.health()                 # first: a problem of the car is told at once
       self.check_atc()
+      self.compare_ratings()
       self.trips()
       self.dpf()
       self.turn_memory()
@@ -173,6 +182,13 @@ class Work:
   def update(self):
     self.results = score.score_all()
     self.version += 1
+
+  def compare_ratings(self):
+    """What the rated drives had more of than others. After the turns: they count, too."""
+    found = rating.work(self.results, self.atc, lambda done, total: self.state.update(step="운전자 평가 비교", done=done, total=total))
+    if found != self.ratings:
+      self.ratings = found
+      self.version += 1
 
   def trips(self):
     """The trip summaries, so that a drive opens with its own at once."""
@@ -279,7 +295,7 @@ class Work:
 work = Work()
 jobs = fix.Jobs()
 asking = why.Ask()
-comma = sync.Sync(work.arrived)
+comma = sync.Sync(work.arrived, work.rated)
 LOOK = 180.                 # [s] between two quiet looks for new drives
 
 
@@ -310,7 +326,8 @@ async def drives(_):
   have = set()
   for seg in local_videos():
     have.add(seg.rsplit("--", 1)[0])
-  small = [{k: v for k, v in r.items() if k not in ("windows",)} | {"video": r["route"] in have, "atc": brief(work.atc.get(r["route"]))}
+  small = [{k: v for k, v in r.items() if k not in ("windows",)} | {"video": r["route"] in have, "atc": brief(work.atc.get(r["route"])),
+                                                                           "rating": work.ratings.get(r["route"])}
            for r in work.results]
   return packed({"version": work.version, "state": work.state, "drives": small,
                  "parts": {k: {"name": n, "weight": w} for k, (n, w, _) in score.PARTS.items()},

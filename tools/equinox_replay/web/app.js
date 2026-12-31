@@ -28,6 +28,24 @@ const cache = new Map();                // overlay per segment
 let front = $("va"), rear = $("vb");
 let lastTick = 0, wantSeek = null, drawn = null;
 
+// *** the driver's rating ***
+const starText = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+function showRating() {
+  const s = R && R.rating, c = s && s.compare, rows = $("rating-rows");
+  $("rating-stars").textContent = s ? starText(s.stars) : "평가하지 않음";
+  $("rating-stars").className = s ? "" : "none";
+  $("rating-stars").setAttribute("aria-label", s ? `별 5개 중 ${s.stars}개` : "평가하지 않음");
+  const day = (t) => { const d = new Date(t * 1000); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${wall(t, 0, false)}에 평가`; };
+  $("rating-note").textContent = !s ? "나쁘다는 뜻이 아닙니다. 주행을 마치고 P에서 별을 누르면 여기에 나옵니다."
+    : [s.time ? day(s.time) : "", s.part ? `${s.km.toFixed(1)}km까지 달리고 매긴 평가` : "", c ? "" : "비교할 주행이 아직 모자랍니다"].filter(Boolean).join(" · ");
+  rows.replaceChildren();
+  if (!c) return;
+  const more = c.rows.filter((r) => r.more), who = c.basis === "good" ? `별 4~5개 주행 ${c.n}개` : `비슷한 속도의 주행 ${c.n}개`;
+  rows.append(el("p", {}, more.length ? `${who}보다 많았던 것 (10km마다)` : `${who}보다 눈에 띄게 많았던 것이 없습니다.`));
+  for (const r of more) rows.append(el("div", { class: "metric" }, el("span", {}, r.name), el("span", {}, el("b", {}, `${r.value.toFixed(1)}번`), ` / ${r.usual.toFixed(1)}번`)));
+  if (more.length) rows.append(el("p", {}, el("small", {}, "먼저 살펴볼 곳입니다. 평가의 원인이라는 뜻은 아닙니다.")));
+}
+
 // *** list of drives ***
 async function loadDrives() {
   app = await (await get("/api/drives")).json();
@@ -42,6 +60,7 @@ async function loadDrives() {
     box.append(el("button", { class: "drive", role: "option", "data-route": r.route, "aria-selected": D && D.route === r.route, onclick: () => openDrive(r.route) },
       el("span", {}, r.start ? r.label.slice(11) : r.route.slice(0, 8)),
       el("b", {}, r.total === null ? "-" : r.total.toFixed(0)),
+      el("small", { class: "rated" + (r.rating ? "" : " none") }, r.rating ? starText(r.rating.stars) : "평가 없음"),
       el("small", {}, `${r.km.toFixed(1)}km` + (r.atc ? driveCheck(r.atc) : "") + (r.total === null ? " · 2km 미만" : "") + (r.video ? "" : " · 영상 없음"))));
   }
   if (D) { R = app.drives.find((r) => r.route === D.route) || R; showScore(); loadCheck(D.route); loadTrip(D.route); loadBrakes(D.route); }
@@ -126,6 +145,7 @@ function showScore() {
     box.append(row);
   }
   $("own-score").value = D && own[D.route] !== undefined ? own[D.route] : "";
+  showRating();
   showList();
 }
 

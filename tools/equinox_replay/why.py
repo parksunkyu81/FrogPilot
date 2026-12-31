@@ -20,6 +20,7 @@ import cases
 import causes
 import events
 import fix
+import rating
 import score
 from config import CACHE
 from drive import Drive, available
@@ -239,6 +240,7 @@ def brief(m, note, seen):
     lines += ["## 그 앞에 바뀐 것 (시각 기준 초)", *(f"- {dt:+.1f}: {text}" for dt, text in seen["changes"]), ""]
   if seen["found"]:
     lines += ["## 재생기가 로그에서 자동으로 찾은 후보 (답이 아닐 수 있다)", *(f"- {x['name']}: {x['text']}" + ({True: " (기준 넘음)", False: " (기준에는 못 미침)", None: ""}[x["over"]]) + (f", 이 주행에서 모두 {x['count']}번" if x["count"] else "") for x in seen["found"]), ""]
+  lines += rating.brief([m["route"]])
   if commits:
     lines += [f"## 이 주행 뒤에 들어간 수정 {after.get(m['git'], len(commits))}개 (새것이 위)", *(f"- {c}" for c in commits[:40]), "원인이 이 가운데 하나로 이미 고쳐졌으면 그 커밋을 적는다.", ""]
   lines += [
