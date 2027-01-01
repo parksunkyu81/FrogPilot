@@ -35,7 +35,7 @@ MAX_CHANGES = 16
 MAX_TURNS = 80                 # of the AI
 SOURCES = ("code", "setting", "car", "nav", "driver", "unknown")
 SURE = ("high", "middle", "low")
-PARTS = {"CAUSE": "cause", "PROOF": "proof", "FIX": "fix", "CHECK": "check"}
+PARTS = {"CAUSE": "cause", "PROOF": "proof", "FIX": "fix", "GAIN": "gain", "CHECK": "check"}      # GAIN: only analysis.py asks for it
 
 # a state of the car that breaks no rule: the limits of states(). The command of this car stays between -0.5 and +0.4 m/s² (drives 54-61)
 FORCE_S = 1.                   # [s] steering force at its maximum. Shorter is common in any turn in town
@@ -261,7 +261,7 @@ def split(text):
   """The parts of the AI's answer: {source, sure, cause, proof, fix, check}. Without the labels all of it is the cause."""
   out, now = {"source": "unknown", "sure": "low"}, None
   for line in text.strip().splitlines():
-    k = re.match(r"\W*(SOURCE|SURE|CAUSE|PROOF|FIX|CHECK)\W*?:(?:\*\*)?\s*(.*)", line)
+    k = re.match(r"\W*(SOURCE|SURE|CAUSE|PROOF|FIX|GAIN|CHECK)\W*?:(?:\*\*)?\s*(.*)", line)
     if k and k.group(1) in ("SOURCE", "SURE"):
       word, known = re.match(r"\W*(\w*)", k.group(2)).group(1).lower(), SOURCES if k.group(1) == "SOURCE" else SURE
       now = None

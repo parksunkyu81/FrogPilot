@@ -6,12 +6,15 @@
            time and the code it looked at.
   today()  the findings of an answer with the scenes they name as they are now: only a scene that is a problem in the list can go on to an
            AI fix (fix.py), so a low rating alone changes no code.
+  worth()  which of them the window shows: only what can be changed and should help. Of the 6 findings of drive 0000006d four said themselves
+           that there is nothing to change, and the fix of one of these changed nothing (2027-01-01).
 
   python analysis.py 0000004c        the text the AI would get
 """
 import os
 import re
 import sys
+import time
 
 import numpy as np
 
@@ -32,6 +35,9 @@ MAX_FINDINGS = 6
 MAX_LISTED = 60                # scenes in the text to the AI
 NEAR_S = 1.                    # [s] the AI may round the time of a scene
 HANDS = ("brake", "gas", "launch", "steer", "curve")      # of rating.INDICATORS: what the driver did himself
+DOABLE = ("code", "setting")     # of why.SOURCES: what the owner or an AI fix can change
+NOTHING = re.compile(r"고칠 것(은|이)?\s*없|지금은[^.]{0,30}(고치|바꾸)지 않")      # a FIX that says to change nothing
+NO_GAIN = re.compile(r"\W*(없음|없다|모름|알 수 없)")
 CASES = {"open": "남은 문제", "again": "다시 발생", "checking": "수정됨, 확인 중", "solved": "해결됨", "limit": "코드로 못 고침", "gone": "지금은 문제 목록에 없음"}
 
 
@@ -132,7 +138,8 @@ def brief(f, note, before=(), params=None):
     "## 쓸 수 있는 명령", "Bash로는 아래 명령만 된다. `&&`나 `|`, `>` 없이 그대로 쓴다. 파일은 Read, Grep, Glob으로 읽는다. 파일을 고치거나 만들 수 없다.",
     f"- `python {fix.TOOL} look {name} <시각> --back 20 --forward 5 --step 1 --atc` : 그때 차가 본 것과 한 것. `--step 0.2`로 자세히 볼 수 있다. `--atc`는 내비 회전의 신호, 상한, 안내.", "",
     "## 순서", "1. 지표에서 평소보다 나쁜 것과, 여러 번 나오거나 심한 문제를 고른다. 운전자가 직접 표시한 장면과 사용자가 묻는 것이 먼저다. 2. 고른 문제마다 대표 장면 2~3개를 look으로 본다. 장면을 모두 볼 필요는 없다. "
-    "3. 그 값을 만든 코드를 찾아 읽고(차 코드는 frogpilot/, selfdrive/controls/, opendbc_repo/opendbc/car/gm/) 로그의 값과 맞는지 확인한다.", "",
+    "3. 그 값을 만든 코드를 찾아 읽고(차 코드는 frogpilot/, selfdrive/controls/, opendbc_repo/opendbc/car/gm/) 로그의 값과 맞는지 확인한다. "
+    "4. 고칠 방법을 정하고, 그 방법이면 그 장면의 값이 어떻게 달라지는지 로그의 값으로 계산해 본다. 다른 장면이 나빠지지 않는지도 본다.", "",
     "## 지킬 것", "- 해결책도 이 규칙 안에서 제안한다: 페달 최대 0.85, 1km/h 미만 페달 금지, 브레이크와 MAIN 일시정지 규칙은 그대로, 페달을 갑자기 완전히 떼지 않음, 항상 D로 달림, 판다 안전 코드는 건드리지 않음. 이 차는 브레이크를 스스로 밟지 못한다.",
     "- .claude/skills/equinox-auto-analyze/requirements.md에 사용자의 요구가 있다.", "- git, 콤마3 접속은 하지 않는다. CLAUDE.md의 세션 시작 절차도 따르지 않는다.",
     "- 점수나 별점이 낮다는 것만으로 고칠 것을 만들지 않는다. 로그의 장면으로 확인한 것만 쓴다. 문제가 없으면 없다고 쓴다.",
@@ -140,12 +147,16 @@ def brief(f, note, before=(), params=None):
     "## 마지막 글", "한국어로 쉽고 짧게, 아래 이름표를 줄 맨 앞에 그대로 써서 이 순서로만 쓴다. 다른 글은 쓰지 않는다.",
     "SUMMARY: 이 주행이 어땠는지. 좋았던 것과 문제를 세 문장 이내로",
     *(["ANSWER: 사용자가 묻거나 덧붙인 말에 대한 답"] if note else []),
-    f"그다음 찾은 것마다 아래를 한 묶음씩, 중요한 것부터 {MAX_FINDINGS}개까지. 원인이 같은 장면은 한 묶음으로 모은다. 찾은 것이 없으면 묶음을 쓰지 않는다.",
+    f"그다음 지금 고치면 확실히 나아질 것만 아래를 한 묶음씩, 중요한 것부터 {MAX_FINDINGS}개까지. 묶음은 그대로 수정 작업으로 넘어간다. 원인이 같은 장면은 한 묶음으로 모은다.",
+    "다음을 모두 만족할 때만 묶음을 쓴다: 원인을 로그와 코드로 확인했다. 원인이 차 코드나 설정이다. 위 규칙 안에서 바꿀 곳과 방법이 정해져 있다. 나아지는 정도를 로그의 값으로 말할 수 있다.",
+    "다음은 묶음으로 쓰지 않는다: 차의 한계, 내비나 노면, 모델이 잘못 본 것, 운전자의 뜻, 원인을 모르는 것, '되풀이되면 그때 고친다'처럼 지금은 바꾸지 않을 것. 중요하면 SUMMARY에 한 마디만 쓴다. "
+    "'AI가 봤지만 고치지 못함'이라고 적힌 장면은 그때와 다른 방법과 새 근거가 있을 때만 쓴다. 하나도 없으면 묶음을 쓰지 않는다. 없는 것이 정상일 때가 많으니 억지로 만들지 않는다.",
     "FINDING: 한 줄 제목",
-    "SOURCE: code(차 코드), setting(설정이 취향과 다름), car(차의 한계: 조향 힘, 브레이크 없음), nav(내비, 노면, 모델이 잘못 봄), driver(운전자가 다르게 가려 함), unknown 중 하나",
-    "SURE: high, middle, low 중 하나", "SCENES: 이 원인에 해당하는 위 목록의 장면을 `종류 시각`으로 쉼표로 나눠 쓴다. 예: `gas 1030.6, gas 1212.0`. 원인이 같다고 확인했거나 그렇게 볼 근거가 있는 것만",
+    "SOURCE: code(차 코드)나 setting(설정이 취향과 다름) 중 하나",
+    "SURE: 원인과 효과가 모두 확실한 정도. high, middle, low 중 하나. low는 화면에 나오지 않는다", "SCENES: 이 원인에 해당하는 위 목록의 장면을 `종류 시각`으로 쉼표로 나눠 쓴다. 예: `gas 1030.6, gas 1212.0`. 원인이 같다고 확인했거나 그렇게 볼 근거가 있는 것만",
     "CAUSE: 원인. 두 문장 이내", "PROOF: 근거가 된 로그의 값과 시각, 코드의 파일과 줄. 네 줄 이내",
-    "FIX: 개선할 방법. 코드면 파일과 함수, 설정이면 이름과 값. 고칠 것이 없으면 그 이유", "CHECK: 고친 뒤 재생기나 다음 주행에서 무엇을 보면 되는지. 한 문장"]
+    "FIX: 개선할 방법. 코드면 파일과 함수, 설정이면 이름과 값",
+    "GAIN: 고치면 그 장면에서 무엇이 얼마나 나아지는지. 로그의 값으로 계산한 숫자를 넣어 한 문장", "CHECK: 고친 뒤 재생기나 다음 주행에서 무엇을 보면 되는지. 한 문장"]
   return "\n".join(lines)
 
 
@@ -170,7 +181,7 @@ def named(text, moments):
 
 
 def split(text, moments):
-  """{summary, reply, findings: [{title, source, sure, cause, proof, fix, check, scenes}]}. Without the labels all of it is the summary."""
+  """{summary, reply, findings: [{title, source, sure, cause, proof, fix, gain, check, scenes}]}. Without the labels all of it is the summary."""
   head, *blocks = re.split(r"^\W*FINDING\W*?:(?:\*\*)?", text.strip(), flags=re.M)
   parts, now = {"SUMMARY": [], "ANSWER": []}, "SUMMARY"
   for line in head.splitlines():
@@ -182,7 +193,7 @@ def split(text, moments):
     title, _, rest = b.partition("\n")
     label = re.compile(r"^\W*SCENES\W*?:(.*)$", re.M)
     at = label.search(rest)
-    findings.append({"title": title.strip(" *`#")[:120], **why.split(label.sub("", rest)), "scenes": named(at.group(1), moments) if at else []})
+    findings.append({"title": title.strip(" *`#")[:120], "gain": "", **why.split(label.sub("", rest)), "scenes": named(at.group(1), moments) if at else []})
   return {"summary": "\n".join(parts["SUMMARY"]).strip()[:4000], "reply": "\n".join(parts["ANSWER"]).strip()[:4000], "findings": findings}
 
 
@@ -226,7 +237,8 @@ class Ask(why.Ask):
 # *** an answer, as things are now ***
 
 def today(answer, found):
-  """The answer with the case each of its scenes has now. found: cases.sort()."""
+  """The answer with the case each of its scenes has now. found: cases.sort(). tried: an AI fix has looked at the scene since, in vain."""
+  asked = time.strftime("%Y%m%d-%H%M%S", time.localtime(answer.get("ended") or 0.))       # like the id of a fix (fix.Jobs.start)
   by_kind = {p["id"]: [*p["moments"], *p["aside"]] for p in found}
   by_key = {m["key"]: m for p in by_kind.values() for m in p}
   def one(s):
@@ -234,8 +246,23 @@ def today(answer, found):
     m = by_key.get(key)
     state = m["case"] if m else "gone" if s["key"] else None
     return s | ({"key": key, "from": m["from"], "to": m["to"]} if m else {}) | {
-      "case": state, "open": state in cases.COUNTED, "word": causes.WHY[m["reason"]][0] if state == "limit" and m.get("reason") in causes.WHY else CASES.get(state, "")}
+      "case": state, "open": state in cases.COUNTED, "tried": bool(m and m.get("looked") and (m.get("job") or "") > asked), "word": causes.WHY[m["reason"]][0] if state == "limit" and m.get("reason") in causes.WHY else CASES.get(state, "")}
   return answer | {"findings": [x | {"scenes": [one(s) for s in x["scenes"]]} for x in answer.get("findings") or []]}
+
+
+def worth(x):
+  """Should the window show this finding of today()? Only when something can be changed now and the AI is fairly sure that it helps."""
+  if x["source"] not in DOABLE or x["sure"] == "low" or NOTHING.search(x.get("fix") or "") or not x.get("fix"):
+    return False
+  if "gain" in x and (not x["gain"] or NO_GAIN.match(x["gain"])):      # an answer from before 2027-01-01 has no gain
+    return False
+  return any(s["open"] and not s["tried"] for s in x["scenes"])
+
+
+def shown(answer, found):
+  """today() with only the findings that are worth a change. The file in the cache keeps all of them."""
+  now = today(answer, found)
+  return now | {"findings": [x for x in now["findings"] if worth(x)]}
 
 
 def older(answer, f):

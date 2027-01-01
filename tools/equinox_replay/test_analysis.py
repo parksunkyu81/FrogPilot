@@ -1,6 +1,7 @@
 """python test_analysis.py: what of an AI's words about a drive is matched to its scenes, kept, and may go on to an AI fix (analysis.py). No logs, no AI."""
 import os
 import tempfile
+import time
 
 import analysis
 import cases
@@ -38,6 +39,7 @@ SCENES: gas 100.0, 200.4, `track 100.0`, gas 999.0
 CAUSE: 명령이 작다.
 PROOF: 100.0에 명령 0.03
 FIX: equinox_launch.py
+GAIN: 0.4초 빨라진다
 CHECK: 가스 횟수
 FINDING: 핸들
 SOURCE: driver
@@ -50,9 +52,9 @@ def test_the_answer_is_split_and_its_scenes_are_found():
   a = analysis.split(ANSWER, [moment("gas", 100.), moment("gas", 200.), moment("steer", 100.1)])
   assert a["summary"] == "무난했다.\n가스를 자주 밟았다." and a["reply"] == "앞차 때문이다."
   one, two = a["findings"]
-  assert (one["title"], one["source"], one["sure"], one["cause"], one["check"]) == ("출발이 늦다", "code", "middle", "명령이 작다.", "가스 횟수")
+  assert (one["title"], one["source"], one["sure"], one["cause"], one["gain"], one["check"]) == ("출발이 늦다", "code", "middle", "명령이 작다.", "0.4초 빨라진다", "가스 횟수")
   assert [(s["kind"], s["t"], s["key"] is not None) for s in one["scenes"]] == [("gas", 100., True), ("gas", 200., True), ("track", 100., False), ("gas", 999., False)]
-  assert (two["source"], two["scenes"]) == ("driver", [])
+  assert (two["source"], two["gain"], two["scenes"]) == ("driver", "", [])
 
 
 def test_words_without_labels_are_the_summary():
@@ -67,6 +69,36 @@ def test_only_an_open_problem_can_go_on_to_a_fix():
   assert [(s["case"], s["open"]) for s in scenes] == [("open", True), ("checking", False), ("limit", False), ("gone", False), (None, False)]
   assert scenes[2]["word"] == "조향 힘 한계" and scenes[0]["from"] == 99.
   assert "case" not in answer["findings"][0]["scenes"][0]                    # what was kept stays as it was
+
+
+def finding(scene="gas 100.0", **parts):
+  return "FINDING: 글\n" + "\n".join(f"{k}: {v}" for k, v in ({"SOURCE": "code", "SURE": "middle", "SCENES": scene, "CAUSE": "글", "FIX": "equinox_launch.py", "GAIN": "0.4초"} | parts).items() if v)
+
+
+def seen(text, now, ended=1e9, drop=()):
+  """How many findings of the answer the window shows."""
+  a = {"key": ROUTE, "ended": ended, **analysis.split(text, [moment("gas", 100.), moment("gas", 200.)])}
+  a["findings"] = [{k: v for k, v in x.items() if k not in drop} for x in a["findings"]]
+  return len(analysis.shown(a, now)["findings"])
+
+
+def test_only_what_can_be_changed_and_helps_is_shown():
+  now = listed(moment("gas", 100.), moment("gas", 200., "checking"))
+  assert seen(finding(), now) == seen(finding(SOURCE="setting", SURE="high"), now) == 1
+  for source in ("car", "nav", "driver", "unknown"):
+    assert seen(finding(SOURCE=source, SURE="high"), now) == 0
+  for parts in ({"SURE": "low"}, {"FIX": ""}, {"GAIN": ""}, {"GAIN": "알 수 없다"}, {"FIX": "고칠 것 없음. 차의 한계다."}, {"FIX": "한 번뿐이라 지금은 고치지 않는다. 되풀이되면 본다."}):
+    assert seen(finding(**parts), now) == 0, parts
+  assert seen(finding("gas 200.0"), now) == seen(finding("gas 777.0"), now) == 0        # fixed already, no scene of the list
+  assert seen(finding(FIX="지금은 0.2초 뒤에 켜는데 바로 켠다"), now) == 1
+  assert seen(finding(GAIN=""), now, drop=("gain",)) == 1                               # an answer from before the gain was asked for
+
+
+def test_what_a_fix_tried_in_vain_is_not_shown_again():
+  tried = listed(moment("gas", 100., looked=True, job="20270101-134235"))
+  at = lambda day: time.mktime((2027, 1, day, 12, 0, 0, 0, 0, -1))
+  assert seen(finding(), tried, at(1)) == 0
+  assert seen(finding(), tried, at(2)) == 1                                             # the AI knew of it and has another way
 
 
 def test_a_bad_rating_alone_opens_nothing():
@@ -103,6 +135,7 @@ def test_the_text_for_the_ai():
   text = analysis.brief(f, "왜 느렸나?")
   assert "gas 200.0: 글 (심함)" in text and "gas 300.0" not in text and "해결됨 1번" in text
   assert "왜 느렸나?" in text and "ANSWER:" in text and "별 2개" in text and "평가만으로 값을 바꾸지 않는다" in text
+  assert "GAIN:" in text and "unknown 중 하나" not in text
   assert "ANSWER:" not in analysis.brief(f, "")
 
 

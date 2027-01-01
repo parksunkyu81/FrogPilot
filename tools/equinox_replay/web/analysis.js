@@ -124,24 +124,24 @@ function drawAnswer(a, now) {
   return [el("div", { class: "answer" }, el("h3", {}, "AI가 본 이 주행"), el("p", { class: "an-when" }, [`${day(a.ended)}에 분석`, code && code + "를 보고 씀", took ? `${took}분 걸림` : ""].filter(Boolean).join(" · ")),
     ...(stale.length && now ? [el("p", { class: "low" }, stale.join(". ") + ". 다시 분석하면 지금 것으로 봅니다.")] : []),
     el("p", {}, ...rich(a.summary || "")), ...(a.reply ? [el("h4", {}, "물은 것: " + (a.note || "")), el("p", {}, ...rich(a.reply))] : [])),
-    ...(a.findings.length ? [el("h3", {}, `찾은 것 ${a.findings.length}가지`)] : [el("p", {}, el("small", {}, "따로 고칠 것을 찾지 못했습니다."))]), ...a.findings.map((x, i) => drawFinding(x, `${a.ended}-${i}`, now))];
+    ...(a.findings.length ? [el("h3", {}, `고치면 나아질 것 ${a.findings.length}가지`)] : [el("p", { class: "an-none" }, "지금 고쳐서 나아질 것은 없습니다. 차의 한계나 내비, 운전자의 뜻이 원인인 것과 효과가 확실하지 않은 것은 표시하지 않습니다.")]), ...a.findings.map((x, i) => drawFinding(x, `${a.ended}-${i}`, now))];
 }
 
-const fixNote = (x) => ["앞선 AI 분석 (맞는지 확인하고 쓸 것): " + x.title, "원인: " + x.cause, x.fix && "해결책: " + x.fix, x.proof && "근거: " + x.proof].filter(Boolean).join("\n");
+const fixNote = (x) => ["앞선 AI 분석 (맞는지 확인하고 쓸 것): " + x.title, "원인: " + x.cause, x.fix && "해결책: " + x.fix, x.gain && "예상 효과: " + x.gain, x.proof && "근거: " + x.proof].filter(Boolean).join("\n");
 function drawFinding(x, id, now) {
   const open = x.scenes.filter((s) => s.open), keys = open.map((s) => s.key), code = x.source === "code", busy = (AN.jobs || []).find((j) => RUN.includes(j.step) || j.step === "ready");
   const mine = (AN.jobs || []).filter((j) => j.moments.some((m) => keys.includes(m.key) || x.scenes.some((s) => s.key === m.key)));
   const box = el("div", { class: "finding" }, el("h4", {}, x.title, chip("", SOURCE[x.source]), chip(x.sure, SURELY[x.sure])),
     ...(x.scenes.length ? [el("div", { class: "scenes" }, ...x.scenes.map(sceneChip))] : []),
-    el("p", {}, ...rich(x.cause)), ...(x.fix ? [el("p", { class: "solution" }, ...rich(x.fix))] : []), ...(x.check ? [el("p", {}, el("i", {}, "확인할 것"), ...rich(x.check))] : []),
+    el("p", {}, ...rich(x.cause)), ...(x.fix ? [el("p", { class: "solution" }, ...rich(x.fix))] : []), ...(x.gain ? [el("p", {}, el("i", {}, "나아지는 것"), ...rich(x.gain))] : []), ...(x.check ? [el("p", {}, el("i", {}, "확인할 것"), ...rich(x.check))] : []),
     ...(x.proof ? [fold("p" + id, "근거", () => [el("p", {}, ...rich(x.proof))])] : []));
   if (mine.length) box.append(el("p", {}, el("i", {}, "AI 수정"), ...mine.slice(0, 2).map((j) => el("button", { class: "scene", onclick: () => $("analysis-jobs").scrollIntoView({ behavior: "smooth" }) }, `${when(j)} ${j.steps}`))));
-  if (!now) return box;
-  if (!keys.length) { box.append(el("p", {}, el("small", {}, x.scenes.length ? "이미 고쳤거나 코드로 못 고치는 장면으로 나뉘어 AI 수정은 맡길 수 없습니다." : "문제 목록의 장면과 이어지지 않아 AI 수정은 맡길 수 없습니다."))); return box; }
-  const go = el("button", { class: code ? "main" : "", onclick: (e) => startFix(e.target, x, keys) }, `장면 ${keys.length}개 AI 수정 맡기기`);
+  if (!now || !keys.length) return box;
+  if (!code) { box.append(el("p", {}, el("small", {}, "설정으로 바꿀 일입니다. 차의 설정에서 직접 바꿔 주세요."))); return box; }
+  const go = el("button", { class: "main", onclick: (e) => startFix(e.target, x, keys) }, `장면 ${keys.length}개 AI 수정 맡기기`);
   go.disabled = !!busy;
   box.append(el("div", { class: "row" }, go, el("button", { title: "문제점 화면에서 장면과 덧붙일 말을 고친 뒤 직접 맡깁니다", onclick: () => toFix(keys, fixNote(x)) }, "골라서 맡기기"),
-    ...(busy ? [el("small", {}, busy.step === "ready" ? "앞 결과를 아래에서 먼저 적용하거나 버려 주세요." : "AI가 앞의 것을 고치는 중입니다.")] : code ? [] : [el("small", {}, x.source === "unknown" ? "AI는 원인을 확실히 찾지 못했습니다." : "AI는 원인이 차 코드가 아니라고 보았습니다.")])));
+    ...(busy ? [el("small", {}, busy.step === "ready" ? "앞 결과를 아래에서 먼저 적용하거나 버려 주세요." : "AI가 앞의 것을 고치는 중입니다.")] : [])));
   return box;
 }
 

@@ -787,7 +787,7 @@ def analysis_data(route):
   facts, found = drive_facts(route)
   now, answers = analysing.read(route), analysing.all(route)
   return {"facts": facts, "scenes": analysis.told_before(facts, asking), "now": now if now and now["step"] != "done" else None, "error": now and now.get("error"),
-          "answers": [analysis.today(a, found) | {"older": analysis.older(a, facts), "log": []} for a in answers]}
+          "answers": [analysis.shown(a, found) | {"older": analysis.older(a, facts), "log": []} for a in answers]}
 
 
 async def analysis_one(request):
