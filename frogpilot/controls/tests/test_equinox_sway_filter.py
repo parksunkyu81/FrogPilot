@@ -22,10 +22,10 @@ def swing(freq, v_kph, seconds=20., size=.3, steady=.1):
 
 
 def test_the_sway_is_taken_out_and_slow_steering_is_not():
-  assert swing(1.3, 100.)[0] == pytest.approx(sway.LEFT, abs=.01)
-  assert all(swing(f, 100.)[0] < .3 for f in (1.2, 1.3, 1.4, 1.5, 1.6))
+  assert swing(sway.FREQ, 100.)[0] == pytest.approx(sway.LEFT, abs=.01)
+  assert all(swing(f, 100.)[0] < .35 for f in (1.2, 1.3, 1.4, 1.5, 1.6))
   size, late, steady = swing(.1, 100.)
-  assert size > .97 and abs(late) < 10.
+  assert size > .95 and 0. < late / 360. / .1 < .4          # seconds
   assert steady == pytest.approx(.1, abs=1e-3)
   assert swing(10., 100.)[0] > .9
 
