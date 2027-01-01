@@ -29,7 +29,7 @@ private:
   QDateTime read_;
 };
 
-// What the two memories with the setting Auto are doing, as frogpilot/controls/lib/equinox_auto_switch.py words it in
+// What the memories with the setting Auto are doing, as frogpilot/controls/lib/equinox_auto_switch.py words it in
 // /data/log/equinox/auto_switch.json. For the trip summary in P
 struct EquinoxAutoSwitch {
   struct Line {

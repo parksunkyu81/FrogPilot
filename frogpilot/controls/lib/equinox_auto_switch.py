@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Equinox custom: turns the two memories On and back to Log Only by itself (docs/equinox/auto_switch_design.md).
+"""Equinox custom: turns the memories On and back to Log Only by itself (docs/equinox/auto_switch_design.md).
 
   places  equinox_brake_places.py, EquinoxBrakePlaces    where the driver brakes, a cue for engine braking
   turns   equinox_turn_memory.py, EquinoxTurnMemory      where the car begins its navigation turns
+  cameras equinox_camera_memory.py, EquinoxCameraMemory  the speed cameras, for when the phone tells none
 
-Both settings have a fourth value, Auto. With it the memory only writes down what it would have done until enough of that was right on new
+The settings have a fourth value, Auto. With it the memory only writes down what it would have done until enough of that was right on new
 drives; then it is used. While it is used, the times the driver undid it are counted, and too many of them end it again. Off, Log Only and
 On are the driver's own choice: nothing here changes them.
 
@@ -13,7 +14,7 @@ Changes come only with the ignition off, so they count from the next drive, and 
 Every line the memories log carries gen, a number that goes up with each change here. So only what happened since the last change counts. The
 time would not do: the comma 3 starts many drives with a clock of July 2025.
 
-/data/log/equinox/auto_switch.json holds {places: {...}, turns: {...}, lines: [[name, text, state]]}; lines is what the screens show.
+/data/log/equinox/auto_switch.json holds {places: {...}, turns: {...}, cameras: {...}, lines: [[name, text, state]]}; lines is what the screens show.
 
 It runs as a thread of frogpilot_process, like equinox_trip_history.py: openpilot refuses to engage while a managed process that should run
 does not. If the thread stops, everything stays as it was last decided; without the file, Auto is Log Only.
@@ -26,10 +27,10 @@ LOG_DIR = os.getenv("EQUINOX_LOG_DIR", "/data/log/equinox")
 STATE = "auto_switch.json"
 
 OFF, LOG, ON, AUTO = range(4)      # the settings
-FEATURES = ("places", "turns")
-PARAMS = {"places": "EquinoxBrakePlaces", "turns": "EquinoxTurnMemory"}
-LOGS = {"places": "brake_places.jsonl", "turns": "turn_memory.jsonl"}
-NAMES = {"places": "감속하는 곳 기억", "turns": "회전 위치 기억"}
+FEATURES = ("places", "turns", "cameras")
+PARAMS = {"places": "EquinoxBrakePlaces", "turns": "EquinoxTurnMemory", "cameras": "EquinoxCameraMemory"}
+LOGS = {"places": "brake_places.jsonl", "turns": "turn_memory.jsonl", "cameras": "camera_memory.jsonl"}
+NAMES = {"places": "감속하는 곳 기억", "turns": "회전 위치 기억", "cameras": "카메라 위치 기억"}
 
 # *** places: a cue was right when the driver braked within HIT_S ***
 # The drives of 2026-12-23..29, each knowing only the drives before: 53 % of 229 cues were right. On known roads where the memory did not expect
@@ -53,6 +54,15 @@ TURNS_MADE = 15
 TURNS_SHARE, TURNS_BETTER = .7, 3          # and so many more right with it than without
 TURNS_ACTED, TURNS_UNDONE = 10, 3          # of the turns it started: the driver pushed the car back, or there was no turn. Replay: 1 of 25
 TURNS_SHARE_ON = .5                        # used, fewer right than this end it, too
+
+# *** cameras: a remembered camera ahead is right when the phone, working, shows one with the same limit at the same place ***
+# The drives of 2026-12-20..31, each knowing only the drives before: 62 of 71 were right. At the other 9 the car turned off before the camera,
+# which the phone knew from its route. Never another limit, never a camera passed that the phone did not show. With the remembered places
+# moved 300 m 1 of 49 was right, moved 150 m 5 of 70. The fewest right of 12 in a row were 7.
+# The same is counted in Log Only and On: it needs the phone to work, and then the memory is not used.
+CAMERAS_SEEN = 12
+CAMERAS_SHARE, CAMERAS_SHARE_ON = .75, .5  # to begin; used, fewer right than this end it
+CAMERAS_WRONG, CAMERAS_WRONG_ON = 1, 3     # of those another limit, or passed and not there: at most so many to begin; so many end it
 
 AGAIN = 2                  # after it was ended once, so many times as much is asked for
 ENDED_MAX = 2              # ended so often it stays Log Only, until the setting is touched
@@ -116,7 +126,20 @@ def count_turns(events, on, times=1):
           "works": len(made) >= need and good >= TURNS_SHARE * need and good - without >= TURNS_BETTER}
 
 
-COUNT = {"places": count_places, "turns": count_turns}
+def count_cameras(events, on, times=1):
+  seen = [e for e in events if e["event"] == "camera" and e["mode"] == (ON if on else LOG)]
+  need = CAMERAS_SEEN * times
+  some = seen[-(CAMERAS_SEEN if on else need):]
+  good = sum(e["phone"] == e["limit"] for e in some)
+  wrong = sum(e["phone"] != e["limit"] and (e["phone"] is not None or bool(e["passed"])) for e in some)
+  c = {"good": good, "bad": len(some) - good, "undone": len(some) - good, "acted": len(some)}
+  if on:
+    return {**c, "fails": wrong >= CAMERAS_WRONG_ON or len(some) == CAMERAS_SEEN and good < CAMERAS_SHARE_ON * CAMERAS_SEEN}
+  enough = len(seen) >= need
+  return {**c, "undone": 0, "enough": enough, "need": need, "works": enough and good >= CAMERAS_SHARE * need and wrong <= CAMERAS_WRONG * times}
+
+
+COUNT = {"places": count_places, "turns": count_turns, "cameras": count_cameras}
 
 
 # *** the decision ***
@@ -162,7 +185,7 @@ def text(feature, s, usable=True):
   if setting == OFF or c is None:
     return "끔", "off"
   counted = f"맞음 {c['good']}, 헛동작 {c['bad']}"
-  undone = f"되돌림 {c.get('undone', 0)}/{c.get('acted', 0)}"
+  undone = f"{'헛동작' if feature == 'cameras' else '되돌림'} {c.get('undone', 0)}/{c.get('acted', 0)}"
   if setting != AUTO:
     return ("직접 켬", "on") if s["on"] else (f"기록만 ({counted})", "log")
   # The count is that of before a change made just now
@@ -173,7 +196,7 @@ def text(feature, s, usable=True):
   if s["ended"] >= ENDED_MAX:
     return "맞지 않아 기록만", "ended"
   if not usable:
-    return f"기록만, 엔진브레이크 꺼짐 ({counted})", "log"
+    return f"기록만, {'카메라 감속' if feature == 'cameras' else '엔진브레이크'} 꺼짐 ({counted})", "log"
   if c["enough"]:
     return f"효과 부족, 더 기록 ({counted})", "log"
   return f"기록 중 {c['good'] + c['bad']}/{c['need']} ({counted})", "log"
@@ -206,7 +229,7 @@ def generation(feature, folder=None):
 
 
 # frogpilotPlan.equinoxAutoSwitched, one bit each
-TELL = {("places", "on"): 1, ("places", "off"): 2, ("turns", "on"): 4, ("turns", "off"): 8}
+TELL = {("places", "on"): 1, ("places", "off"): 2, ("turns", "on"): 4, ("turns", "off"): 8, ("cameras", "on"): 16, ("cameras", "off"): 32}
 
 
 def to_tell(folder=None):
@@ -219,11 +242,13 @@ NOTICES = {
   2: ("미리 줄이기를 그만합니다", "가스를 자주 밟으셔서 껐습니다"),
   4: ("이제 회전을 제때 시작합니다", "자주 도신 모퉁이에서"),
   8: ("회전 시작을 원래대로 합니다", "기억한 위치가 잘 맞지 않아 껐습니다"),
+  16: ("내비가 멈춰도 카메라에서 줄입니다", "전에 지나간 카메라에서만"),
+  32: ("기억한 카메라는 쓰지 않습니다", "내비와 잘 맞지 않아 껐습니다"),
 }
 
 
 def notice(bits):
-  """The alert's two lines. Both memories changed at once: the first line of each."""
+  """The alert's two lines. Two memories changed at once: the first line of each (of the first two, should all have changed)."""
   said = [lines for bit, lines in NOTICES.items() if bits & bit]
   if len(said) > 1:
     return said[0][0], said[1][0]
@@ -318,7 +343,8 @@ def run(sm, params):
         continue
       started_at = (state.startedMonoTime * 1e-9 or time.monotonic()) if state.started else None
       watch.update(time.monotonic(), started_at, {f: setting_of(params, f) for f in FEATURES},
-                   {"places": int(params.get("EquinoxEngineBrakeLevel") or 0) > 0, "turns": True})
+                   {"places": int(params.get("EquinoxEngineBrakeLevel") or 0) > 0, "turns": True,
+                    "cameras": bool(params.get("EquinoxCamera"))})
     except Exception:
       cloudlog.exception("equinox_auto_switch")
       time.sleep(30)

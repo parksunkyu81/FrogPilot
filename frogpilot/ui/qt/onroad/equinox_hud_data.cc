@@ -12,11 +12,13 @@
 static constexpr uint64_t NDA_MSG_TIMEOUT_NS = 2000000000ULL;
 static constexpr float NDA_LINK_TIMEOUT_S = 6.0f;
 
+static bool ndaAlive(const SubMaster &fpsm) {
+  return fpsm.rcv_frame("equinoxNavi") > 0 && nanos_since_boot() - fpsm.rcv_time("equinoxNavi") <= NDA_MSG_TIMEOUT_NS;
+}
+
 static bool ndaFresh(const SubMaster &fpsm) {
   const float packet_age = fpsm["equinoxNavi"].getEquinoxNavi().getLastPacketAgeS();
-  return fpsm.rcv_frame("equinoxNavi") > 0 &&
-         nanos_since_boot() - fpsm.rcv_time("equinoxNavi") <= NDA_MSG_TIMEOUT_NS &&
-         packet_age >= 0.0f && packet_age < NDA_LINK_TIMEOUT_S;
+  return ndaAlive(fpsm) && packet_age >= 0.0f && packet_age < NDA_LINK_TIMEOUT_S;
 }
 
 // TmapNDA sends a fixed 150 m once a bump's distance reaches 0 (just passed):
@@ -159,6 +161,12 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
     d.sdi_descr.clear();
     d.road_name.clear();
     d.atc_type.clear();
+    // A remembered camera needs no phone (equinox_camera_memory.py): the car slows for it, so its sign shows
+    if (ndaAlive(fpsm) && navi.getCamFromMemory()) {
+      d.cam_type = navi.getCamType();
+      d.cam_limit = navi.getCamLimitSpeed();
+      d.cam_dist = navi.getCamLimitSpeedLeftDist();
+    }
   }
 
   const auto &meta = sm["modelV2"].getModelV2().getMeta();

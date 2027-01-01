@@ -15,7 +15,8 @@ What changed (docs/equinox/hud_port_design.md, section 2.1):
     (0.8.14 AutoTurnControl / AutoTurnControlSpeedTurn / AutoNaviSpeedDecelRate; the turn end is
     0.8.14's default 6 s, and the decel rate is set, not learned: FrogPilot has no coast learner);
   - logs go to /data/log/equinox/.
-equinox_turn_memory.py (where the car really begins its navigation turns: turnMemoryStart) runs here as a thread.
+equinox_turn_memory.py (where the car really begins its navigation turns: turnMemoryStart) runs here as a thread, and so does
+equinox_camera_memory.py (the cameras passed before, put into the camera fields while the phone gives none: camFromMemory).
 With EquinoxAtc off (the default) nothing in driving reads equinoxNavi. With it on, the planner
 caps the cruise speed at atcDesiredSpeed (2, 3) and modeld hands atcType to the lane change
 logic (1, 2); both drop a message older than ATC_MSG_TIMEOUT_S, so if this process dies the car
@@ -55,6 +56,12 @@ try:
 except Exception as e:  # the navigation runs without it
   print("equinox_nda: turn memory unavailable:", e)
   turn_memory_recorder = turn_memory_state = None
+
+try:
+  from openpilot.frogpilot.controls.lib.equinox_camera_memory import recorder as camera_memory_recorder, state as camera_memory_state
+except Exception as e:  # the phone's own cameras work without it
+  print("equinox_nda: camera memory unavailable:", e)
+  camera_memory_recorder = camera_memory_state = None
 
 
 def sec_since_boot():
@@ -880,6 +887,12 @@ def fill_navi(msg, server, turn_guide, route_map, now, link_retry=0):
   msg.phoneFrozen = server.freeze.wrong(now, server.last_rx, server.last_updated)
   if msg.phoneFrozen:
     msg.sdiDescr = ""
+  # Only while the phone gives nothing (equinox_camera_memory.silent). Should its data be back this moment, it counts
+  camera = camera_memory_state(now) if camera_memory_state is not None else None
+  if camera is not None and msg.camLimitSpeedLeftDist <= 0 and msg.sectionLeftDist <= 0 and msg.bumpLeftDist <= 0:
+    msg.camType, msg.camLimitSpeed, msg.camLimitSpeedLeftDist = camera
+    msg.camFromMemory = True
+    msg.sdiDescr = "기억한 카메라"
   if route_map is not None:
     route_map.fill(msg, now)
 
@@ -900,6 +913,8 @@ def main():
       print("equinox_nda: route map unavailable:", e)
   if turn_memory_recorder is not None:
     Thread(target=turn_memory_recorder, name="turn_memory", daemon=True).start()
+  if camera_memory_recorder is not None:
+    Thread(target=camera_memory_recorder, name="camera_memory", daemon=True).start()
   last_sdp_t = -1e9
   carstate_t = -1e9
   v_ego = 0.

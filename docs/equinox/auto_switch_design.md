@@ -3,7 +3,8 @@
 2026-12-30, 사용자 요청: "너가 자동으로 설정해 주고 나는 그 정보만 보면 되지 않아?"
 
 대상은 "자주 감속하는 곳 기억"(`EquinoxBrakePlaces`, `brake_places_design.md`)과 "회전 시작 위치 기억"(`EquinoxTurnMemory`,
-`turn_memory_design.md`)이다. 코드는 `frogpilot/controls/lib/equinox_auto_switch.py`.
+`turn_memory_design.md`)이다. 2027-01-01에 "과속 카메라 위치 기억"(`EquinoxCameraMemory`)이 세 번째로 들어왔다. 그 기준값과 알림은
+`camera_memory_design.md` 3절에 있다. 코드는 `frogpilot/controls/lib/equinox_auto_switch.py`.
 
 ## 1. 하는 일
 
@@ -78,6 +79,6 @@
 
 ## 5. 보이는 곳
 
-- P단 운행 요약 아래 두 줄: "감속하는 곳 기억  기록 중 23/60 (맞음 12, 헛동작 11)". 흰색 기록 중, 초록 켬, 노랑 되돌림.
+- P단 운행 요약 아래 기능마다 한 줄: "감속하는 곳 기억  기록 중 23/60 (맞음 12, 헛동작 11)". 흰색 기록 중, 초록 켬, 노랑 되돌림.
 - PC 재생기: **운행 기록** 위쪽과 **ATC 검사표 → 회전 시작 기억**. 콤마3에서 읽은 그대로다.
-- 설정 화면의 두 기능에 "자동" 단추.
+- 설정 화면의 세 기능에 "자동" 단추.

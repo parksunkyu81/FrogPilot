@@ -897,6 +897,7 @@ SETTING_LABELS = {
   "EquinoxAtcDecelRate": {"name": "Navigation Slowdown Rate", "values": {10: "Auto", 15: "0.15 m/s²", 20: "0.20 m/s²", 25: "0.25 m/s²", 30: "0.30 m/s²", 35: "0.35 m/s²"}},
   "EquinoxTurnMemory": {"name": "Remembered Turn Starts", "values": {0: "Off", 1: "Log Only", 2: "On", 3: "Auto"}},
   "EquinoxCamera": {"name": "Speed Camera Slowdown"},
+  "EquinoxCameraMemory": {"name": "Remembered Speed Cameras", "values": {0: "Off", 1: "Log Only", 2: "On", 3: "Auto"}},
   "EquinoxCamDecelRate": {"name": "Speed Camera Slowdown Rate", "values": {16: "Auto", 17: "0.17 m/s²", 18: "0.18 m/s²", 19: "0.19 m/s²", 20: "0.20 m/s²"}},
   "EquinoxLaunchBoost": {"name": "Comma Pedal Launch Assist"},
   "EquinoxNda": {"name": "TmapNDA Navigation Link"},

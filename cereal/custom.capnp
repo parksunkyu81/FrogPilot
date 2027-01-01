@@ -559,6 +559,10 @@ struct EquinoxNavi @0xb057204d7deadf3f {
   # The phone keeps sending one old packet while the car moves, or packets that cannot be read (equinox_navi_freeze.py):
   # the camera, section and bump fields are empty then, the turn fields are left as they are.
   phoneFrozen @37 :Bool;
+
+  # The phone gives no camera data, and camType, camLimitSpeed and camLimitSpeedLeftDist are of a camera passed on an earlier
+  # drive (equinox_camera_memory.py)
+  camFromMemory @38 :Bool;
 }
 
 # Equinox custom: bringing the car to the middle of its lane (equinox_lane_centre.py), from controlsd on each model frame

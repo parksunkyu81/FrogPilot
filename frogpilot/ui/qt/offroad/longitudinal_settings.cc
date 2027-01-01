@@ -149,6 +149,7 @@ FrogPilotLongitudinalPanel::FrogPilotLongitudinalPanel(FrogPilotSettingsWindow *
     {"CustomCruise", tr("Cruise Interval"), tr("<b>How much your set speed moves with each tap of the + or - cruise button.</b><br><br>Set it to 1 to land on any speed exactly, or higher to get where you are going in fewer taps. When this is 5 or another multiple of 5, a tap from a set speed in between only goes as far as the next multiple of it, so with 5 a set speed of 63 becomes 65 or 60."), ""},
     {"CustomCruiseLong", tr("Cruise Interval (Hold)"), tr("<b>How much your set speed moves while you hold the + or - cruise button down.</b><br><br>The default is 5, against 1 for a single tap. When this is 5 or another multiple of 5, the first step from a set speed in between only goes as far as the next multiple of it, so with 5 a set speed of 63 becomes 65 or 60."), ""},
     {"EquinoxCamera", tr("Speed Camera Slowdown"), tr("<b>Slow down for the speed cameras, section enforcement and speed bumps TmapNDA reports.</b><br><br>Before a camera the car lets off the gas so it passes at 95% of the limit (never below 20 km/h); inside a section it holds 95% of the section limit; at a speed bump it is at 20 km/h from 20 m out and stays there over a run of bumps. With a navigation turn slowdown the lowest speed wins. While TmapNDA is linked this stands in for \"Speed Limit Controller\". This car has no brakes, so it only coasts down."), ""},
+    {"EquinoxCameraMemory", tr("Remembered Speed Cameras"), tr("<b>Remember the speed cameras TmapNDA told of, for when it tells nothing.</b><br><br>While TmapNDA's camera data works, it alone counts. When the link is gone, its data stands still or it sends no cameras, \"On\" slows down for a camera passed on an earlier drive, when the car comes to it the same way as then, from up to 600 m before it. New cameras and section enforcement are not known to it. \"Log Only\" learns and compares itself with TmapNDA; driving stays as it is. The places stay on this device. \"Auto\" (the default) starts as \"Log Only\", turns itself on once enough cameras were right on new drives, and goes back when too many are wrong. It changes only with the ignition off and tells you at the next start."), ""},
     {"EquinoxCamDecelRate", tr("Speed Camera Slowdown Rate"), tr("<b>How steeply the car slows before a camera.</b><br><br>\"Auto\" (recommended) follows how this car really coasts with the pedal released, learned while openpilot drives (0.6 x the 30-60 km/h average, kept within 0.17-0.20 m/s²; 0.17 until it has learned). 0.17 starts earliest (about 920 m before a 60 km/h camera at 80 km/h, 0.20 about 800 m) and passes under the limit even downhill. Up to 0.20 starts later; downhill the car may pass a little faster than 95% of the limit."), ""},
     {"ForceStops", tr("Force Stop at \"Detected\" Stop Lights/Signs"), tr("<b>openpilot comes to a full stop whenever it thinks it sees a red light or stop sign, whether or not \"Experimental Mode\" is running.</b><br><br>It only kicks in when openpilot is not already tracking a car ahead, so behind a queue at a light your normal following does the stopping instead. Touching the gas or pressing RES/+ cancels a forced stop. \"Traffic Mode\" turns this off.<br><br><i><b>Heads up</b>: openpilot never actually reads traffic lights or stop signs. It decides from what the camera sees, so it can stop when there is no reason to.</i>"), ""},
     {"IncreasedStoppedDistance", tr("Increase Stopped Distance by:"), tr("<b>Adds a set amount of extra room between you and the car ahead, and keeps that room at every speed, not just when you are stopped.</b><br><br>You notice it most at red lights, where a few feet stops openpilot creeping up close. While moving, that same room means openpilot starts slowing a little sooner. \"Traffic Mode\" ignores this setting."), ""},
@@ -385,9 +386,9 @@ FrogPilotLongitudinalPanel::FrogPilotLongitudinalPanel(FrogPilotSettingsWindow *
     } else if (param == "EquinoxEngineBrakeLevel") {
       std::vector<QString> equinoxEngineBrakeLevels{tr("Off"), tr("Relaxed"), tr("Balanced"), tr("Active")};
       longitudinalToggle = new ButtonParamControl(param, title, desc, icon, equinoxEngineBrakeLevels);
-    } else if (param == "EquinoxBrakePlaces") {
-      std::vector<QString> equinoxBrakePlacesModes{tr("Off"), tr("Log Only"), tr("On"), tr("Auto")};
-      longitudinalToggle = new ButtonParamControl(param, title, desc, icon, equinoxBrakePlacesModes);
+    } else if (param == "EquinoxBrakePlaces" || param == "EquinoxCameraMemory") {
+      std::vector<QString> equinoxMemoryModes{tr("Off"), tr("Log Only"), tr("On"), tr("Auto")};
+      longitudinalToggle = new ButtonParamControl(param, title, desc, icon, equinoxMemoryModes);
     } else if (param == "DecelerationProfile") {
       std::vector<QString> decelerationProfiles{tr("Standard"), tr("Eco"), tr("Eco+")};
       longitudinalToggle = new ButtonParamControl(param, title, desc, icon, decelerationProfiles);
@@ -1010,7 +1011,7 @@ void FrogPilotLongitudinalPanel::updateToggles() {
       setVisible &= parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && params.getBool("EquinoxNda");
     }
 
-    else if (key == "EquinoxCamDecelRate") {
+    else if (key == "EquinoxCamDecelRate" || key == "EquinoxCameraMemory") {
       setVisible &= parent->carFingerprint == "CHEVROLET_EQUINOX_CC" && params.getBool("EquinoxNda") && params.getBool("EquinoxCamera");
     }
 

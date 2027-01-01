@@ -607,7 +607,7 @@ class SelfdriveD:
         frogpilot_alerts.append(equinox_navi_link_alert(state, atc, camera))
       # linked, but the phone's camera data is missing or stands still
       linked = 0. <= navi.lastPacketAgeS < LINKED_S and time.monotonic() - self.sm.recv_time['equinoxNavi'] < LINKED_S
-      state = self.equinox_navi_cameras.update(time.monotonic(), linked, CS.vEgo, navi.camType, navi.sectionLeftDist, navi.bumpLeftDist,
+      state = self.equinox_navi_cameras.update(time.monotonic(), linked, CS.vEgo, 0 if navi.camFromMemory else navi.camType, navi.sectionLeftDist, navi.bumpLeftDist,
                                                navi.phoneRoadLimit, navi.phoneFrozen)
       if state is not None:
         frogpilot_alerts.append(equinox_navi_link_alert(state, atc, camera))
