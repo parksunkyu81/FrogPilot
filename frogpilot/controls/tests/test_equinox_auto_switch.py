@@ -6,8 +6,8 @@ import pytest
 from openpilot.frogpilot.controls.lib import equinox_auto_switch as sw
 from openpilot.frogpilot.controls.lib.equinox_auto_switch import AUTO, LOG, OFF, ON
 
-BOTH = {"places": AUTO, "turns": AUTO}
-CAN = {"places": True, "turns": True}
+BOTH = {"places": AUTO, "turns": AUTO, "cameras": AUTO}
+CAN = {"places": True, "turns": True, "cameras": True}
 
 
 def cues(good, bad, others_braked, others, gen=1):
@@ -29,6 +29,12 @@ def turns(both, fixed, neither, gen=1, **kw):
 def started(undone, kept, gen, sig=20.):
   line = {"mode": ON, "gen": gen, "turns": 3, "blink": True, "sig": sig}
   return [{**line, "event": "turn", "used": True}] * kept + [{"event": "forgot", "mode": ON, "gen": gen, "why": "pushed back"}] * undone
+
+
+def cameras(good, turned_off, missing=0, other=0, gen=1, mode=LOG):
+  """missing: passed, and the phone showed none; other: the phone showed another limit"""
+  line = {"event": "camera", "limit": 50, "phone": 50, "passed": True, "mode": mode, "gen": gen}
+  return ([{**line, "phone": None}] * missing + [{**line, "phone": 60}] * other + [{**line, "phone": None, "passed": False}] * turned_off + [line] * good)
 
 
 def write(folder, feature, events, how="a"):
@@ -98,6 +104,42 @@ def test_a_signal_too_early_is_not_right():
   assert [sw.right(m) for m in (None, 9.9, 10., 40., 40.1)] == [False, False, True, True, False]
 
 
+@pytest.mark.parametrize("events,on", [
+  (cameras(9, 3), True),
+  (cameras(9, 2), False),                       # 11 cameras
+  (cameras(8, 4), False),
+  (cameras(10, 1, missing=1), True),
+  (cameras(10, 0, missing=1, other=1), False),  # right often enough, but twice plainly wrong
+  (cameras(12, 0, gen=2), False),
+  (cameras(12, 0, mode=ON), False),
+  ([{"event": "used", "mode": LOG, "gen": 1}] * 12, False),
+])
+def test_cameras_are_switched_on_when_the_phone_shows_the_same(tmp_path, events, on):
+  folder, s = new(tmp_path)
+  write(folder, "cameras", events)
+  state = s.look(BOTH, {**CAN, "cameras": False})
+  assert state["cameras"]["on"] is False and "카메라 감속 꺼짐" in state["lines"][2][1]
+  assert s.look(BOTH, CAN)["cameras"]["on"] is on
+
+
+@pytest.mark.parametrize("events,on", [
+  (cameras(6, 6, gen=2, mode=ON), True),        # the fewest in a row in the replay were 7
+  (cameras(5, 7, gen=2, mode=ON), False),
+  (cameras(9, 0, missing=2, gen=2, mode=ON), True),
+  (cameras(0, 0, missing=2, other=1, gen=2, mode=ON), False),
+  (cameras(0, 12, gen=2), True),                # not from when it was on
+])
+def test_cameras_end_when_the_phone_shows_others(tmp_path, events, on):
+  folder, s = new(tmp_path)
+  write(folder, "cameras", cameras(12, 0))
+  state = s.look(BOTH, CAN)
+  assert state["cameras"]["on"] is True and ["카메라 위치 기억", "자동으로 켬 (맞음 12, 헛동작 0)", "on"] in state["lines"]
+  assert sw.notice(sw.to_tell(folder))[0] == "내비가 멈춰도 카메라에서 줄입니다"
+  write(folder, "cameras", events)
+  state = s.look(BOTH, CAN)
+  assert state["cameras"]["on"] is on and ("헛동작" in state["lines"][2][1])
+
+
 # *** and back ***
 
 def switched_on(tmp_path, feature):
@@ -157,16 +199,17 @@ def test_after_an_end_twice_as_much_is_needed_and_after_two_nothing_helps(tmp_pa
 @pytest.mark.parametrize("setting", [OFF, LOG, ON])
 def test_nothing_changes_a_choice_of_the_driver(tmp_path, setting):
   folder, s = new(tmp_path)
-  chosen = {"places": setting, "turns": setting}
+  chosen = {"places": setting, "turns": setting, "cameras": setting}
   s.look(chosen, CAN)
   gen = sw.generation("places", folder)
   write(folder, "places", cues(60, 0, 0, 40, gen) + held(15, 0, gen))
   write(folder, "turns", turns(0, 15, 0, gen) + started(10, 0, gen))
+  write(folder, "cameras", cameras(12, 0, gen=gen) + cameras(0, 12, gen=gen, mode=ON))
   state = s.look(chosen, CAN)
   for feature in sw.FEATURES:
     assert sw.effective(feature, setting, folder) == setting
     assert state[feature]["on"] is (setting == ON) and state[feature]["tell"] is None and state[feature]["gen"] == gen
-  assert len(state["lines"]) == (0 if setting == OFF else 2)
+  assert len(state["lines"]) == (0 if setting == OFF else 3)
 
 
 def test_auto_goes_on_from_on(tmp_path):
@@ -209,7 +252,7 @@ def test_the_notice(tmp_path):
   assert sw.to_tell(folder) == 0 and sw.effective("places", AUTO, folder) == ON
   assert sw.notice(2) == ("미리 줄이기를 그만합니다", "가스를 자주 밟으셔서 껐습니다") and sw.notice(0) == ("", "")
   assert sw.notice(8) == ("회전 시작을 원래대로 합니다", "기억한 위치가 잘 맞지 않아 껐습니다")
-  assert set(sw.NOTICES) == set(sw.TELL.values())
+  assert set(sw.NOTICES) == set(sw.TELL.values()) and sum(sw.TELL.values()) < 256      # frogpilotPlan.equinoxAutoSwitched is a UInt8
 
 
 def test_it_looks_only_with_the_ignition_off(tmp_path):

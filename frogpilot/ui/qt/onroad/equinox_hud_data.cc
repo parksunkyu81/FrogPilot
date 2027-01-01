@@ -161,6 +161,12 @@ void fillEquinoxHudData(EquinoxHudData &d, const UIState &s, const FrogPilotUISt
     d.sdi_descr.clear();
     d.road_name.clear();
     d.atc_type.clear();
+    // A remembered camera needs no phone (equinox_camera_memory.py): the car slows for it, so its sign shows
+    if (ndaAlive(fpsm) && navi.getCamFromMemory()) {
+      d.cam_type = navi.getCamType();
+      d.cam_limit = navi.getCamLimitSpeed();
+      d.cam_dist = navi.getCamLimitSpeedLeftDist();
+    }
   }
 
   const auto &meta = sm["modelV2"].getModelV2().getMeta();

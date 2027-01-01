@@ -241,6 +241,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxBrakePlaces", {PERSISTENT, INT, "3", "1", 0}},  // Equinox custom: remembered places the driver brakes at (docs/equinox/brake_places_design.md), 0 off, 1 log only, 2 on, 3 auto
     {"EquinoxTurnMemory", {PERSISTENT, INT, "3", "1", 0}},  // Equinox custom: remembered start of navigation turns, 0 off, 1 log only, 2 on, 3 auto (docs/equinox/auto_switch_design.md)
     {"EquinoxCamera", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 TmapNDA speed camera / section / speed bump slowdown
+    {"EquinoxCameraMemory", {PERSISTENT, INT, "3", "1", 0}},  // Equinox custom: remembered speed cameras for when the phone tells none (docs/equinox/camera_memory_design.md), 0 off, 1 log only, 2 on, 3 auto
     {"EquinoxCamDecelRate", {PERSISTENT, INT, "16", "16", 0}},  // Equinox custom: camera slowdown slope [0.01 m/s^2], 17-20; 16 = Auto (learned coast)
     {"EquinoxCoastLearn", {PERSISTENT, STRING}},  // Equinox custom: learned coast decel per speed (JSON, 0.8.14 CommaFollowLearn format)
     {"EquinoxLaunchBoost", {PERSISTENT, BOOL, "1", "1", 0}},  // Equinox custom: 0.8.14 ActiveStopAccelBoost

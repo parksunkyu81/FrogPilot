@@ -3397,6 +3397,14 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <translation>&lt;b&gt;TmapNDA가 알려 주는 과속 카메라, 구간 단속, 과속방지턱에서 속도를 줄입니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;카메라 앞에서는 가속을 멈춰 제한 속도의 95%로 지나갑니다(20 km/h 아래로는 줄이지 않음). 구간 단속 안에서는 구간 제한 속도의 95%를 유지합니다. 과속방지턱은 20 m 전부터 20 km/h로 맞추고, 방지턱이 이어지면 그대로 유지합니다. 내비 회전 감속과 겹치면 더 낮은 속도를 따릅니다. TmapNDA가 연결된 동안에는 "제한 속도 제어"를 대신합니다. 이 차는 브레이크를 걸 수 없어 타력으로만 줄어듭니다.</translation>
     </message>
     <message>
+        <source>Remembered Speed Cameras</source>
+        <translation>과속 카메라 위치 기억</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Remember the speed cameras TmapNDA told of, for when it tells nothing.&lt;/b&gt;&lt;br&gt;&lt;br&gt;While TmapNDA's camera data works, it alone counts. When the link is gone, its data stands still or it sends no cameras, "On" slows down for a camera passed on an earlier drive, when the car comes to it the same way as then, from up to 600 m before it. New cameras and section enforcement are not known to it. "Log Only" learns and compares itself with TmapNDA; driving stays as it is. The places stay on this device. "Auto" (the default) starts as "Log Only", turns itself on once enough cameras were right on new drives, and goes back when too many are wrong. It changes only with the ignition off and tells you at the next start.</source>
+        <translation>&lt;b&gt;TmapNDA가 알려 준 과속 카메라의 위치를 기억해, 내비가 알려 주지 못할 때 씁니다.&lt;/b&gt;&lt;br&gt;&lt;br&gt;TmapNDA의 카메라 정보가 정상이면 그것만 씁니다. 연결이 끊기거나, 정보가 멈추거나, 카메라 정보가 오지 않을 때 "켜기"는 전에 지나간 카메라에 그때와 같은 길로 다가가면 최대 600 m 앞부터 감속합니다. 처음 가는 길의 카메라와 구간단속은 알지 못합니다. "기록만"은 배우고 TmapNDA와 비교하기만 하며 주행은 그대로입니다. 기억한 위치는 이 기기에만 저장됩니다. "자동"(기본값)은 "기록만"으로 시작해, 새 주행에서 충분히 맞으면 스스로 켜고, 많이 틀리면 다시 기록만 합니다. 시동이 꺼져 있을 때만 바꾸고 다음 시동 때 알려 드립니다.</translation>
+    </message>
+    <message>
         <source>Speed Camera Slowdown Rate</source>
         <translation>과속 카메라 감속 정도</translation>
     </message>
