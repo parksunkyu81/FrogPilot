@@ -152,6 +152,14 @@ EQUINOX_PEDAL_FALL_MIN_SPEED = 8. * CV.KPH_TO_MS
 EQUINOX_PEDAL_DEAD_ZONE = 0.05
 EQUINOX_PEDAL_DEAD_ZONE_MIN_SPEED = 12. * CV.KPH_TO_MS   # slower, the car creeps and was not measured well enough
 
+# Equinox custom: when the driver lets go of the gas, the pedal starts at the hold pedal for the speed and grade (never above the request
+# or the engine braking ceiling) instead of at the end of the dead zone. The foot was further down a moment ago, so this is no jolt, but
+# from 0.05 the rise took 0.4 s, longer behind a close lead, and the car sagged under a plan that went on. Only for a request of 0 or more
+# and for this long after the press: slowing down, the driver often brakes next. Replay of 191 releases over 12 km/h (00000062..6f, the
+# second half not looked at before): acceleration missing in the first 3 s 0.24 -> 0.20 m/s^2, at 30-60 km/h 0.6 s after the release
+# +0.05 -> +0.26. The first 0.3 s stay: the foot comes off in 0.1 s and the engine answers the new pedal 0.2-0.3 s later.
+EQUINOX_GAS_RELEASE_S = 0.5
+
 # Equinox custom: engine braking (frogpilot/controls/lib/equinox_engine_brake.py). The planner's strength (0..1) and depth
 # put a ceiling on the pedal: the hold pedal for the grade, less depth x strength of it. It comes down
 # at 0.2/s from the pedal in use and never raises the pedal, so every faster fall above still wins. It cannot take the
@@ -284,6 +292,7 @@ class CarController(CarControllerBase):
     self.equinox_post_brake = False
     self.equinox_post_brake_t = 0.
     self.equinox_pedal_last = 0.
+    self.equinox_gas_release_t = 0.    # s left of EQUINOX_GAS_RELEASE_S
     self.equinox_restart_t = 0.     # seconds the lead has been pulling away
     self.equinox_restart = False    # the launch pedal is let in during this post-brake window
     self.equinox_restart_done = False  # ... and was taken out again: not twice in one window
@@ -390,7 +399,7 @@ class CarController(CarControllerBase):
     self.equinox_lead_v_rel = float(lead_v_rel)
 
   def equinox_pedal_limit(self, pedal: float, paused: bool, v_ego: float, accel: float, long_active: bool,
-                          launch_pedal: float = 0.) -> float:
+                          launch_pedal: float = 0., gas_pressed: bool = False) -> float:
     """Pedal rate limits and the brake/MAIN pause window, run at the 25 Hz longitudinal rate."""
     dt = DT_CTRL * LONGITUDINAL_STEP
     rise_per_s = self.equinox_rise_scale * equinox_pedal_rise_rate(v_ego, self.equinox_lead_distance, self.equinox_lead_v_rel)
@@ -398,6 +407,9 @@ class CarController(CarControllerBase):
     request = pedal
     if long_active and not paused and pedal > last and v_ego >= EQUINOX_PEDAL_DEAD_ZONE_MIN_SPEED:
       last = max(last, min(pedal, EQUINOX_PEDAL_DEAD_ZONE))   # nothing happens below that: start there. The wait after a brake stays
+      if self.equinox_gas_release_t > 0. and not gas_pressed and accel >= 0.:
+        last = max(last, min(pedal, equinox_engine_brake_ceiling(v_ego, self.equinox_pitch.x, self.equinox_eb_strength, self.equinox_eb_depth)))
+    self.equinox_gas_release_t = 0. if paused else EQUINOX_GAS_RELEASE_S if gas_pressed else max(self.equinox_gas_release_t - dt, 0.)
     if paused or not long_active:
       self.equinox_eb_release_t = None
     elif self.equinox_eb_release_t is not None and self.equinox_eb_strength <= 0.:
@@ -604,7 +616,7 @@ class CarController(CarControllerBase):
           launch_pedal = max(launch_pedal, self.equinox_standstill_pedal(standstill_go, CS.out.vEgo, CS.out.brakePressed))
           # MAIN on pauses the pedal like the brake does, with the same gentle return
           interceptor_gas_cmd = self.equinox_pedal_limit(interceptor_gas_cmd, CS.out.brakePressed or CS.equinox_main_paused,
-                                                         CS.out.vEgo, actuators.accel, CC.longActive, launch_pedal)
+                                                         CS.out.vEgo, actuators.accel, CC.longActive, launch_pedal, CS.out.gasPressed)
 
         idx = (self.frame // 4) % 4
 

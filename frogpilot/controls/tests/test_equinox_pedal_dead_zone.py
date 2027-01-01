@@ -8,7 +8,7 @@ RISE = 0.35 * 1.15 * DT   # the fastest rise at MID
 
 
 def car(**kw):
-  c = SimpleNamespace(equinox_rise_scale=1.15, equinox_lead_distance=0., equinox_lead_v_rel=0., equinox_pedal_last=0.,
+  c = SimpleNamespace(equinox_rise_scale=1.15, equinox_lead_distance=0., equinox_lead_v_rel=0., equinox_pedal_last=0., equinox_gas_release_t=0.,
                       equinox_post_brake=False, equinox_post_brake_t=0., equinox_restart_t=0., equinox_restart=False, equinox_restart_done=False,
                       equinox_eb_strength=0., equinox_eb_depth=0., equinox_eb_ceiling=None, equinox_eb_release_t=None, equinox_eb_holding=False,
                       equinox_eb_holding_t=0., equinox_pitch=SimpleNamespace(x=0.))
