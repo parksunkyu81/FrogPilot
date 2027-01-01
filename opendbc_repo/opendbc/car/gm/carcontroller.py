@@ -23,6 +23,11 @@ MIN_STEER_MSG_INTERVAL_MS = 15
 # the release could reach the EPS 100 ms after the last torque, which faulted it under 10 km/h (2026-12-24)
 EQUINOX_RELEASE_FRAMES = 50
 
+# Equinox custom: no steering torque until the panda lets it through (equinox_steer_ready). When the comma 3 comes up in a moving car,
+# the torque was ramped up before the panda was in its GM mode. It refused those messages and went back to 0 for its rate limit, so every
+# later one was more than STEER_DELTA_UP away and refused, too. The EPS got no steering message for 0.44-0.55 s and faulted for 1 s:
+# 5 of the 7 moving starts in the 12-24..01-01 drives, in the other two it was 0.04-0.08 s. The panda's limits are as they were.
+
 # FrogPilot variables
 BRAKE_PITCH_FACTOR_BP = [5., 10.]
 BRAKE_PITCH_FACTOR_V = [0., 1.]
@@ -255,6 +260,8 @@ class CarController(CarControllerBase):
     self.equinox_pedal_out = 0.
     self.last_steer_frame = 0
     self.equinox_release_until = 0  # frame, see EQUINOX_RELEASE_FRAMES
+    self.equinox_steer_started = False   # the panda has let steering torque through, see equinox_steer_ready
+    self.equinox_steer_loopback_ts = 0   # the newest steering message that had come back when the last one was sent
     self.last_button_frame = 0
     self.cancel_counter = 0
 
@@ -306,6 +313,18 @@ class CarController(CarControllerBase):
     self.equinox_launch_factor = float(factor)
     self.equinox_launch_cap = float(cap)
     self.equinox_standstill_go = bool(standstill_go)
+
+  def equinox_steer_ready(self, loopback_ts: int) -> bool:
+    """May the steering message that is about to be sent carry torque? loopback_ts: when the newest one came back, 0 before the first.
+    Until one with torque has come back, each one without an answer is followed by one with no torque, and the ramp starts again from 0:
+    the panda can let that one through and still refuse torque, as long as it has not heard all the messages it checks."""
+    if not self.equinox_steer_started:
+      passed = loopback_ts != self.equinox_steer_loopback_ts
+      self.equinox_steer_loopback_ts = loopback_ts
+      if not passed:
+        return False
+      self.equinox_steer_started = self.apply_torque_last != 0
+    return True
 
   def equinox_standstill_pedal(self, go: bool, v_ego: float, brake: bool) -> float:
     """Standstill auto launch pedal with its watchdog, at the 25 Hz longitudinal rate (see EQUINOX_STANDSTILL_*)."""
@@ -503,7 +522,11 @@ class CarController(CarControllerBase):
       if CS.loopback_lka_steering_cmd_ts_nanos == 0:
         self.lka_steering_cmd_counter = CS.pt_lka_steering_cmd_counter + 1
 
-      if CC.latActive:
+      lat_active = CC.latActive
+      if self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC:
+        lat_active &= self.equinox_steer_ready(CS.loopback_lka_steering_cmd_ts_nanos)
+
+      if lat_active:
         new_torque = int(round(actuators.torque * self.params.STEER_MAX))
         apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, self.params)
       else:
@@ -512,7 +535,7 @@ class CarController(CarControllerBase):
       self.last_steer_frame = self.frame
       self.apply_torque_last = apply_torque
       idx = self.lka_steering_cmd_counter % 4
-      can_sends.append(gmcan.create_steering_control(self.packer_pt, CanBus.POWERTRAIN, apply_torque, idx, CC.latActive))
+      can_sends.append(gmcan.create_steering_control(self.packer_pt, CanBus.POWERTRAIN, apply_torque, idx, lat_active))
 
     if self.CP.openpilotLongitudinalControl:
       # Gas/regen, brakes, and UI commands - all at 25Hz
