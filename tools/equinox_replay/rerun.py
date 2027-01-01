@@ -33,7 +33,7 @@ from config import CACHE, local_rlogs
 from drive import COL, Drive, available
 from score import find_turns
 
-VERSION = 3                                   # raise it when a result changes: the kept ones are made again
+VERSION = 4                                   # raise it when a result changes: the kept ones are made again
 DIR = os.path.join(CACHE, "rerun")
 PROCESSES = 4
 MAX_SCENES = 24                               # at once: 10 to 15 s each on one core
@@ -49,6 +49,12 @@ DRAG = .03                                    # [1/s] a faster car needs more pe
 # wheel: fitted on 109 segments from 0000002d on, all speeds, checked on the half it did not see: 1.5 s ahead it explains 61% of the wheel's way
 # under 36 km/h, 57% to 72 km/h, 49% above. (The model of the low-speed turns alone, atcsim1225/plant.json, is wrong above 36 km/h.)
 WHEEL = SimpleNamespace(gain=908.3, k0=.036364, k2=8.5e-5, angle=20.848, friction=.27763, lag=.221, roll=-1.936, bias=.1518, delay=.06)
+# over 70 km/h that one answers a swinging wheel the wrong way: it explains nothing of the way 0.6 to 1.5 s ahead in highway sways. This one has
+# mass and a friction that holds a still wheel. Fitted on 00000047, 51, 65 and 6d from 70 km/h on, sways counted 5 times; on 7 other drives:
+#   part of the wheel's way explained 0.3 / 0.6 / 1 / 1.5 s ahead: sways over 90 km/h .82 .68 .78 .62 (the one above .44 -.13 .09 -.38),
+#   other driving over 90 .26 .26 .27 .29 (-.29 -.44 -.52 -.66), at 80-90 .38 .43 .53 .61 (0 0 .11 .17), at 70-80 -.45 .19 .24 .29 (.35 .35 .25 .25)
+WHEEL_FAST = SimpleNamespace(gain=3530., k0=.02516, k2=1.1e-4, friction=.1739, damping=13.25, roll=-2.566, bias=.2732)
+FAST_BP = [70. / 3.6, 85. / 3.6]              # from the one to the other
 HANDS = .9                                    # [Nm] a hand this strong on the wheel holds it
 # the plan's answer to a car that is somewhere else than in the log
 PLAN_V, PLAN_X = .3, .03                      # [1/s, 1/s²] less speed asked for a car that is faster and further on
@@ -178,6 +184,14 @@ class Car:
       return 0.
     return gain * w.gain * (u - w.friction * np.tanh((rate + 40. * u) / 8.))
 
+  @staticmethod
+  def turning_fast(torque, angle, rate, v, roll, gain=1.):
+    """The wheel's acceleration [deg/s²] at highway speed. The friction stops it within a step when it can."""
+    w = WHEEL_FAST
+    push = gain * w.gain * (torque - (w.k0 + w.k2 * v * v) * angle + w.roll * roll + w.bias) - w.damping * rate
+    hold = gain * w.gain * w.friction
+    return push - float(np.clip(rate / DT + push, -hold, hold))
+
   def step(self, log, pedal, torque):
     """log: the logged state now. pedal, torque: what the new code sent. Moves on by DT."""
     self.old = [*self.old[1:], (pedal - log.pedal, 0.)]
@@ -194,8 +208,16 @@ class Car:
       self.angle, self.rate = log.angle, log.rate
     else:
       new, was = self.torques[-1 - int(round((WHEEL.delay + self.late) / DT))]
-      rest = np.clip(log.rate + WHEEL.lag * log.accel - self.turning(was, log.angle, log.rate, log.v, log.roll), -400., 400.)
-      self.rate += (self.turning(new, self.angle, self.rate, v, log.roll, self.wheel) + rest - self.rate) * DT / WHEEL.lag
+      fast = float(np.interp(log.v, FAST_BP, [0., 1.]))
+      change = 0.
+      if fast < 1.:
+        rest = np.clip(log.rate + WHEEL.lag * log.accel - self.turning(was, log.angle, log.rate, log.v, log.roll), -400., 400.)
+        change = (self.turning(new, self.angle, self.rate, v, log.roll, self.wheel) + rest - self.rate) * DT / WHEEL.lag
+      if fast > 0.:                            # its delay is in the steps of the log already
+        new, was = self.torques[-1 - int(round(self.late / DT))]
+        rest = log.accel - self.turning_fast(was, log.angle, log.rate, log.v, log.roll)
+        change = (1. - fast) * change + fast * (self.turning_fast(new, self.angle, self.rate, v, log.roll, self.wheel) + rest) * DT
+      self.rate += change
       self.angle += self.rate * DT
 
   def moved(self, c, log_c, v, log_v, hand):
@@ -205,6 +227,13 @@ class Car:
       return
     self.heading += (c * v - log_c * log_v) * DT
     self.side += self.heading * v * DT
+
+
+def state(c, car, log):
+  """carState as the car's sensors would give it for the car of this run."""
+  turn, spin = (float(car.angle - log.angle), float(car.rate - log.rate)) if car.angle is not None else (0., 0.)
+  return Changed(c, vEgo=max(0., c.vEgo + float(car.dv)), aEgo=c.aEgo + float(car.da), vEgoCluster=max(0., c.vEgoCluster + float(car.dv)),
+                 steeringAngleDeg=c.steeringAngleDeg + turn, steeringRateDeg=c.steeringRateDeg + spin)
 
 
 def smooth(x, n):
@@ -284,8 +313,7 @@ def drive(code, data, begin, variant=None, closed=True):
       here = SimpleNamespace(**{n: log[n][k] for n in ("v", "pedal", "torque", "foot", "angle", "rate", "accel", "lat", "roll")},
                              hand=log["pressed"][k] > 0 or abs(log["hand_tq"][k]) > HANDS)
       c = e.carState
-      dv, da, turn = (float(car.dv), float(car.da), float(car.angle - here.angle)) if loose and car.angle is not None else (0., 0., 0.)
-      cs_now = Changed(c, vEgo=max(0., c.vEgo + dv), aEgo=c.aEgo + da, vEgoCluster=max(0., c.vEgoCluster + dv), steeringAngleDeg=c.steeringAngleDeg + turn) if loose else c
+      cs_now = state(c, car, here) if loose else c
       sm.put(at, "carState", cs_now, e.valid)
       sm.put(at, "carOutput", SimpleNamespace(actuatorsOutput=output))
       # card: the command of the step before goes to the car
