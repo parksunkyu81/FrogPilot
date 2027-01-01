@@ -113,7 +113,7 @@
 - ATC 회전은 차 코드의 판단을 다시 계산하므로 결과가 확실하다. 조향과 가감속은 지난 주행에서 잰 차의 반응으로 계산한 것이라 **마지막 확인은 실제 주행**이고, 해결로 나와도 콤마3에 자동으로 넣지 않는다.
 - 가스, 브레이크, 핸들처럼 운전자가 끝낸 장면은 판정하지 않고, 그 직전 차의 움직임만 전후로 비교한다.
 - 다시 도는 코드는 `drivecode.py`의 `FILES`(controlsd, 조향·가감속 제어, 페달)다. 플래너나 `frogpilotPlan`을 고친 효과는 나타나지 않는다.
-- 명령창에서는 `python rerun.py 0000004c 1030.6`, 다른 버전은 `--code 커밋`, 비교할 버전은 `--before 커밋`.
+- 명령창에서는 `python rerun.py 0000004c 1030.6`, 다른 버전은 `--code 커밋`, 비교할 버전은 `--before 커밋`. 그 주행 뒤에 생긴 Equinox 설정은 꺼진 것으로 본다. 시험은 `python test_drivecode.py`.
 
 ### AI 수정 준비
 - 처음 한 번: PowerShell에서 `winget install Anthropic.ClaudeCode`, 새 창에서 `claude auth login`. 실행할 때마다 Claude 구독의 사용량을 쓴다. 고른 장면의 기록은 AI 분석을 위해 Anthropic으로 보내진다.

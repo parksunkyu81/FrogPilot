@@ -144,5 +144,9 @@ def load(root):
   return SimpleNamespace(root=root, controlsd=controlsd, interface=interface, schemas=schemas, current=current)
 
 
-def toggles(text):
-  return SimpleNamespace(**json.loads(text))
+def toggles(text, root):
+  """The settings of the log for the code in the folder root. An Equinox setting this code has and the drive did not know yet is off, as it was
+  in the car. Any other unknown name still stops the scene: that is a mistake in the code."""
+  with open(os.path.join(root, "frogpilot/common/frogpilot_variables.py"), encoding="utf8") as f:
+    known = re.findall(r"^\s*toggle\.(equinox_\w+)\s*=", f.read(), re.M)
+  return SimpleNamespace(**{**dict.fromkeys(known, 0), **json.loads(text)})

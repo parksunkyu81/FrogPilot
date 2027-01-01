@@ -259,7 +259,7 @@ def drive(code, data, begin, variant=None, closed=True):
   car, sm, now = Car(**(variant or {})), Sub(), SimpleNamespace(t=0.)
   for _, w, e in events:                      # the settings the car had, before the controller is made
     if w == "frogpilotProcessState" and e.frogpilotProcessState.frogpilotToggles:
-      code.current.toggles, text = drivecode.toggles(e.frogpilotProcessState.frogpilotToggles), str(e.frogpilotProcessState.frogpilotToggles)
+      code.current.toggles, text = drivecode.toggles(e.frogpilotProcessState.frogpilotToggles, code.root), str(e.frogpilotProcessState.frogpilotToggles)
       break
   else:
     raise Unavailable("로그에 설정이 없습니다")
@@ -315,7 +315,7 @@ def drive(code, data, begin, variant=None, closed=True):
       if w == "frogpilotProcessState":
         new = str(e.frogpilotProcessState.frogpilotToggles)
         if new and new != text:
-          code.current.toggles, text = drivecode.toggles(new), new
+          code.current.toggles, text = drivecode.toggles(new, code.root), new
       sm.put(at, w, getattr(e, w), e.valid)
     if w != POLL or k < 0:
       continue
