@@ -661,3 +661,51 @@ def test_moving_off_at_the_lights_waits_too(side):
   assert not car.drive(1., 0.) and not car.drive(.5, 5.)
   car.memory = side_of(side)
   assert car.drive(.3, 5.)
+
+
+# ── a known corner without a navigation turn ──
+
+def alone(side, memory=None, **kw):
+  """(the turn came, its Car) at 32 km/h: too fast for a turn from the blinker alone."""
+  car = Car(side, 0., atc=kw.pop("atc", "none"))
+  car.drive(.5, 32., blinker=False)
+  car.memory = side_of(side) + ed.TURN_MEMORY_ALONE if memory is None else memory
+  return car.drive(.5, kw.pop("v_kph", 32.), **kw), car
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_known_corner_starts_the_turn_without_the_navigation(side):
+  from openpilot.frogpilot.controls.lib import equinox_turn_memory as tm
+  assert side_of(side) + ed.TURN_MEMORY_ALONE == tm.ALONE[tm.LEFT if side > 0 else tm.RIGHT]
+  came, car = alone(side)
+  assert came and car.dh.turn_by_driver and car.dh.desire == car.turn
+  car.memory = 0                       # past the place: the turn goes on
+  assert car.drive(1., 25., wheel=30.) and car.dh.turn_latched == car.turn
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_without_the_navigation_the_known_corner_needs_all_of_these(side):
+  assert not alone(side, memory=0)[0] and not alone(side, memory=side_of(-side) + ed.TURN_MEMORY_ALONE)[0]
+  assert not alone(side, memory=side_of(side))[0] and not alone(side, memory=wait_of(side))[0]
+  assert not alone(side, blinker=False)[0]
+  assert not alone(side, lat=False)[0] and not alone(side, lat=False, engaged=False)[0]
+  assert not alone(side, torque=-1.5)[0]
+  assert not alone(side, v_kph=60.)[0]
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_without_the_navigation_a_push_back_or_the_blinker_off_ends_the_turn(side):
+  for kw in ({"torque": -3.}, {"blinker": False}):
+    came, car = alone(side)
+    assert came
+    car.drive(.8, 25., **kw)
+    assert car.dh.turn_latched == ed.TURN_NONE
+    assert not car.drive(.5, 32., **{k: v for k, v in kw.items() if k == "blinker"})
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_without_the_navigation_a_lane_change_under_way_goes_on(side):
+  car = changing_lane(side, 0.)
+  car.atc, car.memory = "none", side_of(side) + ed.TURN_MEMORY_ALONE
+  car.drive(DT_MDL * 5, 32.)
+  assert car.dh.lane_change_state == LaneChangeState.laneChangeStarting and car.dh.turn_latched == ed.TURN_NONE

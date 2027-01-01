@@ -168,9 +168,11 @@ TURN_PULSE_GAP_S = 0.2           # the desire drops to none for 0.1 s when it is
 TURN_LIMIT_MIN_SPEED = 3.0       # m/s, for lateral accel -> curvature
 
 
-def turn_is_far(atc_type, atc_dist, start_m, turn_dir, known_m=None):
+def turn_is_far(atc_type, atc_dist, start_m, turn_dir, known_m=None, alone=False):
   """The navigation point of a turn to this side is known and still further out than where the turn can begin.
-  known_m: metres to where the car began this turn before, while the memory says to start it."""
+  known_m: metres to where the car began this turn before, while the memory says to start it. alone: without a navigation turn."""
+  if alone:
+    return turn_dir != 0.0 and known_m is not None and known_m > TURN_KNOWN_NEAR_M
   side = ("turn left", "atc left") if turn_dir < 0.0 else ("turn right", "atc right")
   return turn_dir != 0.0 and atc_type.startswith(side) and atc_dist > start_m and (known_m is None or known_m > TURN_KNOWN_NEAR_M)
 

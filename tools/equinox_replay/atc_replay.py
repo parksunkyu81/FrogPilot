@@ -185,7 +185,7 @@ def run(x, code, settings=None, memory=None):
   sub = _Sub()
   last_nav = last_packet = -1e9
   navi, meta = None, SimpleNamespace(laneChangeState=0, laneChangeDirection=0)
-  sub["frogpilotModelV2"] = SimpleNamespace(equinoxLaneChangeHoldReason=0, equinoxAutoLaneChangePending=False)
+  sub["frogpilotModelV2"] = SimpleNamespace(equinoxLaneChangeHoldReason=0, equinoxAutoLaneChangePending=False, equinoxTurnLatched=0)
 
   for t, kind, i in zip(order[seq], kinds[seq], index[seq], strict=True):
     if kind == 0:
@@ -207,7 +207,7 @@ def run(x, code, settings=None, memory=None):
       nav_type[i] = turn.atcType
       navi = SimpleNamespace(atcType=turn.atcType, atcDesiredSpeed=cap, atcTargetSpeed=target, atcTargetDist=far,
                              atcTargetTurnInfo=turn.target_turn_info() if hasattr(turn, "target_turn_info") else turn.xTurnInfo,
-                             xTurnInfo=turn.xTurnInfo, xDistToTurn=turn.xDistToTurn, active=int(n[N["active"]]), isHighway=bool(n[N["highway"]]), laneMemoryAhead=0, turnMemoryDist=begins,   # (read by the commits cbdd9739b and before)
+                             xTurnInfo=turn.xTurnInfo, xDistToTurn=turn.xDistToTurn, active=int(n[N["active"]]), isHighway=bool(n[N["highway"]]), laneMemoryAhead=0, turnMemoryStart=start, turnMemoryDist=begins,   # (read by the commits cbdd9739b and before)
                              camType=int(n[N["cam_type"]]), camLimitSpeedLeftDist=int(n[N["cam_dist"]]), camLimitSpeed=int(n[N["cam_limit"]]),
                              sectionLimitSpeed=int(n[N["section_limit"]]), sectionLeftDist=int(n[N["section_dist"]]), bumpLeftDist=int(n[N["bump_dist"]]))
       sub["equinoxNavi"], sub.recv_time["equinoxNavi"] = navi, t
@@ -227,7 +227,8 @@ def run(x, code, settings=None, memory=None):
         meta = SimpleNamespace(laneChangeState=_int(helper.lane_change_state), laneChangeDirection=_int(helper.lane_change_direction))
         md.meta = meta
         sub["frogpilotModelV2"] = SimpleNamespace(equinoxLaneChangeHoldReason=int(helper.hold_reason),
-                                                  equinoxAutoLaneChangePending=bool(helper.auto_start_pending))
+                                                  equinoxAutoLaneChangePending=bool(helper.auto_start_pending),
+                                                  equinoxTurnLatched=_int(helper.turn_latched))
       model_out[i] = _int(helper.desire), _int(helper.turn_latched), helper.turn_heading_deg, meta.laneChangeState, helper.turn_by_driver
       model_end[i] = helper.turn_end_reason
       if memory is not None:
@@ -243,6 +244,8 @@ def run(x, code, settings=None, memory=None):
       kind_id = code.atc.PROMPT_KIND_IDS.get(prompts.lane_guide.state.get("kind"), 0)
       if kind_id == 2 and getattr(prompts.lane_guide, "known", False):
         kind_id = code.atc.KNOWN_CORNER_ID
+      if getattr(prompts.lane_guide, "alone", False):
+        kind_id = code.atc.KNOWN_ALONE_ID
       plan_out[i] = (prompts.prompt, kind_id, prompts.cap_kph, prompts.turn_slowdown_kph, prompts.voice_info, prompts.voice_kph, speed.cap_kph, speed.source)
   return SimpleNamespace(nav=nav_out, nav_type=nav_type, model=model_out, model_end=model_end, plan=plan_out)
 

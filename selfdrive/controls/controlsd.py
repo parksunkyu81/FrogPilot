@@ -25,7 +25,7 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.controls.lib.equinox_atc import navi_fresh
 from openpilot.frogpilot.controls.lib.equinox_catch_up import PedalFeedforward
-from openpilot.frogpilot.controls.lib.equinox_desire import turn_start_m
+from openpilot.frogpilot.controls.lib.equinox_desire import TURN_MEMORY_ALONE, turn_start_m
 from openpilot.frogpilot.controls.lib.equinox_lane_centre import EquinoxLaneCentre
 from openpilot.frogpilot.controls.lib.equinox_pedal_resume import EquinoxCeilingRelease, EquinoxPedalResume, EquinoxResponseWait, pedal_is_empty
 from openpilot.frogpilot.controls.lib.equinox_steer_cutoff import EquinoxSteerCutoff
@@ -244,9 +244,11 @@ class Controls:
         new_desired_curvature += centre_curvature
         fp_model, navi = self.sm['frogpilotModelV2'], self.sm['equinoxNavi']
         turn_dir = turn_dir_from_desire(fp_model.equinoxDesire)
-        known_m = navi.turnMemoryDist if navi.turnMemoryStart == (1 if turn_dir < 0.0 else 2) else None   # equinox_turn_memory.py
+        turn_side = 1 if turn_dir < 0.0 else 2
+        alone = navi.turnMemoryStart == turn_side + TURN_MEMORY_ALONE
+        known_m = navi.turnMemoryDist if alone or navi.turnMemoryStart == turn_side else None   # equinox_turn_memory.py
         far = (turn_dir != 0.0 and navi_fresh(self.sm, time.monotonic()) and
-               turn_is_far(str(navi.atcType), navi.xDistToTurn, turn_start_m(CS.vEgo, right=turn_dir > 0.0), turn_dir, known_m))
+               turn_is_far(str(navi.atcType), navi.xDistToTurn, turn_start_m(CS.vEgo, right=turn_dir > 0.0), turn_dir, known_m, alone))
         new_desired_curvature = self.equinox_turn_limit.update(new_desired_curvature, CS.vEgo, turn_dir, far,
                                                                str(fp_model.equinoxTurnEndReason) == "cancel", fp_model.equinoxTurnLatched != 0)
       else:

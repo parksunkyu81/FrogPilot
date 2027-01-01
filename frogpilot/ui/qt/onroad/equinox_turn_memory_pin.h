@@ -14,7 +14,7 @@ enum class EquinoxTurnPinState {
 struct EquinoxTurnPinInput {
   int mode = 0;           // EquinoxTurnMemory: 0 off, 1 log only, 2 on
   bool can_start = false; // steering is on and navigation turns are steered
-  int side = 0;           // xTurnInfo, equinoxTurnLatched: 1 left, 2 right
+  int side = 0;           // xTurnInfo or, without a navigation turn, the memory's own; equinoxTurnLatched: 1 left, 2 right
   float dist = 0.0f;      // turnMemoryDist: metres to where the turn begins, 0 unknown corner, below 0 past it
   bool blinker_left = false;
   bool blinker_right = false;

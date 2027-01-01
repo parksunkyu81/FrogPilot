@@ -67,6 +67,13 @@ def test_a_turn_the_memory_started_may_follow_the_lane_until_its_place(side):
   assert max(run(limit, 1., side, side, far=far(29.), v=v)) == 0.       # and it stays near
 
 
+def test_a_turn_without_the_navigation_is_far_until_its_place():
+  for side in (1., -1.):
+    far = lambda known, side=side: th.turn_is_far("none", 0., 20., side, known, alone=True)
+    assert far(29.) and not far(th.TURN_KNOWN_NEAR_M) and not far(-3.) and not far(None)
+  assert not th.turn_is_far("none", 0., 20., 0., 29., alone=True)
+
+
 def test_standstill_is_finite():
   assert abs(th.EquinoxTurnOppositeLimit().update(-AWAY, 0., 1., True, False, True)) <= AWAY
 

@@ -18,10 +18,12 @@ ROAD_M = 300.                    # from the start of the drive to where the car 
 
 
 def drive(turns, side=RIGHT, nav=10., v=V, gps=True, error=2., aside=0., start=0., turn=True, info=None, latch=False, push_at=None, late=0.,
-          deg=90., waited=None, blinker=False, steers=True, signal_at=None):
+          deg=90., waited=None, blinker=False, steers=True, signal_at=None, alone=None, cancels=True, ahead=None):
   """One drive north. The car begins to turn after ROAD_M + late; the navigation's point lies nav metres further.
   latch: the turn desire starts when the memory says so. push_at: the driver pushes back this long after that [s].
-  deg: how far it turns. waited: a list for the metres left while the memory said to wait.
+  cancels: that ends the turn desire. deg: how far it turns. waited: a list for the metres left while the memory said to wait.
+  alone: a list for the metres left while it said to start without the navigation; latch counts for that, too.
+  ahead: one for the metres left while it only said that the corner comes.
   blinker: the driver's is on that side. signal_at: the turn desire starts so many metres before the turn, whatever the memory says.
   Returns the metres left to the turn at which the memory said to start."""
   sign, t, d, x, y, yaw, said, latched_t = 1. if side == RIGHT else -1., start, 0., 0., 0., 0., [], None
@@ -31,7 +33,16 @@ def drive(turns, side=RIGHT, nav=10., v=V, gps=True, error=2., aside=0., start=0
     yaw += curvature * v * DT
     d += v * DT
     x, y, t = x + math.sin(yaw) * v * DT, y + math.cos(yaw) * v * DT, t + DT
-    assert turns.out == (turns.go or turns.wait) and not (turns.go and turns.wait)
+    assert turns.out == (turns.go or turns.wait or turns.alone or turns.ahead) and (turns.go > 0) + (turns.wait > 0) + (turns.alone > 0) <= 1
+    if turns.ahead:
+      assert turns.ahead == tm.AHEAD[side] and turns.left > 0. and blinker and not turns.go and not turns.wait
+      if ahead is not None:
+        ahead.append(left)
+    if turns.alone:
+      assert turns.alone == tm.ALONE[side] and alone is not None
+      alone.append(left)
+      if latch and latched_t is None:
+        latched_t = t
     if turns.wait and waited is not None:
       assert turns.wait == tm.WAIT[side]
       waited.append(left)
@@ -41,13 +52,14 @@ def drive(turns, side=RIGHT, nav=10., v=V, gps=True, error=2., aside=0., start=0
         latched_t = t
     if signal_at is not None and latched_t is None and left <= signal_at:
       latched_t = t
+    gone = cancels and push_at is not None and latched_t is not None and t - latched_t - push_at >= .3
     dist = ROAD_M + nav - d
     push = push_at is not None and latched_t is not None and 0. <= t - latched_t - push_at < .4
     fix = tm.Gps(t=t, la=LA + (y - v * tm.GPS_DELAY_S * math.cos(yaw)) / tm.M_PER_DEG,
                  lo=LO + (x + aside - v * tm.GPS_DELAY_S * math.sin(yaw)) / (tm.M_PER_DEG * math.cos(math.radians(LA))),
                  error=error, ok=True, speed=v, bearing=math.degrees(yaw) % 360.) if gps else None
     turns.update(SimpleNamespace(t=t, when=int(t), v=v, curvature=curvature, pressed=push, torque=2. * sign if push else 0.,
-                                 latched=tm.START[side] if latched_t is not None and left > -15. else 0,
+                                 latched=tm.START[side] if latched_t is not None and left > -15. and not gone else 0,
                                  blinker=tm.START[side] if blinker else 0, steers=steers,
                                  info=((1 if side == LEFT else 2) if info is None else info) if dist > 0. else 0, dist=max(dist, 0.), gps=fix))
   return said
@@ -424,3 +436,157 @@ def test_a_bend_before_the_turn_is_not_its_start():
   turns.update = bent
   drive(turns, nav=5.)
   assert len(turns.memory.corners) == 1 and abs(turns.memory.corners[0].nav - 5.) < 4.
+
+
+# ── a known corner without a navigation turn: the driver's blinker ──
+
+def without(turns, **kw):
+  """The next drive without an instruction. Returns the metres left while it said to start."""
+  out = []
+  assert again(turns, **{"info": 0, "blinker": True, "alone": out, **kw}) == []
+  return out
+
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+def test_the_blinker_starts_a_known_corner_without_the_navigation(side):
+  out = without(learned(side=side), side=side)
+  assert abs(out[0] - tm.lead_m(V)) < 3. and out[-1] < 0.
+
+
+@pytest.mark.parametrize("kw", [{"blinker": False}, {"steers": False}, {"v": 12.}, {"error": 20.}, {"gps": False}, {"aside": 25.}])
+def test_without_the_navigation_it_needs_all_of_these(kw):
+  assert without(learned(), **kw) == []
+
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+@pytest.mark.parametrize("mode", [tm.LOG, tm.ON])
+def test_on_the_way_to_a_known_corner_it_says_that_it_comes(side, mode):
+  turns, ahead = learned(side=side), []
+  turns.mode = mode
+  without(turns, side=side, ahead=ahead)
+  assert ahead[0] > 70. and ahead[-1] < 2. and all(a > b for a, b in zip(ahead, ahead[1:], strict=False))
+
+
+@pytest.mark.parametrize("kw", [{"blinker": False}, {"steers": False}, {"error": 20.}, {"gps": False}, {"aside": 25.}, {"info": 1, "nav": 130.}, {"v": 13.}])
+def test_nothing_comes_without_these(kw):
+  ahead = []
+  without(learned(), ahead=ahead, **kw)
+  assert ahead == []
+
+
+def test_the_blinker_of_the_turn_just_made_does_not_tell_the_next_corner():
+  def told(**kw):
+    m, out = learned(side=LEFT), []
+    m.blinker, m.blinker_yaw = 0, 0.
+    without(m, side=LEFT, ahead=out, **kw)
+    return out
+  assert told()
+  turns, out = learned(side=LEFT), []
+  signal = turns._without_navigation
+
+  def turned_before(s, dt):
+    signal(s, dt)
+    turns.blinker_yaw = turns.yaw + 60. if turns.by_blinker is None or turns.by_blinker["start"] is None else turns.blinker_yaw   # 60 deg to the left since it came on
+  turns._without_navigation = turned_before
+  starts = without(turns, side=LEFT, ahead=out)
+  assert len(out) <= 1 and starts and abs(starts[0] - tm.lead_m(V)) < 3.     # (the first frame: it has just come on) the turn itself starts as ever
+
+
+def test_a_corner_switched_off_without_the_navigation_is_not_announced():
+  turns, ahead = learned(), []
+  without(turns, latch=True, push_at=.3)
+  without(turns, ahead=ahead)
+  assert ahead == []
+
+
+def test_one_turn_is_not_enough_without_the_navigation_either():
+  assert without(learned(1)) == []
+
+
+@pytest.mark.parametrize("mode", [tm.OFF, tm.LOG])
+def test_only_when_on_it_starts_without_the_navigation(mode):
+  turns = learned()
+  turns.mode = mode
+  assert without(turns) == []
+  e = [q for q in turns.events if q["event"] == "alone"]
+  assert len(e) == 1 and e[0]["end"] == "turned" and not e[0]["used"] and abs(e[0]["said"] - tm.lead_m(V)) < 3.       # written down all the same
+
+
+@pytest.mark.parametrize("info", [1, 2, 3, 4])
+def test_an_instruction_further_on_keeps_it_out(info):
+  """130 m further on the navigation turns, or forks: the blinker may be for that."""
+  out = []
+  again(learned(), info=info, nav=130., blinker=True, alone=out)
+  assert out == []
+
+
+@pytest.mark.parametrize("how", [{"push_at": .3}, {"turn": False}])
+def test_a_wrong_start_ends_it_for_that_corner_only_without_the_navigation(how, tmp_path):
+  path = str(tmp_path / "corners.jsonl")
+  turns = new(path)
+  drive(turns)
+  again(turns)
+  assert without(turns, latch=True, **how)
+  assert [q["event"] for q in turns.events][:1] == ["alone"] and turns.events[0]["end"] == ("pushed back" if "push_at" in how else "no turn")
+  after = new(path)                          # after a restart, too
+  after.memory.load()
+  after.t = turns.t
+  for q in (turns, after):
+    assert without(q) == []
+    assert again(q)                          # with the navigation it is known as before
+    assert without(q) == []
+    again(q)
+    assert without(q)                        # two more turns there bring it back
+
+
+def test_the_hand_still_unwinding_the_turn_before_is_no_refusal():
+  for far, comes in ((60., True), (15., False)):
+    turns = learned()
+    whole = turns.update
+
+    def unwind(s, whole=whole, turns=turns, far=far):
+      left = (turns.by_blinker or {"at": 1e9})["at"] - turns.d
+      if far - 3. < left < far:
+        s.pressed, s.torque = True, 1.5
+      whole(s)
+    turns.update = unwind
+    out = without(turns)
+    assert out and (out[-1] < 0.) == comes
+
+
+def test_a_push_that_does_not_end_the_turn_is_no_wrong_start():
+  turns = learned()
+  assert without(turns, latch=True, push_at=.3, cancels=False)
+  assert turns.events[0]["end"] == "turned" and turns.events[0]["used"] and without(turns)
+
+
+def test_an_older_version_leaves_the_new_line_out():
+  turns = learned()
+  lines = [json.dumps(q) for q in turns.memory.corners[0].turns]
+  c = turns.memory.corners[0]
+  line = json.dumps({"v": tm.VERSION_ALONE, "side": c.side, "when": 1, "la": c.la, "lo": c.lo, "h": c.h, "why": "no turn"})
+  assert tm.VERSION_ALONE != tm.VERSION      # which is all it looks at
+  m = Memory(None)
+  m.set(lines + [line])
+  assert len(m.corners) == 1 and len(m.corners[0].turns) == 2 and not m.corners[0].alone
+
+
+def test_a_turn_started_without_the_navigation_is_not_learned_from():
+  turns = learned()
+  before = len(turns.memory.corners[0].turns)
+  again(turns, nav=-25., blinker=True, latch=True, alone=[])        # the point 25 m before the turn: then there is no instruction
+  assert any(q["event"] == "alone" and q["used"] for q in turns.events)
+  assert len(turns.memory.corners[0].turns) == before and len(turns.memory.corners) == 1
+
+
+def test_two_known_corners_one_after_the_other_are_two_turns():
+  """0000006c, 2026-12-31: two lefts 55 m apart, the blinker on all the way. The second is not looked at before the first is made."""
+  turns = learned(side=LEFT)
+  c = turns.memory.corners[0]
+  north = (c.la + 50. / tm.M_PER_DEG, c.lo - 20. / (tm.M_PER_DEG * math.cos(math.radians(LA))))
+  for _ in range(2):                         # another known corner, seen at the end of the first turn
+    turns.memory.add({"v": 1, "side": LEFT, "when": 1, "la": c.la, "lo": north[1], "h": 300., "nav": 10., "one": 1})
+  assert len(turns.memory.corners) == 2
+  out = without(turns, side=LEFT, latch=True)
+  e = [q for q in turns.events if q["event"] == "alone"]
+  assert out and len(e) >= 1 and e[0]["end"] == "turned" and e[0]["used"]

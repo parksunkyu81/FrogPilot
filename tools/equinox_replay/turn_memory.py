@@ -4,6 +4,8 @@
   python turn_memory.py              learn from every drive here -> <cache>/turn_memory/turn_memory_corners.jsonl, and list the corners
   python turn_memory.py --test       drive every drive again with the car's turn code: as it is, and with the memory of the drives before it
                                      (as it would have been in the car) or of all the other drives
+  python turn_memory.py --alone [corners file]     turns started at a known corner without a navigation turn (ALONE): every one of them, without
+                                     that and with it. The corners are those the comma 3 knew before each drive (fetch(), or the file)
 
 app.py shows the corners on the map and in the ATC table, and at every turn of a known corner when the signal came and when it would have
 come (window()). fetch() copies what the comma 3 remembers and wrote down; nothing is ever written there.
@@ -29,7 +31,7 @@ import carcode
 import device
 import ingest
 import mapdata
-from atc_inputs import CAR, MODEL, NAV, Inputs
+from atc_inputs import CAR, MODEL, NAV, PLAN, Inputs
 from config import CACHE, local_rlogs
 from drive import Drive, available
 from score import find_turns
@@ -46,7 +48,7 @@ LATE_M = 10.               # a signal that comes later than this before the car 
 PROCESSES = 8
 SAME_TURN_S = 3            # the car's clock against the one worked out from its log
 DRIVE_MAX_S = 6 * 3600.
-C, N, M = ({k: i for i, k in enumerate(x)} for x in (CAR, NAV, MODEL))
+C, N, M, P = ({k: i for i, k in enumerate(x)} for x in (CAR, NAV, MODEL, PLAN))
 
 
 # *** GPS with its accuracy, which the other caches leave out ***
@@ -186,6 +188,124 @@ def drive_again(item):
                  "latch": packed(m.model[np.clip(np.searchsorted(x.model_t, d.t[::5], side="right") - 1, 0, None), 1]),           # every 0.1 s, as the graphs
                  "prompt_frames": int((m.plan[:, 0] != now.plan[:, 0]).sum())}
   return out
+
+
+def alone_again(item):
+  """A drive in which the memory would start turns without the navigation: each of them, as the code was without that (now) and with it."""
+  ingest.low_priority()
+  route, segments, lines = item
+  code, tm = module()
+  x = Inputs(route, segments)
+  s = list(samples(route, segments, x))
+  out = {"route": route, "frames": len(s), "starts": [], "events": [], "told": []}
+  if not s:
+    return out
+  lines = [q for q in lines if json.loads(q)["when"] < s[0].when]
+
+  def memory(on):
+    turns = tm.TurnMemory(None, log=lambda line: out["events"].append(json.loads(line)) if on else None, mode=tm.ON)
+    turns.memory.set(lines)
+    if not on:
+      turns._without_navigation = lambda *a: None
+    return turns
+  turns, said = memory(True), np.zeros(len(s), int)
+  for i, q in enumerate(s):                     # with the turns as they were driven: does it say anything at all?
+    turns.update(q)
+    said[i] = turns.alone or turns.ahead
+  out["events"].clear()
+  if not said.any():                            # then the turn code gets the same as before, frame by frame
+    return out
+  # The turn code from the beginning to a minute after the last of them: the rest is the same again
+  n = min(len(segments), int((s[int(np.flatnonzero(said)[-1])].t - s[0].t) / 60.) + 3)
+  x = Inputs(route, segments[:n])
+  s = s[:len(x.model_t)]
+  driven, res, alone, left, plan = [q.latched for q in s], {}, np.zeros(len(s), int), np.zeros(len(s)), {}
+  for on in (False, True):
+    turns, late = memory(on), collections.deque([(0, 0.)] * DELAY_FRAMES)
+
+    def step(i, latched, turns=turns, late=late, on=on):
+      s[i].latched = latched
+      turns.update(s[i])
+      if on:
+        alone[i], left[i] = turns.alone, turns.left
+      late.append((turns.out, turns.left))
+      return late.popleft()
+    r = atc_replay.run(x, code, memory=step)
+    res[on], plan[on] = r.model, r.plan
+  t, v, k = (np.array([getattr(q, n) for q in s]) for n in ("t", "v", "curvature"))
+  dt = np.clip(np.diff(t, prepend=t[0]), 0., .5)
+  way, yaw = np.cumsum(np.maximum(v, 0.) * dt), np.cumsum(np.degrees(k * v * dt))
+  lc = [res[on][:, 3] >= 2 for on in (False, True)]
+  out.update(lane_change_frames=int((lc[0] != lc[1]).sum()), turn_frames=int((res[False][:, 1] != res[True][:, 1]).sum()), near_frames=0,
+             lane_changes=[round(float(q), 1) for q in t[np.flatnonzero((lc[0] != lc[1]) & ~np.r_[False, (lc[0] != lc[1])[:-1]])]])
+  # "저장된 ○회전" without the navigation: once for each corner, in time, and only where the car turns?
+  up, kind = (plan[True][:, P[q]].astype(int) for q in ("prompt", "kind"))
+  other = np.isin(kind, (1, 2, 3)) & (up > 0) | (plan[True][:, P["voice"]] > 0)
+  same = (plan[False][:, [P["prompt"], P["voice"]]] == plan[True][:, [P["prompt"], P["voice"]]]).all(1) | (kind == 4)
+  out["other_prompts"] = int((~same).sum())
+  for p in np.flatnonzero((kind == 4) & (up > 0) & ~np.r_[False, ((kind == 4) & (up > 0))[:-1]]):
+    i, side = min(int(np.searchsorted(t, x.plan_t[p])), len(s) - 1), int(up[p])
+    j = min(int(np.searchsorted(way, way[i] + left[i] + 40.)), len(s) - 1)
+    toward = (yaw[i:j + 1] - yaw[i]) * (-1. if side == 1 else 1.)
+    signal = np.flatnonzero(res[True][i:j + 1, 1] == side)
+    near = np.flatnonzero(other & (np.abs(x.plan_t - x.plan_t[p]) < 3.))
+    out["told"].append({"t": round(float(t[i]), 1), "side": "left" if side == 1 else "right", "kph": round(float(v[i]) * 3.6), "left": round(float(left[i])),
+                        "turned": round(float(toward.max())), "signal_s": round(float(t[i + signal[0]] - t[i]), 1) if len(signal) else None, "other_voice": bool(len(near))})
+  first = np.flatnonzero((alone > 0) & (np.r_[0, alone[:-1]] != alone))
+  end = -1e9
+  for i in first:
+    if way[i] < end:
+      continue
+    side = alone[i] - 4
+    j = min(int(np.searchsorted(way, way[i] + 90.)), len(s) - 1)
+    turned = (yaw[i:j + 1] - yaw[i]) * (-1. if side == 1 else 1.)
+    if turned.max() >= 60.:                     # the turn is made: what comes after it is the next one
+      j = i + int(np.argmax(turned >= 60.))
+      turned = turned[:j - i + 1]
+    end = way[j]
+    made = bool(turned.max() >= 45.)
+    begin = way[i + int(np.argmax(turned > 10.))] if made else None
+    row = {"t": round(float(t[i]), 1), "side": "left" if side == 1 else "right", "kph": round(float(v[i]) * 3.6), "turned": round(float(turned.max())), "driven": any(driven[i:j + 1])}
+    out["near_frames"] += int((res[False][i:j + 1, 1] != res[True][i:j + 1, 1]).sum())
+    for name, on in (("now", False), ("alone", True)):
+      hit = np.flatnonzero(res[on][i:j + 1, 1] == side)
+      row[name] = None if not len(hit) else round(float((begin if made else way[i]) - way[i + hit[0]]), 1)       # metres before the turn began
+    against = np.array([q.pressed and (q.torque < 0. if side == 1 else q.torque > 0.) for q in s[i:j + 1]])
+    row["pushed"] = bool((against & (turned < 10.) & (np.arange(len(turned)) < (np.argmax(turned > 10.) if made else len(turned)))).sum() >= 4)
+    out["starts"].append(row)
+  return out
+
+
+def test_alone(path=None):
+  if path:
+    with open(path, encoding="utf8", errors="replace") as f:
+      lines = f.read().splitlines()
+  else:
+    lines = (load(COPY) or {}).get("corners", "").splitlines()
+  results = pool(alone_again, [(r, n, lines) for r, n in available().items()], 10)
+  starts = [(r["route"][:8], q) for r in results for q in r["starts"]]
+  print(f"주행 {sum(r['frames'] > 0 for r in results)}개, {sum(r['frames'] for r in results)}프레임. 내비 없이 켜라고 한 곳 {len(starts)}번 (주행 {sum(bool(r['starts']) for r in results)}개)")
+  made = [q for _, q in starts if q["turned"] >= 45]
+  for name, word in (("now", "지금 코드  "), ("alone", "기억으로 켬")):
+    leads = np.array([q[name] if q[name] is not None else -15. for q in made])
+    print(f"  {word} 실제로 돈 {len(made)}번: 신호 없음 {sum(q[name] is None for q in made)}, {numbers(leads)}, 10~40 m 전 {((leads >= 10) & (leads <= 40)).sum()}")
+  print(f"  돌지 않은 곳 {len(starts) - len(made)}번, 그중 신호가 새로 켜진 곳 {sum(q['alone'] is not None and q['now'] is None for _, q in starts if q['turned'] < 45)}")
+  print(f"  운전자가 반대로 민 곳 {sum(q['pushed'] for _, q in starts)}번, 끝난 모습 {collections.Counter((e['end'], e['used']) for r in results for e in r['events'] if e['event'] == 'alone')}")
+  print("  달라진 프레임: 회전 신호 %d (그곳들 밖에서 %d), 차선변경 %d" % (sum(r.get("turn_frames", 0) for r in results),
+                                                           sum(r.get("turn_frames", 0) - r.get("near_frames", 0) for r in results), sum(r.get("lane_change_frames", 0) for r in results)))
+  print("  차선변경이 달라진 때", {r["route"][:8]: r["lane_changes"] for r in results if r.get("lane_changes")})
+  for route, q in starts:
+    print("   ", route, q)
+  told = [(r["route"][:8], q) for r in results for q in r["told"]]
+  ahead = np.array([q["signal_s"] for _, q in told if q["signal_s"] is not None])
+  print(f"안내 \"저장된 ○회전\" {len(told)}번: 돌지 않은 곳 {sum(q['turned'] < 45 for _, q in told)}, 신호가 없던 곳 {sum(q['signal_s'] is None for _, q in told)}, "
+        f"신호보다 먼저 {(ahead > 0).sum()}번, 10/50/90% {np.percentile(ahead, [10, 50, 90]).round(1) if len(ahead) else '-'} s 전, 3초 안에 다른 안내 {sum(q['other_voice'] for _, q in told)}, "
+        f"다른 안내가 달라진 프레임 {sum(r.get('other_prompts', 0) for r in results)}")
+  for route, q in told:
+    print("   안내", route, q)
+  with open(os.path.join(DIR, "alone.json"), "w", encoding="utf8") as f:
+    json.dump(results, f)
+  return results
 
 
 def pool(fn, items, size=PROCESSES):
@@ -457,6 +577,9 @@ def list_corners(lines):
 def main():
   sys.stdout.reconfigure(encoding="utf8", errors="replace")
   os.makedirs(DIR, exist_ok=True)
+  if "--alone" in sys.argv:
+    test_alone(next((a for a in sys.argv[1:] if not a.startswith("-")), None))
+    return
   if "--test" in sys.argv:
     test()
     return

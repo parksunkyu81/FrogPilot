@@ -9,7 +9,11 @@ SOONER_MAX_M sooner than that distance would.
 
 And until the car is that close, it says to wait: the navigation's distance alone does not start the turn at a corner it knows (WAIT).
 
-Both only with the driver's blinker on. How far the car steers stays the camera model's: following the way driven before was tried and was
+Without a navigation turn ahead (no guidance, or the phone's packets stand still) the driver's blinker says which turn is meant, and at a
+corner it knows the turn starts from that place alone (ALONE). On the way there it says that such a corner comes (AHEAD): for the guide and
+the pin on the screen, it starts nothing.
+
+All only with the driver's blinker on. How far the car steers stays the camera model's: following the way driven before was tried and was
 worse (the design document, section 2).
 
 With EquinoxTurnMemory On it does that, with Log it learns and writes down what it would have done, with Off nothing. Auto (the default) goes
@@ -19,7 +23,8 @@ from Log to On and back by itself, by what the log says (equinox_auto_switch.py)
 Files in /data/log/equinox (the first holds places the driver goes to: it stays on the device):
 
   turn_memory_corners.jsonl  every turn it learned from, and the corners it was told to forget
-  turn_memory.jsonl          what happened, without coordinates: "turn" (a navigation turn was made), "forgot"
+  turn_memory.jsonl          what happened, without coordinates: "turn" (a navigation turn was made), "forgot", "alone" (a known corner
+                             without a navigation turn, the blinker on)
 
 It runs as a thread of equinox_nda, not as a process of its own: openpilot refuses to engage while a managed process that should run
 does not (processNotRunning), and this must not be able to do that. If the thread stops, turnMemoryStart stays 0.
@@ -42,12 +47,15 @@ LOG_PATH = os.path.join(LOG_DIR, "turn_memory.jsonl")
 LOG_MAX_BYTES = 1024 * 1024
 LINES_MAX = 1000
 VERSION = 1
+VERSION_ALONE = 2                  # a line that a corner starts no turn without the navigation for now; older code leaves it out
 
 OFF, LOG, ON, AUTO = 0, 1, 2, 3    # EquinoxTurnMemory. TurnMemory.mode is never AUTO (read_mode)
 LEFT, RIGHT = "left", "right"
 SIDE = {1: LEFT, 2: RIGHT}         # xTurnInfo
 START = {LEFT: 1, RIGHT: 2}        # equinoxNavi.turnMemoryStart = equinox_desire BLINKER_LEFT / BLINKER_RIGHT
 WAIT = {LEFT: 3, RIGHT: 4}         # the same field: a known corner, still too far to start (equinox_desire.TURN_MEMORY_WAIT)
+ALONE = {LEFT: 5, RIGHT: 6}        # a known corner without a navigation turn: the blinker and the place start it (equinox_desire.TURN_MEMORY_ALONE)
+AHEAD = {LEFT: 7, RIGHT: 8}        # the same, still on the way to it: only to be shown and said (equinox_atc.py, equinox_hud_data.cc)
 SIGN = {LEFT: -1., RIGHT: 1.}      # curvature > 0 is to the right
 
 # *** a corner: turns to the same side that began at the same place, coming the same way ***
@@ -69,6 +77,14 @@ NAV_MAX_M = 100.
 # 11-12 m further out than before and the place 12 m too early. 83 turns at known corners, 2026-11..12, 20 m before the place: with 30 m the place was more than
 # 8 m too early at 3 of them and 90% were within 12.8 m; with 10 m at none of 69, and 9.9 m.
 NAV_MATCH_M = 10.
+# Without the navigation (ALONE) any instruction this close ahead keeps the memory out of it: with the blinker on for a turn 130 m ahead the
+# car must not turn in at a corner it knows before that.
+ALONE_NAV_M = 300.
+ALONE_SIGNAL_S = .5                # the turn signal comes this soon after it was asked for
+# AHEAD, 2027-01-01, every drive again: of 41 corners it told, 2 were lane changes (51 and 65 km/h) and 2 the turn just made, its blinker still on
+# with the next corner 55 m ahead
+AHEAD_SPEED_MAX = 45 / 3.6
+AHEAD_TURNED_DEG = 30.             # the blinker has made its turn once the car has turned so far with it: until it starts the next one it tells nothing
 SPEED_MAX = 38 / 3.6               # a turn desire ends at 40 km/h (TURN_ABORT_SPEED)
 # Further than this before lead_m(v) the turn waits (2026-12-29, on request). The navigation starts it up to 60 m out, and the driver often
 # has to push the car back into its lane then, which cancels the turn: 7 of the 18 turns with the blinker on that day. The margin is for a
@@ -134,9 +150,15 @@ class Corner:
 
   def __init__(self, turn):
     self.side, self.turns = turn["side"], [turn]
+    self.alone_after = 0                                         # so many more turns until it may start one without the navigation
     self._look()
 
+  @property
+  def alone(self):
+    return self.alone_after <= 0
+
   def add(self, turn):
+    self.alone_after -= 1
     self.turns = (self.turns + [turn])[-NEWEST:]
     self._look()
 
@@ -193,6 +215,9 @@ class Memory:
     for line in lines:
       try:
         q = json.loads(line)
+        if q["v"] == VERSION_ALONE:
+          self._not_alone(q)
+          continue
         if q["v"] != VERSION or q["side"] not in (LEFT, RIGHT) or not all(math.isfinite(float(q[k])) for k in ("la", "lo", "h")):
           continue
         if q["nav"] is not None:
@@ -221,8 +246,20 @@ class Memory:
     else:
       corner.add(q)
 
+  def _not_alone(self, q):
+    corner = self.find(q["side"], q["la"], q["lo"], q["h"])
+    if corner is not None:
+      corner.alone_after = TURNS_NEEDED                          # as a corner that was forgotten
+
+  def not_alone(self, q):
+    self._not_alone(q)
+    self._save(q)
+
   def add(self, q):
     self._file(q)
+    self._save(q)
+
+  def _save(self, q):
     if self.path:
       os.makedirs(os.path.dirname(self.path), exist_ok=True)
       with open(self.path, "a") as f:
@@ -248,18 +285,22 @@ class TurnMemory:
     self.turned_d = -1e9             # the last turn ended here
     self.turning = None              # its side, until it has ended
     self.here = None                 # the corner ahead, while its instruction is up: {corner, left, start, ...}
+    self.alone_last = None, -1e9     # the corner of the last turn started without the navigation, and where
+    self.alone_made = None, -1e9     # the corner of the last turn made so, and where
+    self.by_blinker = None           # the same without a navigation turn: {corner, at, start, ...}
     self.latched = 0
+    self.blinker, self.blinker_yaw = 0, 0.   # the driver's, and the heading when it came on
     self.signals = deque(maxlen=4)   # [START of the side, d it came, d it was last there]
     self.asked = {}                  # START of the side: d its blinker was last on while the car steers
     self.stop()
 
   def stop(self):
-    self.go, self.wait, self.left = 0, 0, 0.
+    self.go, self.wait, self.alone, self.ahead, self.left = 0, 0, 0, 0, 0.
 
   @property
   def out(self):
     """equinoxNavi.turnMemoryStart"""
-    return self.go or self.wait
+    return self.go or self.wait or self.alone or self.ahead
 
   def update(self, s):
     dt = 0. if self.t is None else s.t - self.t
@@ -279,6 +320,7 @@ class TurnMemory:
     self._point(s)
     self._signal(s)
     self._ahead(s, dt)
+    self._without_navigation(s, dt)
     self._made(s)
     self.latched = s.latched
 
@@ -321,12 +363,12 @@ class TurnMemory:
 
   # *** the way in ***
 
-  def _ahead(self, s, dt):
-    side = SIDE.get(s.info)
-    self.stop()
+  def _corner_ahead(self, s, side, dist=None):
+    """(the known corner to that side on the way, metres to where the turn begins) or (None, None). dist: to the navigation's point, which
+    has to lie where it lay before. None: there is none."""
     corner = left = None
     recent = [f for f in self.fixes if s.t - f[1] <= GPS_LAST_S]
-    if side is not None and 0. < s.dist <= NAV_MAX_M and recent:
+    if recent:
       heading = next((f[4] for f in reversed(self.fixes) if not math.isnan(f[4])), None)
       a = np.array([f[:4] for f in recent])
       for c in self.memory.corners if heading is not None else []:
@@ -334,9 +376,15 @@ class TurnMemory:
           continue
         ahead, aside = c.left(a[:, 2], a[:, 3])
         ahead = float(np.median(ahead - (self.d - a[:, 0])))
-        if -PASSED_M < ahead < NAV_MAX_M and np.median(aside) < ASIDE_M and (c.nav is None or abs(s.dist - ahead - c.nav) < NAV_MATCH_M) and \
+        if -PASSED_M < ahead < NAV_MAX_M and np.median(aside) < ASIDE_M and (c.nav is None or dist is None or abs(dist - ahead - c.nav) < NAV_MATCH_M) and \
            (left is None or abs(ahead) < abs(left)):
           corner, left = c, ahead
+    return corner, left
+
+  def _ahead(self, s, dt):
+    side = SIDE.get(s.info)
+    self.stop()
+    corner, left = self._corner_ahead(s, side, s.dist) if side is not None and 0. < s.dist <= NAV_MAX_M else (None, None)
     if corner is not None:
       if self.here is None or self.here["corner"] is not corner:
         self.here = {"corner": corner, "said": None, "start": None, "wait": None, "refused": False, "used": False, "push_t": 0.}
@@ -371,6 +419,70 @@ class TurnMemory:
     why = "pushed back" if h["push_t"] >= PUSH_BACK_S else "no turn" if self.d - h["at"] > PASSED_M else None
     if why is not None:
       self._forget(s, h["corner"], why)
+
+  # *** the same without a navigation turn ***
+
+  def _without_navigation(self, s, dt):
+    """The driver's blinker in place of the navigation."""
+    side = SIDE.get(getattr(s, "blinker", 0))
+    told = s.info > 0 and 0. < s.dist <= ALONE_NAV_M
+    blinker = getattr(s, "blinker", 0)
+    if blinker != self.blinker:
+      self.blinker, self.blinker_yaw = blinker, self.yaw
+    h = self.by_blinker
+    if h is not None and h["used"] and not told:
+      side = h["corner"].side                              # the turn it started, until it is made
+    corner, left = self._corner_ahead(s, side) if side is not None and not told else (None, None)
+    if h is not None and h["start"] is not None and corner is not h["corner"]:
+      corner = None                                        # the next corner only once this turn is made (two lefts 55 m apart)
+    if corner is not None and corner is self.alone_made[0] and self.d - self.alone_made[1] < PASSED_M:
+      corner = None                                        # just made, the GPS still shows the way in
+    if corner is not None and corner.alone:
+      if h is None or h["corner"] is not corner:
+        h = self.by_blinker = {"corner": corner, "start": None, "refused": False, "used": False, "steered": False, "yaw": self.yaw, "push_t": 0., "pushed": False, "said_t": -1e9}
+      h["at"] = self.d + left
+      close = -LATE_M < left <= lead_m(s.v)
+      # Further out the hand may still unwind the turn before (0000006c 1167 s, 56 m before the next)
+      h["refused"] |= close and s.pressed and (s.torque < 0. if side == LEFT else s.torque > 0.)
+      # Once the car steered with this blinker on: at a crawl, where it does not, the guide and the pin stay
+      h["steered"] |= self.asked.get(START[side]) == self.d
+      fresh = (self.yaw - self.blinker_yaw) * SIGN[side] < AHEAD_TURNED_DEG
+      if h["steered"] and blinker == START[side] and fresh and s.v <= AHEAD_SPEED_MAX and not h["refused"] and left > 0.:
+        self.ahead, self.left = AHEAD[side], left
+      # Steering on now, not only for the turn: under 10 km/h with it off the driver parks (0000002c 2325 s)
+      if self.asked.get(START[side]) == self.d and not h["refused"] and s.v <= SPEED_MAX and close:
+        if h["start"] is None:
+          h.update(start=self.d, yaw=self.yaw)
+        if self.mode == ON:
+          self.alone, self.left, h["said_t"] = ALONE[side], left, s.t
+    if h is not None:
+      self._watch_alone(s, dt, h)
+
+  def _watch_alone(self, s, dt, h):
+    """What came of it. Pushed back, or no turn: this corner starts nothing without the navigation until TURNS_NEEDED more turns there. With it, it stays as it is:
+    that the driver goes another way here tells nothing about where the turn begins."""
+    side = h["corner"].side
+    if s.latched == START[side] and self.latched != s.latched and s.t - h["said_t"] < ALONE_SIGNAL_S:
+      h["used"], self.alone_last = True, (h["corner"], self.d)
+    turned = (self.yaw - h["yaw"]) * SIGN[side] if h["start"] is not None else 0.
+    against = s.pressed and (s.torque < 0. if side == LEFT else s.torque > 0.)
+    h["push_t"] = h["push_t"] + dt if h["used"] and against and turned < START_DEG else 0.
+    h["pushed"] |= h["push_t"] >= PUSH_BACK_S
+    # A push that did not end the signal was none against the turn: some swing out before a tight one (0000006c 1181 s)
+    end = "turned" if turned >= TURN_DEG else "pushed back" if h["pushed"] and s.latched != START[side] else "no turn" if self.d - h["at"] > PASSED_M else None
+    if end is None:
+      return
+    self.by_blinker = None
+    if end == "turned":
+      self.alone_made = h["corner"], self.d
+    if self.alone or self.ahead:
+      self.alone, self.ahead, self.left = 0, 0, 0.
+    if h["start"] is None:
+      return
+    if h["used"] and end != "turned":
+      c = h["corner"]
+      self.memory.not_alone({"v": VERSION_ALONE, "side": side, "when": s.when, "la": c.la, "lo": c.lo, "h": c.h, "why": end})
+    self._write(s, "alone", side=side, turns=len(h["corner"].turns), end=end, used=h["used"], said=round(h["at"] - h["start"], 1))
 
   def _forget(self, s, corner, why):
     self.here = None
@@ -421,13 +533,17 @@ class TurnMemory:
     visit = self._place(side, start, at, s)
     if visit is None:
       event["learned"] = False
-    elif used:                                      # the car began it for the memory: learning from that would move the place, turn by turn
+    elif used or self._began_alone(visit):          # the car began it for the memory: learning from that would move the place, turn by turn
       event["learned"] = False
     else:
       self.memory.add(visit)
       event["learned"] = True
     self._write(s, "turn", **event)
     return True
+
+  def _began_alone(self, visit):
+    corner, d = self.alone_last
+    return corner is not None and self.d - d < TURN_M + LEAD_MAX_M and corner.is_at(visit["side"], visit["la"], visit["lo"], visit["h"])
 
   def _place(self, side, start, at, s):
     """The straight way in, carried on to where the turn began: one fix alone would be worse, most of all after a stop."""
@@ -472,7 +588,7 @@ def read_sample(sm, now, gps_service, wall):
 ERRORS_MAX = 5
 MODE_EVERY_S = 2.
 NOTHING = (0, 0., -1e9)
-_state = NOTHING           # (START or WAIT of the turn's side, metres to where it begins, when this was so): from the thread to equinox_nda's loop
+_state = NOTHING           # (START, WAIT, ALONE or AHEAD of the turn's side, metres to where it begins, when this was so): from the thread to equinox_nda's loop
 
 
 def state(now):

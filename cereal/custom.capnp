@@ -282,7 +282,7 @@ struct FrogPilotPlan @0xf98d843bfd7004a3 {
   equinoxAtcVoiceInfo @54 :UInt8;  # "○○ 감속" spoken on this frame for this xTurnInfo, 0 none
   equinoxAtcVoiceKph @55 :UInt8;
   equinoxAtcPrompt @56 :UInt8;  # lane / turn prompt up: 0 none, 1 left, 2 right
-  equinoxAtcPromptKind @57 :UInt8;  # 0 manual, 1 auto (a tap moves the car), 2 turn, 3 turn at a remembered corner
+  equinoxAtcPromptKind @57 :UInt8;  # 0 manual, 1 auto (a tap moves the car), 2 turn, 3 turn at a remembered corner, 4 the same without a navigation turn
   equinoxAtcPromptVoice @58 :Bool;  # the prompt speaks: "○회전 깜빡이 변경" for a turn, else "○측 차선으로 이동, 깜빡이를 켜 주세요"
   equinoxAtcPromptLine2 @59 :Text;
   equinoxAtcPromptLine2Changed @60 :Bool;  # the second line changed: no second chime
@@ -441,6 +441,8 @@ struct FrogPilotSelfdriveState @0xf416ec09499d9d19 {
     equinoxDpfEnd @39;  # DPF 재생 종료
     equinoxAtcKnownLeft @40;  # 저장된 좌회전, 깜빡이를 켜 주세요 (a corner the turn memory knows)
     equinoxAtcKnownRight @41;  # 저장된 우회전, 깜빡이를 켜 주세요
+    equinoxAtcKnownLeftShort @42;  # 저장된 좌회전 (without a navigation turn: the blinker is on already)
+    equinoxAtcKnownRightShort @43;  # 저장된 우회전
   }
 }
 
@@ -549,7 +551,7 @@ struct EquinoxNavi @0xb057204d7deadf3f {
   laneMemoryAheadDEPRECATED @33 :UInt8;
 
   # Where the car began to turn at this corner before (equinox_turn_memory.py)
-  turnMemoryStart @34 :UInt8;  # close enough to it now to start the turn desire: 0 no, 1 left, 2 right
+  turnMemoryStart @34 :UInt8;  # close enough to it now to start the turn desire: 0 no, 1 left, 2 right, +2 wait, +4 without a navigation turn, +6 that one still ahead (shown and said only)
   turnMemoryDist @35 :Float32;  # metres to it, 0 unknown corner
 
   # The road limit as the phone sent it, 30 while it sends none. Only tells whether its TMAP part works
