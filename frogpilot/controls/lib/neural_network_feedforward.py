@@ -19,6 +19,7 @@ from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 from openpilot.frogpilot.common import frogpilot_paths, frogpilot_utilities
+from openpilot.frogpilot.controls.lib.equinox_sway_filter import EquinoxSwayFilter
 
 # At higher speeds (25+mph) we can assume:
 # Lateral acceleration achieved by a specific car correlates to
@@ -290,6 +291,7 @@ class LatControlNNFF(LatControl):
       self.torque_params.friction = EQX_FRICTION
     self.equinox_lat_accel_offset = 0.0
     self.equinox_turn_i_base = None  # integrator value before the current low-speed turn
+    self.equinox_sway_filter = EquinoxSwayFilter(self.dt) if self.equinox else None
 
   def set_equinox_lat_accel_offset(self, offset, valid):
     """Equinox custom: the learned liveTorqueParameters.latAccelOffsetFiltered, 0 until it is valid."""
@@ -342,6 +344,8 @@ class LatControlNNFF(LatControl):
   def reset(self):
     super().reset()
     self.equinox_turn_i_base = None
+    if self.equinox_sway_filter is not None:
+      self.equinox_sway_filter.reset()
     self.lateral_accel_desired_deque.clear()
     self.roll_deque.clear()
 
@@ -483,6 +487,9 @@ class LatControlNNFF(LatControl):
                                       feedforward=ff,
                                       speed=CS.vEgo,
                                       freeze_integrator=freeze_integrator)
+      saturated = self.steer_max - abs(output_torque) < 1e-3
+      if self.equinox_sway_filter is not None:
+        output_torque = float(np.clip(self.equinox_sway_filter.update(output_torque, CS.vEgo), -self.steer_max, self.steer_max))
 
       pid_log.active = True
       pid_log.p = float(self.pid.p)
@@ -492,7 +499,7 @@ class LatControlNNFF(LatControl):
       pid_log.output = float(-output_torque)
       pid_log.actualLateralAccel = float(actual_lateral_accel)
       pid_log.desiredLateralAccel = float(desired_lateral_accel)
-      pid_log.saturated = bool(self._check_saturation(self.steer_max - abs(output_torque) < 1e-3, CS, steer_limited_by_safety, curvature_limited))
+      pid_log.saturated = bool(self._check_saturation(saturated, CS, steer_limited_by_safety, curvature_limited))
 
     # TODO left is positive in this convention
     return -output_torque, 0.0, pid_log
