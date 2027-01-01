@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from openpilot.common.realtime import DT_CTRL
@@ -95,3 +97,45 @@ def test_a_longer_gap_is_not_a_pulse(side):
   run(limit, 0.5, side, side)
   out = run(limit, 1., side, 0., latched=True)
   assert max(out[:int(th.TURN_PULSE_GAP_S * 100) - 1]) == 0. and out[-1] > 0.5
+
+
+@pytest.mark.parametrize("side", [1., -1.])
+def test_controlsd_knows_a_turn_without_the_navigation(side):
+  """The whole of controlsd's steering with the lane bending the other way, by equinoxNavi.turnMemoryStart and turnMemoryDist."""
+  from cereal import car, custom, log
+  from opendbc.car.gm.interface import CarInterface
+
+  from openpilot.common.params import Params
+  from openpilot.selfdrive.controls.controlsd import Controls
+
+  CP = CarInterface.get_non_essential_params("CHEVROLET_EQUINOX_CC")
+  CarInterface.configure_torque_tune(CP.carFingerprint, CP.lateralTuning)
+  params = Params()
+  params.put("CarParams", CP.to_bytes())
+  params.put("FrogPilotCarParams", custom.FrogPilotCarParams.new_message().to_bytes())
+  own, desire = (2, log.Desire.turnRight) if side > 0 else (1, log.Desire.turnLeft)
+
+  def away(start, left, atc_type="none", dist=0.):
+    controlsd = Controls()
+    data = controlsd.sm.data
+    model = log.ModelDataV2.new_message()
+    model.action.desiredCurvature = -side * AWAY
+    data["modelV2"] = model
+    data["frogpilotCarState"] = custom.FrogPilotCarState.new_message(alwaysOnLateralAllowed=True)
+    data["frogpilotPlan"] = custom.FrogPilotPlan.new_message(lateralCheck=True)
+    data["selfdriveState"] = log.SelfdriveState.new_message(active=True, enabled=True)
+    data["carState"] = car.CarState.new_message(vEgo=V, leftBlinker=side < 0, rightBlinker=side > 0)
+    data["frogpilotModelV2"] = custom.FrogPilotModelDataV2.new_message(equinoxDesire=getattr(desire, "raw", desire), equinoxTurnLatched=own)
+    data["equinoxNavi"] = custom.EquinoxNavi.new_message(turnMemoryStart=start, turnMemoryDist=left, atcType=atc_type, xDistToTurn=dist)
+    for _ in range(200):
+      controlsd.sm.recv_time["equinoxNavi"] = time.monotonic()
+      CC, _ = controlsd.state_control()
+    return CC.actuators.curvature * -side * V ** 2
+
+  far = pytest.approx(th.TURN_FAR_LAT_ACCEL, rel=.02)
+  assert away(own + 4, 25.) == far                                                  # on the way to the place it may follow the lane
+  assert away(own + 4, 5.) == pytest.approx(0., abs=1e-6)                           # at the place it may not
+  for start in (0, own + 6, 3 - own + 4):                                           # no corner, only told, the other side's
+    assert away(start, 25.) == pytest.approx(0., abs=1e-6)
+  kind = "turn right" if side > 0 else "turn left"
+  assert away(own, 25., kind, 60.) == far and away(own, 5., kind, 60.) == pytest.approx(0., abs=1e-6)      # with the navigation as before

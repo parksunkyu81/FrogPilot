@@ -12,11 +12,13 @@
 static constexpr uint64_t NDA_MSG_TIMEOUT_NS = 2000000000ULL;
 static constexpr float NDA_LINK_TIMEOUT_S = 6.0f;
 
+static bool ndaAlive(const SubMaster &fpsm) {
+  return fpsm.rcv_frame("equinoxNavi") > 0 && nanos_since_boot() - fpsm.rcv_time("equinoxNavi") <= NDA_MSG_TIMEOUT_NS;
+}
+
 static bool ndaFresh(const SubMaster &fpsm) {
   const float packet_age = fpsm["equinoxNavi"].getEquinoxNavi().getLastPacketAgeS();
-  return fpsm.rcv_frame("equinoxNavi") > 0 &&
-         nanos_since_boot() - fpsm.rcv_time("equinoxNavi") <= NDA_MSG_TIMEOUT_NS &&
-         packet_age >= 0.0f && packet_age < NDA_LINK_TIMEOUT_S;
+  return ndaAlive(fpsm) && packet_age >= 0.0f && packet_age < NDA_LINK_TIMEOUT_S;
 }
 
 // TmapNDA sends a fixed 150 m once a bump's distance reaches 0 (just passed):
@@ -198,10 +200,11 @@ void updateEquinoxTurnPin(EquinoxTurnPinHold &pin, const UIState &s, const FrogP
   EquinoxTurnPinInput in;
   in.mode = toggles.value(QLatin1String("equinox_turn_memory")).toInt();
   in.can_start = eq_lc && steering && (atc == 1 || atc == 2) && toggles.value(QLatin1String("equinox_turn_desire")).toBool();
-  if (ndaFresh(fpsm)) {
-    // 5-8: a known corner without a navigation turn, for the driver's blinker (equinox_turn_memory.ALONE, AHEAD): left is odd
-    const int start = navi.getTurnMemoryStart();
-    in.side = start >= 5 && start <= 8 ? (start % 2 == 1 ? 1 : 2) : navi.getXTurnInfo();
+  // 5-8: a known corner without a navigation turn, for the driver's blinker (equinox_turn_memory.ALONE, AHEAD): left is odd. It needs no phone.
+  const int start = navi.getTurnMemoryStart();
+  const bool alone = start >= 5 && start <= 8;
+  if (alone ? ndaAlive(fpsm) : ndaFresh(fpsm)) {
+    in.side = alone ? (start % 2 == 1 ? 1 : 2) : navi.getXTurnInfo();
     in.dist = navi.getTurnMemoryDist();
   }
   in.blinker_left = car_state.getLeftBlinker();
