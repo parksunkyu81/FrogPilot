@@ -20,6 +20,10 @@ msgstr " 您的裝置朝向 {:.1f}° {} 與 {:.1f}° {}。"
 msgid " s"
 msgstr " 秒"
 
+#: openpilot/frogpilot/selfdrive/ui/layouts/frogpilot_onboarding.py
+msgid "\"FrogPilot-Testing\" gets new features first, and drives from the people who use it show whether they work. That is why \"Help Improve FrogPilot\" is always on here, even if you said no before. If you do not want to share your drives, do not use \"FrogPilot-Testing\".<br><br>You can object to this data sharing at any time. FrogPilot.com/privacy says how."
+msgstr "新功能會最先在 FrogPilot-Testing 中推出，而透過此版本使用者的行駛資料，就能看出這些功能是否正常運作。因此，「協助改進 FrogPilot」在此版本中一律開啟，即使您先前已表示不同意也一樣。如果您不希望分享行駛資料，請勿使用 FrogPilot-Testing。<br><br>您可以隨時對這項資料分享提出反對。具體方法請參見 FrogPilot.com/privacy。"
+
 #: openpilot/frogpilot/selfdrive/ui/mici/widgets/frogpilot_pause_uploads_toggle.py
 msgid ""
 "\"On\" sends no drives to comma connect or FrogPilot.\n"
@@ -29,9 +33,11 @@ msgid ""
 "After you pick \"Off\", saved drives are sent to comma connect.\n"
 "With \"On\", your only video of an accident is on your device.\n"
 "With \"On\", it is harder for comma or FrogPilot to help you.\n"
-"Crash reports and files comma connect asks for are always sent.\n"
-"Software logs are sent too, and can include your car's location.\n"
-"\"Pause Drive Recording\" stops new software logs from being saved.\n"
+"Software crash reports and files comma connect asks for are always sent.\n"
+"\"On\" keeps your location out of new software logs, which are still sent.\n"
+"comma can get your location during a drive.\n"
+"Navigation sends your location too, if you use it.\n"
+"\"Pause Drive Recording\" stops saving drives and software logs.\n"
 "\"Help Improve FrogPilot\" still sends stats, settings, and nearest large city."
 msgstr ""
 "選擇「開啟」後，不會將任何行程傳送至 comma connect 或 FrogPilot。\n"
@@ -41,9 +47,11 @@ msgstr ""
 "選擇「關閉」後，已儲存的行程會傳送至 comma connect。\n"
 "選擇「開啟」後，如果發生事故，影片就只有裝置上的那一份。\n"
 "選擇「開啟」後，comma 或 FrogPilot 要協助您會較為困難。\n"
-"當機報告，以及 comma connect 要求的檔案，一律會傳送。\n"
-"軟體記錄檔也會傳送，其中可能包含您車輛的位置。\n"
-"開啟「暫停記錄行程」後，就不會再儲存新的軟體記錄檔。\n"
+"軟體當機報告，以及 comma connect 要求的檔案，一律會傳送。\n"
+"選擇「開啟」後，新的軟體記錄檔不會包含您的位置，但仍會傳送。\n"
+"行駛期間，comma 可以取得您的位置。\n"
+"使用導航功能時，也會傳送您的位置。\n"
+"開啟「暫停記錄行程」後，就不會再儲存行程和軟體記錄檔。\n"
 "「協助改進 FrogPilot」仍會傳送統計資料、設定和距離您最近的大城市名稱。"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
@@ -127,8 +135,8 @@ msgid "<b>Choose how many of FrogPilot's settings you see, with FrogPilot's reco
 msgstr "<b>選擇要顯示多少 FrogPilot 設定，隱藏的設定會使用 FrogPilot 建議的值。</b>這些設定隱藏後，您先前的變更就不再生效，因此切換等級可能會改變 openpilot 的駕駛方式，或重新開啟您已關閉的功能。切換到會顯示這些設定的等級後，您先前的變更就會恢復生效。<br><br>精簡：僅顯示基本設定，適合剛接觸 openpilot 時使用<br>標準：增加更多設定，適合在使用 openpilot 駕駛一段時間後使用<br>進階：增加駕駛、聲音和螢幕方面更細部的調整項目，適合在了解 openpilot 如何駕駛您的車輛後使用<br>開發人員：增加其餘所有設定，包括油門、煞車和轉向數值，這些數值若設定不當，可能導致 openpilot 以不安全的方式駕駛<br><br>預設：精簡、標準或進階，依此裝置上儲存的行駛時數和設定而定。"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
-msgid "<b>Download and install new versions of FrogPilot automatically while your car is off.</b> Your device downloads them over Wi-Fi. A phone's hotspot counts as Wi-Fi and uses your phone's data unless you mark it as metered in the device's network settings. After three days without Wi-Fi, your device uses any connection it has, even a SIM card or a metered hotspot. It restarts to install them after its screen turns off. When this is off, updates wait until you download them on this page."
-msgstr "<b>車輛熄火時，自動下載並安裝 FrogPilot 的新版本。</b>您的裝置會透過 Wi‑Fi 下載。除非您在裝置的網路設定中將手機熱點設為計量網路，否則手機熱點會視為 Wi‑Fi，並耗用手機的行動數據。如果連續三天沒有連上 Wi‑Fi，您的裝置就會使用任何可用的連線，即使是 SIM 卡或設為計量網路的熱點也一樣。裝置會在螢幕關閉後重新啟動，以安裝新版本。關閉此設定後，要等您在此頁面下載，才會更新。"
+msgid "<b>Download and install new versions of FrogPilot automatically while your car is off.</b> Your device downloads them over Wi-Fi. A phone's hotspot counts as Wi-Fi and uses your phone's data unless it is marked as metered, which makes your device wait for other Wi-Fi. Android phones usually mark their own hotspot as metered. You can mark any hotspot as metered or unmetered yourself in your device's network settings. After three days without Wi-Fi, your device uses any connection it has, even a SIM card or a metered hotspot. It restarts to install them after its screen turns off. When this is off, updates wait until you download them on this page."
+msgstr "<b>車輛熄火時，自動下載並安裝 FrogPilot 的新版本。</b>您的裝置會透過 Wi‑Fi 下載。除非手機熱點設為計量網路，否則會視為 Wi‑Fi，並耗用手機的行動數據。如果設為計量網路，您的裝置會等待連上其他 Wi‑Fi。Android 手機通常會將自己的熱點設為計量網路。您也可以在您裝置的網路設定中，自行將任何熱點設為計量網路或不限流量網路。如果連續三天沒有連上 Wi‑Fi，您的裝置就會使用任何可用的連線，即使是 SIM 卡或設為計量網路的熱點也一樣。裝置會在螢幕關閉後重新啟動，以安裝新版本。關閉此設定後，要等您在此頁面下載，才會更新。"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
 msgid "<b>Extra settings just for your make of car.</b> You only see the ones that your car supports, and a higher \"Settings Level\" may show more of them."
@@ -155,8 +163,8 @@ msgid "<b>See the last errors openpilot ran into.</b> The newest is at the top. 
 msgstr "<b>檢視 openpilot 最近發生的錯誤。</b>最新的錯誤會顯示在最上方。遇到問題並尋求協助時，提供這份記錄的照片，就能看出是哪裡出了問題。您的位置和車輛識別碼（VIN）等個人資訊都已移除，但錯誤內容中可能會出現您的車款名稱。"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
-msgid "<b>Share your driving data to help make FrogPilot better on your car.</b> Drives shared by other owners helped tune FrogPilot. Sharing yours helps make your car, and others like it, drive more smoothly in future updates. It also helps find and fix problems, even ones nobody reports. And it helps get more features turned on for your model of car after real drives show they work.<br><br>When this is on, your device sends FrogPilot's developer a detailed log of every drive. Each log has your speed, steering, pedals, buttons, and each warning to pay attention. It also has the messages your car's computers send each other, and what openpilot, the driving system FrogPilot is built on, saw and decided, with any errors it had. What it saw is sent as lanes and cars, never as pictures.<br><br>Your device also sends your car's make and model, your FrogPilot settings, and your nearest large city, state, and country. It sends your driving stats since you installed FrogPilot too, such as distance, set speeds, and collision alerts.<br><br>To protect your privacy, FrogPilot removes data it does not need and all the personal details it can. Before a log is sent, your device removes video, sound, GPS location, your email, and the part of your VIN that only your car has. The part of your VIN that says what kind of car it is stays in. On cars where the removal could not be checked, such as MG and Nissan, GPS location or the full VIN could still get through. Speed and steering stay in, so someone who knows what city a drive was in could work out the route.<br><br>FrogPilot does not sell your data. The services used to build and run FrogPilot can handle parts of it. They are listed at FrogPilot.com/privacy. Logs are stored under your device's ID and deleted within 9 days of being sent. A copy the developer is still working with can stay longer. If you linked your device to a FrogPilot.com account, its logs are tied to that account, and your public profile shows a badge while they come in.<br><br>Everything is sent while your car is off. Logs also wait for Wi-Fi or Ethernet, because each hour of driving takes about 400 MB. A phone's hotspot counts as Wi-Fi and uses your phone's data unless you mark it as metered in the device's network settings. The rest takes almost no data and is sent over any connection, including a SIM card.<br><br>If you turn this off, FrogPilot works the same, but your drives stop helping future updates improve how your car drives. Sharing stops right away, and logs of drives made while this is off are never sent. FrogPilot's copies of your settings, stats, and city are deleted the next time your device connects to its server. Logs already sent are still deleted on the schedule above. Logs still waiting to be sent stay on your device until it needs the space, and are only sent if you turn this back on.<br><br>This switch does not change how your device signs in to FrogPilot's server, FrogPilot's software crash reports, or what your device sends to comma, the company that makes it. Learn more at FrogPilot.com/privacy."
-msgstr "<b>分享您的行駛資料，協助 FrogPilot 在您的車上有更好的表現。</b>其他車主分享的行駛資料，在調校 FrogPilot 時幫上了忙。分享您的行駛資料，有助於透過日後的更新，讓您的車和類似的車行駛得更平順，也有助於找出並修正問題，包括沒有人回報的問題。此外，還有助於在實際行駛證明功能可正常運作後，為您的車款開放更多功能。<br><br>開啟此設定後，您的裝置會將每趟行程的詳細資料記錄檔傳送給 FrogPilot 的開發者。每個記錄檔都包含您的車速、轉向、踏板和按鈕操作，以及每次提醒您專心駕駛的警示。此外也包含車上各電腦互相傳送的訊息，以及 openpilot（FrogPilot 以這套駕駛系統為基礎）看到的內容、做出的決定和發生的任何錯誤。openpilot 看到的內容會以車道和其他車輛的資料形式傳送，絕不會以影像形式傳送。<br><br>您的裝置也會傳送車輛的廠牌和車款、您的 FrogPilot 設定，以及距離您最近的大城市及其所屬州/省和國家的名稱。您安裝 FrogPilot 後的行駛統計資料也會傳送，例如行駛距離、設定速度和碰撞警示。<br><br>為了保護您的隱私，FrogPilot 會移除不需要的資料，以及所有能移除的個人資訊。傳送記錄檔前，您的裝置會先從中移除影片、聲音、GPS 位置、您的電子郵件地址，以及車輛識別碼（VIN）中只屬於您這輛車的部分。車輛識別碼中表示車款的部分不會移除。在無法確認移除是否成功的車輛上（例如 MG 和 Nissan），GPS 位置或完整的車輛識別碼仍可能未經移除就傳送出去。車速和轉向資料不會移除，因此如果有人知道某趟行程所在的城市，就可能推算出行駛路線。<br><br>FrogPilot 不販售您的資料。開發和營運 FrogPilot 所使用的第三方服務，可能會處理其中部分資料。這些服務列於 FrogPilot.com/privacy。記錄檔會以您的 FrogPilot 裝置 ID 歸檔儲存，並在傳送後 9 天內刪除。開發者仍在使用的副本可能會保留更久。如果您已將裝置連結至 FrogPilot.com 帳號，裝置的記錄檔會與該帳號建立關聯；在 FrogPilot 持續收到記錄檔期間，您的公開個人檔案也會顯示徽章。<br><br>所有資料都是在車輛熄火時傳送。記錄檔還會等到連上 Wi‑Fi 或乙太網路後才傳送，因為每行駛一小時約需 400 MB。除非您在裝置的網路設定中將手機熱點設為計量網路，否則手機熱點會視為 Wi‑Fi，並耗用手機的行動數據。其餘資料幾乎不耗用流量，不論使用何種連線都會傳送，包括 SIM 卡連線。<br><br>關閉此設定後，FrogPilot 會照常運作，但日後的更新就無法再借助您的行駛資料來改善您車輛的行駛表現。分享會立即停止，而且在此設定關閉期間產生的行程記錄檔絕不會傳送。您的設定、統計資料和城市名稱在 FrogPilot 伺服器上的副本，會在您的裝置下次連線至該伺服器時刪除。已傳送的記錄檔仍會依上述期限刪除。此設定開啟期間產生但尚未傳送的記錄檔會留在您的裝置上，直到裝置需要空間為止；只有在您重新開啟此設定後，這些記錄檔才會傳送。<br><br>此設定不會影響您的裝置登入 FrogPilot 伺服器的方式、FrogPilot 軟體當機報告的傳送，或您的裝置傳送給裝置製造商 comma 的資料。更多資訊請參見 FrogPilot.com/privacy。"
+msgid "<b>Share your driving data to help make FrogPilot better on your car.</b> Drives shared by other owners helped tune FrogPilot. Sharing yours helps make your car, and others like it, drive more smoothly in future updates. It also helps find and fix problems, even ones nobody reports. And it helps get more features turned on for your model of car after real drives show they work.<br><br>When this is on, your device sends FrogPilot's developer a detailed log of every drive. Each log has your speed, steering, pedals, buttons, and each warning to pay attention. It also has the messages your car's computers send each other, and what openpilot, the driving system FrogPilot is built on, saw and decided, with any errors it had. What it saw is sent as lanes and cars, never as pictures.<br><br>Your device also sends your car's make and model, your FrogPilot settings, and your nearest large city, state, and country. It sends your driving stats since you installed FrogPilot too, such as distance, set speeds, and collision alerts.<br><br>To protect your privacy, FrogPilot removes data it does not need and all the personal details it can. Before a log is sent, your device removes video, sound, GPS location, your email, and the part of your VIN that only your car has. The part of your VIN that says what kind of car it is stays in. On cars where the removal could not be checked, such as MG and Nissan, GPS location or the full VIN could still get through. Speed and steering stay in, so someone who knows what city a drive was in could work out the route.<br><br>FrogPilot does not sell your data. The services used to build and run FrogPilot can handle parts of it. They are listed at FrogPilot.com/privacy. Logs are stored under your device's ID and deleted within 9 days of being sent. A copy the developer is still working with can stay longer. If you linked your device to a FrogPilot.com account, its logs are tied to that account, and your public profile shows a badge while they come in.<br><br>Everything is sent while your car is off. Logs also wait for Wi-Fi or Ethernet, because each hour of driving takes about 400 MB. A phone's hotspot counts as Wi-Fi and uses your phone's data unless it is marked as metered, which makes your device wait for other Wi-Fi. Android phones usually mark their own hotspot as metered. You can mark any hotspot as metered or unmetered yourself in your device's network settings. Everything except the logs takes almost no data and is sent over any connection, including a SIM card."
+msgstr "<b>分享您的行駛資料，協助 FrogPilot 在您的車上有更好的表現。</b>其他車主分享的行駛資料，在調校 FrogPilot 時幫上了忙。分享您的行駛資料，有助於透過日後的更新，讓您的車和類似的車行駛得更平順，也有助於找出並修正問題，包括沒有人回報的問題。此外，還有助於在實際行駛證明功能可正常運作後，為您的車款開放更多功能。<br><br>開啟此設定後，您的裝置會將每趟行程的詳細資料記錄檔傳送給 FrogPilot 的開發者。每個記錄檔都包含您的車速、轉向、踏板和按鈕操作，以及每次提醒您專心駕駛的警示。此外也包含車上各電腦互相傳送的訊息，以及 openpilot（FrogPilot 以這套駕駛系統為基礎）看到的內容、做出的決定和發生的任何錯誤。openpilot 看到的內容會以車道和其他車輛的資料形式傳送，絕不會以影像形式傳送。<br><br>您的裝置也會傳送車輛的廠牌和車款、您的 FrogPilot 設定，以及距離您最近的大城市及其所屬州/省和國家的名稱。您安裝 FrogPilot 後的行駛統計資料也會傳送，例如行駛距離、設定速度和碰撞警示。<br><br>為了保護您的隱私，FrogPilot 會移除不需要的資料，以及所有能移除的個人資訊。傳送記錄檔前，您的裝置會先從中移除影片、聲音、GPS 位置、您的電子郵件地址，以及車輛識別碼（VIN）中只屬於您這輛車的部分。車輛識別碼中表示車款的部分不會移除。在無法確認移除是否成功的車輛上（例如 MG 和 Nissan），GPS 位置或完整的車輛識別碼仍可能未經移除就傳送出去。車速和轉向資料不會移除，因此如果有人知道某趟行程所在的城市，就可能推算出行駛路線。<br><br>FrogPilot 不販售您的資料。開發和營運 FrogPilot 所使用的第三方服務，可能會處理其中部分資料。這些服務列於 FrogPilot.com/privacy。記錄檔會以您的 FrogPilot 裝置 ID 歸檔儲存，並在傳送後 9 天內刪除。開發者仍在使用的副本可能會保留更久。如果您已將裝置連結至 FrogPilot.com 帳號，裝置的記錄檔會與該帳號建立關聯；在 FrogPilot 持續收到記錄檔期間，您的公開個人檔案也會顯示徽章。<br><br>所有資料都是在車輛熄火時傳送。記錄檔還會等到連上 Wi‑Fi 或乙太網路後才傳送，因為每行駛一小時約需 400 MB。除非手機熱點設為計量網路，否則會視為 Wi‑Fi，並耗用手機的行動數據。如果設為計量網路，您的裝置會等待連上其他 Wi‑Fi。Android 手機通常會將自己的熱點設為計量網路。您也可以在您裝置的網路設定中，自行將任何熱點設為計量網路或不限流量網路。記錄檔以外的資料幾乎不耗用流量，不論使用何種連線都會傳送，包括 SIM 卡連線。"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
 msgid "<b>Small extras for how openpilot controls your speed, such as how far one tap of a cruise button moves your max speed.</b> Pick the ones you want in \"MANAGE\".<br><br>This switch turns all of them off at once, and keeps your choices for when you turn it back on."
@@ -167,8 +175,8 @@ msgid "<b>Stop your device from recording your drives for as long as this is on.
 msgstr "<b>在此設定開啟期間，讓裝置停止記錄您的行程。</b>此設定在重新啟動後仍會保持開啟，直到您關閉為止。影片、聲音、行駛記錄檔和軟體記錄檔都不會儲存，即使您已開啟車內鏡頭或麥克風的錄製功能也一樣。openpilot 的駕駛方式不變。<br><br>未記錄的行程無法找回。如果發生事故，您的裝置和 comma connect 上都不會有當時的影片。遇到問題時，comma 和 FrogPilot 要協助您也會困難得多，因為沒有您的行程記錄。<br><br>已記錄的行程會留在裝置上，直到裝置需要空間為止，而且仍會照常傳送。如果您不希望傳送這些行程，請一併開啟「暫停上傳」，但不要開啟「僅在行駛時」。不論「暫停上傳」是否開啟，先前已儲存的軟體記錄檔都會傳送。<br><br>變更此設定會立即生效，即使在行駛途中也一樣。開啟此設定前已記錄的內容會保留。關閉此設定後，裝置會再次開始記錄您的行程。<br><br>此設定開啟期間，仍會儲存部分資料。您的裝置會保留統計資料和軟體當機報告，並在每次開機時儲存一份簡短的記錄檔。裝置也可能會保留您車輛最後的已知位置，這份記錄檔會包含該位置。這份記錄檔會以和行程相同的方式傳送至 comma connect，因此「暫停上傳」也會暫停傳送這份記錄檔。FrogPilot 仍會收到當機報告；如果「協助改進 FrogPilot」已開啟，也會收到您的統計資料、設定和距離您最近的大城市名稱。"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
-msgid "<b>Stop your device from sending your drives to comma connect or FrogPilot by itself for as long as this is on.</b> It stays on after a restart, until you turn it off. This covers the video, sound, and driving logs of every drive.<br><br>Your drives are still saved on your device, and the oldest ones are deleted when it needs the space. You cannot watch them in comma connect, so after an accident, your only video of it is on your device. It is also harder for comma and FrogPilot to help you with a problem, because they cannot see your drive.<br><br>After you turn this off, the drives that are still on your device are sent to comma connect. FrogPilot never gets the driving logs of drives you started and finished while this was on.<br><br>With \"Only While Driving\", uploads only wait until you turn the car off. Your device then sends everything as usual, and also driving logs for FrogPilot if \"Help Improve FrogPilot\" is on. It needs Wi-Fi or Ethernet for that, at home or anywhere else, and a phone's hotspot counts as Wi-Fi.<br><br>Some things are still sent while this is on. comma connect gets your device's software logs, which can include your car's location about every 10 minutes of driving. \"Pause Drive Recording\" stops new ones from being saved. comma connect also gets any file it asks for, such as video you request there of an earlier drive. FrogPilot gets software crash reports, and also your stats, settings, and nearest large city if \"Help Improve FrogPilot\" is on."
-msgstr "<b>在此設定開啟期間，讓裝置停止自動將您的行程傳送至 comma connect 或 FrogPilot。</b>此設定在重新啟動後仍會保持開啟，直到您關閉為止。此設定適用於每趟行程的影片、聲音和行駛記錄檔。<br><br>您的行程仍會儲存在裝置上，當裝置需要空間時，會刪除最舊的行程。您無法在 comma connect 中觀看這些行程，因此如果發生事故，影片就只有裝置上的那一份。遇到問題時，comma 和 FrogPilot 要協助您也會較為困難，因為他們看不到您的行程。<br><br>關閉此設定後，仍留在裝置上的行程會傳送至 comma connect。在此設定開啟期間開始並結束的行程，其行駛記錄檔絕不會傳送至 FrogPilot。<br><br>開啟「僅在行駛時」後，上傳只會暫停到車輛熄火為止。之後，您的裝置會照常傳送所有資料；如果「協助改進 FrogPilot」已開啟，也會將行駛記錄檔傳送至 FrogPilot。裝置必須連上 Wi‑Fi 或乙太網路才能傳送，在家中或其他任何地方都可以，手機熱點也會視為 Wi‑Fi。<br><br>此設定開啟期間，仍會傳送部分資料。comma connect 會收到您裝置的軟體記錄檔，其中可能包含您車輛的位置，行駛期間約每 10 分鐘記錄一次。開啟「暫停記錄行程」後，就不會再儲存新的軟體記錄檔。comma connect 也會收到其要求的任何檔案，例如您在 comma connect 中要求的先前行程影片。FrogPilot 會收到軟體當機報告；如果「協助改進 FrogPilot」已開啟，也會收到您的統計資料、設定和距離您最近的大城市名稱。"
+msgid "<b>Stop your device from sending your drives to comma connect or FrogPilot by itself for as long as this is on.</b> It stays on after a restart, until you turn it off. This covers the video, sound, and driving logs of every drive.<br><br>Your drives are still saved on your device, and the oldest ones are deleted when it needs the space. You cannot watch them in comma connect, so after an accident, your only video of it is on your device. It is also harder for comma and FrogPilot to help you with a problem, because they cannot see your drive.<br><br>After you turn this off, the drives that are still on your device are sent to comma connect. FrogPilot never gets the driving logs of drives you started and finished while this was on.<br><br>With \"Only While Driving\", uploads only wait until you turn the car off. Your device then sends everything as usual, and also driving logs for FrogPilot if \"Help Improve FrogPilot\" is on. It needs Wi-Fi or Ethernet for that, at home or anywhere else, and a phone's hotspot counts as Wi-Fi unless it is marked as metered.<br><br>Some things are still sent while this is on. comma connect gets your device's software logs, which are notes on how the software runs. Logs saved while this is on leave out your car's location, but earlier ones, and ones saved with \"Only While Driving\", can include it. \"Pause Drive Recording\" stops new drives and software logs from being saved. comma connect also gets any file it asks your device for, such as video you request there of an earlier drive. It can also get your car's location the same way. FrogPilot gets software crash reports, and also your stats, settings, and nearest large city if \"Help Improve FrogPilot\" is on."
+msgstr "<b>在此設定開啟期間，讓裝置停止自動將您的行程傳送至 comma connect 或 FrogPilot。</b>此設定在重新啟動後仍會保持開啟，直到您關閉為止。此設定適用於每趟行程的影片、聲音和行駛記錄檔。<br><br>您的行程仍會儲存在裝置上，當裝置需要空間時，會刪除最舊的行程。您無法在 comma connect 中觀看這些行程，因此如果發生事故，影片就只有裝置上的那一份。遇到問題時，comma 和 FrogPilot 要協助您也會較為困難，因為他們看不到您的行程。<br><br>關閉此設定後，仍留在裝置上的行程會傳送至 comma connect。在此設定開啟期間開始並結束的行程，其行駛記錄檔絕不會傳送至 FrogPilot。<br><br>開啟「僅在行駛時」後，上傳只會暫停到車輛熄火為止。之後，您的裝置會照常傳送所有資料；如果「協助改進 FrogPilot」已開啟，也會將行駛記錄檔傳送至 FrogPilot。裝置必須連上 Wi‑Fi 或乙太網路才能傳送，在家中或其他任何地方都可以。除非手機熱點設為計量網路，否則也會視為 Wi‑Fi。<br><br>此設定開啟期間，仍會傳送部分資料。comma connect 會收到您裝置的軟體記錄檔，也就是軟體運作情況的記錄。此設定開啟期間儲存的軟體記錄檔不會包含您車輛的位置，但先前的軟體記錄檔，以及在「僅在行駛時」開啟期間儲存的軟體記錄檔，都可能包含該位置。開啟「暫停記錄行程」後，就不會再儲存新的行程和軟體記錄檔。comma connect 也會收到其向您的裝置要求的任何檔案，例如您在 comma connect 中要求的先前行程影片。comma connect 還可以透過相同的方式取得您車輛的位置。FrogPilot 會收到軟體當機報告；如果「協助改進 FrogPilot」已開啟，也會收到您的統計資料、設定和距離您最近的大城市名稱。"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
 msgid "<b>The ID FrogPilot stores your device's data under.</b> Give it when you ask for a copy of your data or ask for it to be deleted. It is not the \"Dongle ID\" on the Device page, which is comma's."
@@ -538,8 +546,8 @@ msgid "Drives"
 msgstr "行程次數"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/frogpilot_onboarding.py
-msgid "Drives shared by other owners helped tune FrogPilot. Sharing yours helps:<br><br>• Make your car, and others like it, drive more smoothly in future updates<br>• Find and fix problems, even ones nobody reports<br>• Get more features turned on for your model of car after real drives show they work<br><br>To protect your privacy, FrogPilot removes data it does not need and all the personal details it can.<br><br>If you say no, none of this is shared and FrogPilot works the same, but your drives will not help future updates improve how your car drives. You can change your answer anytime in Settings."
-msgstr "其他車主分享的行駛資料，在調校 FrogPilot 時幫上了忙。分享您的行駛資料，有助於：<br><br>• 透過日後的更新，讓您的車和類似的車行駛得更平順<br>• 找出並修正問題，包括沒有人回報的問題<br>• 在實際行駛證明功能可正常運作後，為您的車款開放更多功能<br><br>為了保護您的隱私，FrogPilot 會移除不需要的資料，以及所有能移除的個人資訊。<br><br>如果您不同意，本頁提到的資料都不會分享出去，FrogPilot 也會照常運作，但日後的更新就無法借助您的行駛資料來改善您車輛的行駛表現。您隨時可以在設定中變更選擇。"
+msgid "Drives shared by other owners helped tune FrogPilot. Sharing yours helps:<br><br>• Make your car, and others like it, drive more smoothly in future updates<br>• Find and fix problems, even ones nobody reports<br>• Get more features turned on for your model of car after real drives show they work<br><br>To protect your privacy, FrogPilot removes data it does not need and all the personal details it can."
+msgstr "其他車主分享的行駛資料，在調校 FrogPilot 時幫上了忙。分享您的行駛資料，有助於：<br><br>• 透過日後的更新，讓您的車和類似的車行駛得更平順<br>• 找出並修正問題，包括沒有人回報的問題<br>• 在實際行駛證明功能可正常運作後，為您的車款開放更多功能<br><br>為了保護您的隱私，FrogPilot 會移除不需要的資料，以及所有能移除的個人資訊。"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
 msgid "Driving Controls"
@@ -722,6 +730,10 @@ msgstr "FrogPilot 統計資料"
 msgid "FrogPilot set your \"Settings Level\" to \"{}\", based on the driving hours and settings saved on this device. Change it at any time at the top of FrogPilot's settings."
 msgstr "FrogPilot 已依此裝置上儲存的行駛時數和設定，將您的「設定等級」設為「{}」。您隨時可以在 FrogPilot 設定的最上方變更。"
 
+#: openpilot/frogpilot/selfdrive/ui/layouts/frogpilot_onboarding.py
+msgid "FrogPilot-Testing Shares Your Drives"
+msgstr "FrogPilot-Testing 會分享您的行駛資料"
+
 #: openpilot/frogpilot/common/frogpilot_stats.py
 msgid "Full Stops"
 msgstr "車輛完全停止次數"
@@ -800,8 +812,12 @@ msgid "IP Address"
 msgstr "IP 位址"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/frogpilot_onboarding.py
-msgid "If you say yes, your device sends FrogPilot's developer a log of every drive from now on, with your speed, steering, pedals, other car data, any openpilot errors, and each warning to pay attention. Your settings, lifetime driving stats, and nearest large city are sent too.<br><br>Your device first removes video, sound, GPS location, your email, and the part of your VIN that only your car has. On cars where this could not be checked, such as MG and Nissan, location or the full VIN could still get through. Speed and steering stay in, so someone who knows what city a drive was in could work out the route. Learn more at FrogPilot.com/privacy.<br><br>FrogPilot does not sell your data. The services used to build and run FrogPilot can handle parts of it. Logs are stored under your device's ID and deleted within 9 days of being sent, or later if the developer still needs them. Logs are only sent while your car is off, about 400 MB per hour of driving, over Ethernet or Wi-Fi, including phone hotspots not marked as metered."
-msgstr "如果您同意，您的裝置從現在起會將每趟行程的資料記錄檔傳送給 FrogPilot 的開發者，內容包括您的車速、轉向和踏板操作、車輛的其他資料、openpilot 發生的任何錯誤，以及每次提醒您專心駕駛的警示。您的設定、累計行駛統計資料，以及距離您最近的大城市名稱也會一併傳送。<br><br>傳送前，您的裝置會先從記錄檔中移除影片、聲音、GPS 位置、您的電子郵件地址，以及車輛識別碼（VIN）中只屬於您這輛車的部分。在無法確認移除是否成功的車輛上（例如 MG 和 Nissan），GPS 位置或完整的車輛識別碼仍可能未經移除就傳送出去。車速和轉向資料不會移除，因此如果有人知道某趟行程所在的城市，就可能推算出行駛路線。更多資訊請參見 FrogPilot.com/privacy。<br><br>FrogPilot 不販售您的資料。開發和營運 FrogPilot 所使用的第三方服務，可能會處理其中部分資料。記錄檔會以您的 FrogPilot 裝置 ID 歸檔儲存，並在傳送後 9 天內刪除；如果開發者仍需使用，則會延後刪除。記錄檔只會在車輛熄火時，透過乙太網路或 Wi‑Fi（包括未設為計量網路的手機熱點）傳送，每行駛一小時約 400 MB。"
+msgid "If you say no, none of this is shared and FrogPilot works the same, but your drives will not help future updates improve how your car drives. You can change your answer anytime in Settings."
+msgstr "如果您不同意，本頁提到的資料都不會分享出去，FrogPilot 也會照常運作，但日後的更新就無法借助您的行駛資料來改善您車輛的行駛表現。您隨時可以在設定中變更選擇。"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "If you turn this off, FrogPilot works the same, but your drives stop helping future updates improve how your car drives. Sharing stops right away, and logs of drives made while this is off are never sent. FrogPilot's copies of your settings, stats, and city are deleted the next time your device connects to its server. Logs already sent are still deleted on the schedule above. Logs still waiting to be sent stay on your device until it needs the space, and are only sent if you turn this back on or use \"FrogPilot-Testing\", where it is always on."
+msgstr "關閉此設定後，FrogPilot 會照常運作，但日後的更新就無法再借助您的行駛資料來改善您車輛的行駛表現。分享會立即停止，而且在此設定關閉期間產生的行程記錄檔絕不會傳送。您的設定、統計資料和城市名稱在 FrogPilot 伺服器上的副本，會在您的裝置下次連線至該伺服器時刪除。已傳送的記錄檔仍會依上述期限刪除。此設定開啟期間產生但尚未傳送的記錄檔會留在您的裝置上，直到裝置需要空間為止；只有在您重新開啟此設定，或使用一律開啟此設定的 FrogPilot-Testing 後，這些記錄檔才會傳送。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Initial Max Speed"
@@ -1285,9 +1301,17 @@ msgstr "主題與外觀"
 msgid "There are no errors to show."
 msgstr "沒有可顯示的錯誤。"
 
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "This is always on in \"FrogPilot-Testing\", because drives from the people who use it show whether new features work. To stop sharing, use a different version of FrogPilot, and turn this off there if it is on."
+msgstr "此設定在 FrogPilot-Testing 中一律開啟，因為透過此版本使用者的行駛資料，就能看出新功能是否正常運作。若要停止分享，請改用其他版本的 FrogPilot；如果此設定在該版本中已開啟，也請將其關閉。"
+
 #: openpilot/frogpilot/common/frogpilot_stats.py
 msgid "This stat was added later, so it only covers your last {} of driving."
 msgstr "這項統計資料是後來才加入的，因此只涵蓋您最近行駛的 {}。"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "This switch does not change how your device signs in to FrogPilot's server, FrogPilot's software crash reports, or what your device sends to comma, the company that makes it. Learn more at FrogPilot.com/privacy."
+msgstr "此設定不會影響您的裝置登入 FrogPilot 伺服器的方式、FrogPilot 軟體當機報告的傳送，或您的裝置傳送給裝置製造商 comma 的資料。更多資訊請參見 FrogPilot.com/privacy。"
 
 #: openpilot/frogpilot/selfdrive/ui/layouts/frogpilot_home.py
 msgid "Thursday"
@@ -1397,6 +1421,10 @@ msgstr "立即升級"
 msgid "Upload data from the cabin camera and help improve the driver monitoring algorithm."
 msgstr "上傳車內鏡頭的資料，協助改進駕駛監控演算法。"
 
+#: openpilot/frogpilot/selfdrive/ui/widgets/frogpilot_setup.py
+msgid "Uploads Paused"
+msgstr "已暫停上傳"
+
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Uploads ignored. Uploads are being ignored due to a potential safety policy violation. Contact comma.ai/support if you believe this was made in error."
 msgstr "上傳的資料遭到忽略。由於可能違反安全政策，目前上傳的資料會被忽略。如果您認為這是誤判，請前往 comma.ai/support 聯絡客服。"
@@ -1449,6 +1477,10 @@ msgstr "星期三"
 msgid "Welcome to FrogPilot"
 msgstr "歡迎使用 FrogPilot"
 
+#: openpilot/frogpilot/selfdrive/ui/layouts/frogpilot_onboarding.py
+msgid "When \"Help Improve FrogPilot\" is on, your device sends FrogPilot's developer a log of every drive, with your speed, steering, pedals, other car data, any openpilot errors, and each warning to pay attention. Your settings, lifetime driving stats, and nearest large city are sent too.<br><br>Your device first removes video, sound, GPS location, your email, and the part of your VIN that only your car has. On cars where this could not be checked, such as MG and Nissan, location or the full VIN could still get through. Speed and steering stay in, so someone who knows what city a drive was in could work out the route. Learn more at FrogPilot.com/privacy.<br><br>FrogPilot does not sell your data. The services used to build and run FrogPilot can handle parts of it. Logs are stored under your device's ID and deleted within 9 days of being sent, or later if the developer still needs them. Logs are only sent while your car is off, about 400 MB per hour of driving, over Ethernet or Wi-Fi, including phone hotspots not marked as metered."
+msgstr "「協助改進 FrogPilot」開啟期間，您的裝置會將每趟行程的資料記錄檔傳送給 FrogPilot 的開發者，內容包括您的車速、轉向和踏板操作、車輛的其他資料、openpilot 發生的任何錯誤，以及每次提醒您專心駕駛的警示。您的設定、累計行駛統計資料，以及距離您最近的大城市名稱也會一併傳送。<br><br>傳送前，您的裝置會先從記錄檔中移除影片、聲音、GPS 位置、您的電子郵件地址，以及車輛識別碼（VIN）中只屬於您這輛車的部分。在無法確認移除是否成功的車輛上（例如 MG 和 Nissan），GPS 位置或完整的車輛識別碼仍可能未經移除就傳送出去。車速和轉向資料不會移除，因此如果有人知道某趟行程所在的城市，就可能推算出行駛路線。更多資訊請參見 FrogPilot.com/privacy。<br><br>FrogPilot 不販售您的資料。開發和營運 FrogPilot 所使用的第三方服務，可能會處理其中部分資料。記錄檔會以您的 FrogPilot 裝置 ID 歸檔儲存，並在傳送後 9 天內刪除；如果開發者仍需使用，則會延後刪除。記錄檔只會在車輛熄火時，透過乙太網路或 Wi‑Fi（包括未設為計量網路的手機熱點）傳送，每行駛一小時約 400 MB。"
+
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "When enabled, pressing the accelerator pedal will disengage openpilot."
 msgstr "啟用後，踩下加速踏板將會脫離 openpilot。"
@@ -1474,9 +1506,9 @@ msgid ""
 "It is much harder for comma or FrogPilot to help you.\n"
 "Earlier drives stay on your device until it needs the space.\n"
 "Earlier drives are still sent unless \"Pause Uploads\" is \"On\".\n"
-"Crash reports, stats, and a short startup log are still saved.\n"
+"Software crash reports, stats, and a short startup log are still saved.\n"
 "The startup log can include your location, and is sent like a drive.\n"
-"Crash reports are still sent to FrogPilot.\n"
+"Software crash reports are still sent to FrogPilot.\n"
 "\"Help Improve FrogPilot\" still sends stats, settings, and nearest large city."
 msgstr ""
 "開啟此設定後，影片、聲音、行駛記錄檔和軟體記錄檔都不會儲存。\n"
@@ -1486,9 +1518,9 @@ msgstr ""
 "comma 或 FrogPilot 要協助您會困難得多。\n"
 "先前的行程會留在裝置上，直到裝置需要空間為止。\n"
 "除非「暫停上傳」設為「開啟」，否則先前的行程仍會傳送。\n"
-"當機報告、統計資料和簡短的開機記錄檔仍會儲存。\n"
+"軟體當機報告、統計資料和簡短的開機記錄檔仍會儲存。\n"
 "開機記錄檔可能包含您的位置，並會以和行程相同的方式傳送。\n"
-"當機報告仍會傳送至 FrogPilot。\n"
+"軟體當機報告仍會傳送至 FrogPilot。\n"
 "「協助改進 FrogPilot」仍會傳送統計資料、設定和距離您最近的大城市名稱。"
 
 #: openpilot/system/ui/widgets/network.py
@@ -1506,6 +1538,10 @@ msgstr "您必須接受條款與細則才能使用 openpilot。繼續前請閱�
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Your SmartDSU's old software stops openpilot on long drives. The SmartDSU is the add-on part in your car that lets openpilot control the gas and brakes. About 71 minutes after you start the car, openpilot stops steering, accelerating, and braking, with no early warning. Your screen shows \"TAKE CONTROL IMMEDIATELY\" and \"Harness Relay Malfunction\", and you must take over at once. Your brake pedal still works, but your car's own Automatic Emergency Braking (AEB) can stop working, even if you were not using openpilot. To avoid this, park and turn the car off and on before the 71 minutes are up. If it happens, do the same as soon as you can park safely. Newer software for the SmartDSU should fix this, but updating openpilot does not. Some SmartDSUs may not be able to use it, so ask whoever made or sold yours. After the SmartDSU is updated, this notice goes away when you start your next drive."
 msgstr "您的 SmartDSU 軟體版本較舊，會導致 openpilot 在長時間行車途中關閉。SmartDSU 是您車上的加裝配件，讓 openpilot 能夠控制油門和煞車。啟動車輛約 71 分鐘後，openpilot 會停止控制轉向、加速和煞車，而且不會事先警告。螢幕上會顯示「TAKE CONTROL IMMEDIATELY」和「Harness Relay Malfunction」，您必須立刻接手控制。煞車踏板仍可使用，但車輛內建的自動緊急煞車（AEB）可能會停止運作，即使您當時沒有使用 openpilot 也一樣。為避免這種情況，請在啟動車輛後的 71 分鐘內完成停車、熄火和重新啟動。如果發生這種情況，也請在確保安全的前提下盡快停車、熄火並重新啟動車輛。較新的 SmartDSU 軟體應該可以解決此問題，但更新 openpilot 無法解決。部分 SmartDSU 可能無法使用較新的軟體，因此請洽詢您所用 SmartDSU 的製作者或賣家。SmartDSU 更新後，此通知會在您開始下一趟行程時消失。"
+
+#: openpilot/frogpilot/selfdrive/ui/widgets/frogpilot_setup.py
+msgid "Your drives are not being sent automatically. To send them, turn off \"Pause Uploads\" in settings."
+msgstr "您的行程目前不會自動傳送。若要傳送，請在設定中關閉「暫停上傳」。"
 
 #: openpilot/selfdrive/ui/onroad/cabin_camera_dialog.py
 msgid "camera starting"

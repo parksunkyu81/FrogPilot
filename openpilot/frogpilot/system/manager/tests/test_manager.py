@@ -12,7 +12,7 @@ from openpilot.common.version import BuildMetadata
 from openpilot.system.manager import helpers, manager
 from openpilot.system.manager.process_config import managed_processes
 
-from openpilot.frogpilot.common import frogpilot_crash_reports, frogpilot_paths
+from openpilot.frogpilot.common import frogpilot_crash_reports, frogpilot_paths, frogpilot_variables
 
 
 class TestManager(OpenpilotTestCase):
@@ -183,3 +183,23 @@ class TestManager(OpenpilotTestCase):
     manager.manager_init()
 
     assert params.get_bool("AlphaLongitudinalEnabled")
+
+  def test_share_data_notice(self, mocker):
+    this_branch = manager.get_build_metadata().channel
+
+    page_closed = ["TuningLevel", frogpilot_variables.SHARE_DATA_NOTICE_NAME]
+
+    params = Params()
+
+    mocker.patch.object(manager, "register", return_value=manager.UNREGISTERED_DONGLE_ID)
+    mocker.patch.object(manager, "save_bootlog")
+
+    for last_branch, share_data, expected in ((this_branch, False, page_closed), ("FrogPilot-Staging", True, page_closed),
+                                              ("FrogPilot-Staging", False, ["TuningLevel"])):
+      params.put("GitBranch", last_branch, block=True)
+      params.put("SeenDescriptions", page_closed, block=True)
+      params.put_bool("ShareFrogPilotData", share_data, block=True)
+
+      manager.manager_init()
+
+      assert params.get("SeenDescriptions") == expected, (last_branch, share_data)

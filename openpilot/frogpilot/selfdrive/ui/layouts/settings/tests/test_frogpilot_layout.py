@@ -406,6 +406,22 @@ class TestFrogPilotLayout(WindowTestCase):
     assert "Default: Minimal, Standard, or Advanced, based on the driving hours and settings saved on this device." in whole
     self.assertAlmostEqual(space_above("Section", start), space_above("Section", whole), delta=1)
 
+  def test_descriptions_share_data_notice(self, mocker):
+    params = Params()
+
+    self.fill_menu(mocker)
+    params.remove("SeenDescriptions")
+
+    mocker.patch.object(Params, "put", partialmethod(Params.put, block=True))
+
+    self.layout = frogpilot_layout.FrogPilotLayout()
+    params.put("SeenDescriptions", [frogpilot_variables.SHARE_DATA_NOTICE_NAME])
+    gui_app.push_widget(self.layout)
+    self.tap_text("OK")
+
+    assert "About the section" in self.texts()
+    assert frogpilot_variables.SHARE_DATA_NOTICE_NAME in params.get("SeenDescriptions")
+
   def test_developer_cancel(self):
     self.tap_text("Developer")
     self.tap_text("Cancel")
@@ -822,6 +838,26 @@ class TestFrogPilotLayout(WindowTestCase):
     self.tap_switch("Help Improve FrogPilot")
 
     assert not params.get_bool("ShareFrogPilotData")
+
+  def test_share_data_switch_testing_branch(self, mocker):
+    params = Params()
+    params.put("GitBranch", "FrogPilot-Testing", block=True)
+    params.put_bool("ShareFrogPilotData", False, block=True)
+
+    panels = self.open_settings(mocker)._panels
+    self.tap_text("Software")
+    switch = panels[settings.PanelType.SOFTWARE].instance._share_data_toggle.action_item
+
+    assert switch.get_state()
+
+    self.tap_switch("Help Improve FrogPilot")
+
+    assert switch.get_state()
+    assert params.get("ShareFrogPilotData") is False
+
+    self.tap_text("Help Improve FrogPilot")
+
+    assert "This is always on in" in " ".join(self.texts())
 
   def test_starting_level(self, mocker):
     params = Params()

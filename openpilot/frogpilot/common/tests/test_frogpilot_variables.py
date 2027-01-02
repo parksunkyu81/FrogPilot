@@ -149,6 +149,28 @@ class TestReverseCruise(OpenpilotTestCase):
       assert frogpilot_variables.compute_toggles(params)["reverse_cruise_increase"] == reverse_cruise_increase, (brand, openpilot_long)
 
 
+class TestShareData(OpenpilotTestCase):
+  def test_branches(self):
+    page_closed = ["TuningLevel", frogpilot_variables.SHARE_DATA_NOTICE_NAME]
+
+    params = Params()
+
+    for answer in (None, False, True):
+      if answer is not None:
+        params.put_bool("ShareFrogPilotData", answer, block=True)
+
+      for branch, seen_descriptions, shared in (
+        ("FrogPilot-Staging", page_closed, answer),
+        ("FrogPilot-Testing", ["TuningLevel"], answer),
+        ("FrogPilot-Testing", page_closed, True),
+        ("FrogPilot-Testing-2", page_closed, answer),
+      ):
+        params.put("GitBranch", branch, block=True)
+        params.put("SeenDescriptions", seen_descriptions, block=True)
+
+        assert frogpilot_variables.compute_toggles(params)["share_frogpilot_data"] is shared, (answer, branch, seen_descriptions)
+
+
 class TestStartingLevel(OpenpilotTestCase):
   def test_changed_setting(self, mocker):
     params = Params()

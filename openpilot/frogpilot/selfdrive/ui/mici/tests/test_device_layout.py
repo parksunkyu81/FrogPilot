@@ -6,8 +6,9 @@ import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.mici.layouts.settings.device import device_layout
-from openpilot.system.ui.lib.application import MousePos
+from openpilot.system.ui.lib.application import MousePos, gui_app
 
+from openpilot.frogpilot.selfdrive.ui.mici.layouts.frogpilot_onboarding import FrogPilotShareDataDescription
 from openpilot.frogpilot.selfdrive.ui.mici.widgets.frogpilot_pause_uploads_toggle import FrogPilotPauseUploadsToggle
 from openpilot.opgm.selfdrive.ui.tests.test_gm_settings import WindowTestCase, new_ui_state
 
@@ -57,3 +58,26 @@ class TestPauseUploadsMici(WindowTestCase):
       toggle._handle_mouse_release(MousePos(0, 0))
 
       assert (params.get_bool("NoUploads"), params.get_bool("DisableOnroadUploads")) == picked, saved
+
+
+class TestShareDataMici(WindowTestCase):
+  def test_testing_branch(self, mocker):
+    params = Params()
+    params.put_bool("ShareFrogPilotData", False, block=True)
+
+    mocker.patch.object(device_layout, "ui_state", new_ui_state(mocker))
+
+    layout = device_layout.DeviceLayoutMici()
+
+    for branch, shown, tapped, saved, description_opened in (("FrogPilot-Testing", True, True, False, True), ("FrogPilot-Staging", False, True, True, False)):
+      mocker.patch.object(gui_app, "_nav_stack", [layout])
+      params.put("GitBranch", branch, block=True)
+      layout.show_event()
+
+      assert layout._share_data_toggle._checked == shown, branch
+
+      layout._share_data_toggle._handle_mouse_release(MousePos(0, 0))
+
+      assert isinstance(gui_app.get_active_widget(), FrogPilotShareDataDescription) == description_opened, branch
+      assert layout._share_data_toggle._checked == tapped, branch
+      assert params.get("ShareFrogPilotData") == saved, branch

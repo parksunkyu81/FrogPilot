@@ -31,7 +31,7 @@ class FrogPilotCheckIn:
     self.params_copy = params_copy
 
   def check_in(self):
-    if self.position is not None and self.params.get_bool("ShareFrogPilotData"):
+    if self.position is not None and frogpilot_variables.get_share_data(self.params):
       self.params.put("NearestCity", get_nearest_city(*self.position), block=True)
 
     stats_wanted = False
@@ -65,7 +65,7 @@ class FrogPilotCheckIn:
 
     body = {}
 
-    sharing = self.params.get("ShareFrogPilotData")
+    sharing = frogpilot_variables.get_share_data(self.params)
 
     if sharing:
       body["stats"] = self.get_shared_stats(driving)

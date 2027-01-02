@@ -11,6 +11,7 @@ from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.scroller import Scroller
 from openpilot.system.ui.lib.application import gui_app
 
+from openpilot.frogpilot.selfdrive.ui.layouts import frogpilot_onboarding
 from openpilot.frogpilot.selfdrive.ui.mici.layouts.frogpilot_offroad_alerts import FrogPilotMiciOffroadAlerts
 from openpilot.frogpilot.selfdrive.ui.mici.layouts.frogpilot_onboarding import FrogPilotShareDataPage
 from openpilot.frogpilot.selfdrive.ui.mici.layouts.frogpilot_stats import FrogPilotStatsLayout
@@ -172,5 +173,5 @@ class MiciMainLayout(Scroller):
 
   # FrogPilot variables
   def _ask_to_share_data(self):
-    if ui_state.params.get("ShareFrogPilotData") is None:
+    if frogpilot_onboarding.is_share_data_page_due():
       gui_app.push_widget(self._share_data_page)

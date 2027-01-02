@@ -6,6 +6,7 @@ from opendbc.car.hyundai.values import TACO_TORQUE_HACK_CARS
 from opendbc.car.structs import car
 from opendbc.car.subaru.values import SubaruFlags
 from opendbc.car.toyota.values import DSU_HARNESS_CAR, ToyotaFlags
+from openpilot.common.version import ALWAYS_SHARING_BRANCHES
 
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_auto_switch
 
@@ -36,6 +37,8 @@ PEDAL_FLAGS = {
   "honda": HondaFlags.HAS_PEDAL,
   "toyota": ToyotaFlags.HAS_PEDAL,
 }
+
+SHARE_DATA_NOTICE_NAME = "ShareDataNotice"
 
 TUNING_LEVELS = {
   "MINIMAL": 0,
@@ -353,7 +356,7 @@ def compute_toggles(params):
   toggles["custom_themes"] = settings.get_value("CustomThemes")
   toggles["lock_doors"] = settings.get_value("LockDoors")
   toggles["reverse_cruise_increase"] = settings.get_value("ReverseCruise")
-  toggles["share_frogpilot_data"] = settings.get_value("ShareFrogPilotData")
+  toggles["share_frogpilot_data"] = get_share_data(params)
   toggles["subaru_sng"] = settings.get_value("SubaruSNG")
   toggles["unlock_doors"] = settings.get_value("UnlockDoors")
 
@@ -392,6 +395,15 @@ def compute_toggles(params):
   return toggles
 
 
+def get_share_data(params):
+  share_data = params.get("ShareFrogPilotData")
+
+  if not share_data and is_sharing_always_on(params) and SHARE_DATA_NOTICE_NAME in params.get("SeenDescriptions", return_default=True):
+    return True
+  else:
+    return share_data
+
+
 def get_starting_level(params):
   frogpilot_hours = params.get("FrogPilotStats", return_default=True).get("FrogPilotSeconds", 0) / (60 * 60)
 
@@ -414,3 +426,7 @@ def get_starting_level(params):
     return "STANDARD"
   else:
     return "MINIMAL"
+
+
+def is_sharing_always_on(params):
+  return params.get("GitBranch") in ALWAYS_SHARING_BRANCHES

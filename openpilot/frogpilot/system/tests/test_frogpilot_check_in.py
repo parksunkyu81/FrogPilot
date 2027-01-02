@@ -278,6 +278,35 @@ class TestFrogPilotCheckIn(OpenpilotTestCase):
 
       assert len(self.park(204)) == calls, sharing
 
+  def test_testing_branch(self):
+    pm = messaging.PubMaster(["frogpilotUIRequest"])
+    self.step()  # a subscriber misses the first message from a new sender
+
+    for answer, sent_on_close in ((None, ["Seattle"]), (False, ["Seattle"]), (True, [])):
+      with self.subTest(answer=answer):
+        self.params.remove("NearestCity")
+        self.params.remove("SeenDescriptions")
+
+        if answer is not None:
+          self.params.put_bool("ShareFrogPilotData", answer, block=True)
+
+        self.params.put("GitBranch", "FrogPilot-Testing", block=True)
+        self.drive((SPACE_NEEDLE, True))
+
+        assert bool(self.park(204)[0].get("stats")) == (answer is True)
+        assert bool(self.params.get("NearestCity")) == (answer is True)
+
+        self.params.put("SeenDescriptions", [frogpilot_variables.SHARE_DATA_NOTICE_NAME], block=True)
+        pm.send("frogpilotUIRequest", messaging.new_message("frogpilotUIRequest"))
+
+        assert [body["stats"]["city"] for body in self.park(204)] == sent_on_close
+
+        self.params.put("GitBranch", "FrogPilot-Staging", block=True)
+        self.drive((VATICAN_CITY, True))
+
+        assert bool(self.park(204)[0].get("stats")) == (answer is True)
+        assert (self.params.get("NearestCity")["city"] == "Vatican City") == (answer is True)
+
   def test_waits(self):
     self.answers = [204]
     self.process.check_in.due = True

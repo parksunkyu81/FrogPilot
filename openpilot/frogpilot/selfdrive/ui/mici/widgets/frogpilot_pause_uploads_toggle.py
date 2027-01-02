@@ -15,9 +15,11 @@ class FrogPilotPauseUploadsToggle(BigMultiToggle):
       'After you pick "Off", saved drives are sent to comma connect.\n' +
       'With "On", your only video of an accident is on your device.\n' +
       'With "On", it is harder for comma or FrogPilot to help you.\n' +
-      "Crash reports and files comma connect asks for are always sent.\n" +
-      "Software logs are sent too, and can include your car's location.\n" +
-      '"Pause Drive Recording" stops new software logs from being saved.\n' +
+      "Software crash reports and files comma connect asks for are always sent.\n" +
+      '"On" keeps your location out of new software logs, which are still sent.\n' +
+      "comma can get your location during a drive.\n" +
+      "Navigation sends your location too, if you use it.\n" +
+      '"Pause Drive Recording" stops saving drives and software logs.\n' +
       '"Help Improve FrogPilot" still sends stats, settings, and nearest large city.'
     )
 

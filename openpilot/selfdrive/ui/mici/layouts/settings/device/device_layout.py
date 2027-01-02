@@ -20,8 +20,9 @@ from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
 
+from openpilot.frogpilot.common import frogpilot_variables
 from openpilot.frogpilot.selfdrive.ui.layouts.settings import frogpilot_menu
-from openpilot.frogpilot.selfdrive.ui.mici.layouts.frogpilot_onboarding import FrogPilotShareDataDescription
+from openpilot.frogpilot.selfdrive.ui.mici.layouts.frogpilot_onboarding import FrogPilotShareDataToggle
 from openpilot.frogpilot.selfdrive.ui.mici.widgets.frogpilot_pause_uploads_toggle import FrogPilotPauseUploadsToggle
 
 
@@ -198,10 +199,10 @@ class DeviceLayoutMici(NavScroller):
 
     pause_drive_recording = BigParamControl(tr(frogpilot_menu.PAUSE_DRIVE_RECORDING_TITLE), "NoLogging",
                                             description=tr(frogpilot_menu.PAUSE_DRIVE_RECORDING_CARDS))
-    share_data = BigParamControl(tr(frogpilot_menu.SHARE_DATA_TITLE), "ShareFrogPilotData")
-    share_data.set_long_press_callback(lambda: gui_app.push_widget(FrogPilotShareDataDescription()))
 
-    self._param_toggles = (("RecordFront", record_front), ("RecordAudio", record_mic), ("NoLogging", pause_drive_recording), ("ShareFrogPilotData", share_data))
+    self._share_data_toggle = FrogPilotShareDataToggle()
+
+    self._param_toggles = (("RecordFront", record_front), ("RecordAudio", record_mic), ("NoLogging", pause_drive_recording))
 
     regulatory_btn = BigButton("regulatory info", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
     regulatory_btn.set_click_callback(self._on_regulatory)
@@ -226,7 +227,7 @@ class DeviceLayoutMici(NavScroller):
       record_front,
 
       # FrogPilot variables
-      share_data,
+      self._share_data_toggle,
       self._frogpilot_device_id_card,
       pause_drive_recording,
       FrogPilotPauseUploadsToggle(),
@@ -252,6 +253,9 @@ class DeviceLayoutMici(NavScroller):
     self._metric_toggle.set_checked(ui_state.params.get_bool("IsMetric"))
     for key, item in self._param_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+
+    # FrogPilot variables
+    self._share_data_toggle.set_checked(ui_state.params.get_bool("ShareFrogPilotData") or frogpilot_variables.is_sharing_always_on(ui_state.params))
 
   def _update_state(self):
     super()._update_state()

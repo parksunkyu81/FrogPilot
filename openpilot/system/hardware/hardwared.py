@@ -31,6 +31,8 @@ from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
 from openpilot.common.version import terms_version, training_version
 
+from openpilot.frogpilot.common import frogpilot_utilities
+
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
 NetworkStrength = log.DeviceState.NetworkStrength
@@ -468,6 +470,12 @@ def hardware_thread(end_event, hw_queue) -> None:
         'location': (strip_deprecated_keys(sm["gpsLocationExternal"].to_dict()) if sm.alive["gpsLocationExternal"] else None),
         'deviceState': strip_deprecated_keys(msg.to_dict())
       }
+
+      # FrogPilot variables
+      if frogpilot_utilities.are_uploads_paused(params):
+        dat["deviceState"]["deviceState"].pop("networkInfo", None)
+        dat["location"] = None
+
       cloudlog.event("STATUS_PACKET", **dat)
 
       # save last one before going onroad

@@ -29,9 +29,6 @@ on:
         description: Custom target branch
         type: string
 
-permissions:
-  contents: write
-
 jobs:
   compile:
     runs-on: ${{ inputs.device }}
@@ -103,7 +100,7 @@ jobs:
 
           git add --force .
           git commit --message "${{ vars.COMPILE_COMMIT }}"
-          git push origin HEAD
+          git push "https://x-access-token:${{ secrets.PERSONAL_ACCESS_TOKEN }}@github.com/$GITHUB_REPOSITORY" HEAD
 
   publish:
     if: inputs.publish_custom_branch || inputs.publish_frogpilot || inputs.publish_staging || inputs.publish_testing

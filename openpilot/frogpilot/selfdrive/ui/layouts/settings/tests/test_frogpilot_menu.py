@@ -5,7 +5,7 @@ from openpilot.frogpilot.common import frogpilot_stats, frogpilot_variables
 from openpilot.frogpilot.selfdrive.ui.layouts.settings import frogpilot_menu
 
 # comma body, mock, the platforms with no name, and one whose name stands for CHEVROLET_VOLT
-UNLISTED_CAR = {"CHEVROLET_VOLT_ASCM", "COMMA_BODY", "HONDA_CIVIC_BOSCH_DIESEL", "HONDA_CRV_EU", "HONDA_CRV_SA", "HONDA_E_ADVANCE", "MOCK", "NISSAN_LEAF_IC"}
+UNLISTED_CAR = {"CHEVROLET_VOLT_ASCM", "COMMA_BODY", "HONDA_CIVIC_BOSCH_DIESEL", "HONDA_CRV_EU", "HONDA_CRV_SA", "HONDA_E_ADVANCE", "MOCK"}
 
 
 def check_parents(rows, parent):

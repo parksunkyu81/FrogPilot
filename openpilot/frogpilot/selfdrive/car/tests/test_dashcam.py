@@ -6,6 +6,8 @@ from opendbc.car.subaru.values import CAR as SUBARU
 from opendbc.car.toyota.values import CAR as TOYOTA
 from openpilot.common.test import OpenpilotTestCase
 
+from openpilot.frogpilot.selfdrive.car.tests.test_toyota_add_ons import PRE_COLLISION_ADDRESS
+
 
 class TestDashcam(OpenpilotTestCase):
   def test_dashcam_only(self):
@@ -17,6 +19,15 @@ class TestDashcam(OpenpilotTestCase):
       assert interfaces[candidate].get_params(candidate, gen_empty_fingerprint(), [], False, is_release, False).dashcamOnly == dashcam_only, candidate
 
   def test_prius_rack(self):
-    car_fw = [structs.CarParams.CarFw(ecu="eps", fwVersion=b"8965B47070\x00\x00\x00\x00\x00\x00")]
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[0][PRE_COLLISION_ADDRESS] = 7
 
-    assert not interfaces[TOYOTA.TOYOTA_PRIUS].get_params(TOYOTA.TOYOTA_PRIUS, gen_empty_fingerprint(), car_fw, False, True, False).dashcamOnly
+    for rack, platform in (
+      (b"8965B47060\x00\x00\x00\x00\x00\x00", TOYOTA.TOYOTA_PRIUS),
+      (b"8965B47070\x00\x00\x00\x00\x00\x00", TOYOTA.TOYOTA_PRIUS_MODIFIED),
+    ):
+      car_fw = [structs.CarParams.CarFw(ecu="eps", fwVersion=rack)]
+      CP = interfaces[TOYOTA.TOYOTA_PRIUS].get_params(TOYOTA.TOYOTA_PRIUS, fingerprint, car_fw, False, True, False)
+
+      assert CP.carFingerprint == platform, rack
+      assert not CP.dashcamOnly, rack

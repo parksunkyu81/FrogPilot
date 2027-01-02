@@ -17,6 +17,10 @@ def apply_taco_torque_hack(CI, params):
   return type(CI)(CI.CP)
 
 
+def are_uploads_paused(params):
+  return params.get_bool("NoUploads") and not params.get_bool("DisableOnroadUploads")
+
+
 def forget_pedal(params):
   params.remove("Offroad_PedalMissing")
   params.remove("PedalCar")

@@ -11,6 +11,7 @@ from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
 from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
 
+from openpilot.frogpilot.selfdrive.ui.layouts import frogpilot_onboarding
 from openpilot.frogpilot.selfdrive.ui.layouts.frogpilot_onboarding import FrogPilotShareDataPage
 from openpilot.frogpilot.selfdrive.ui.onroad.equinox_hud import ParkedSummary
 
@@ -160,5 +161,5 @@ class MainLayout(Widget):
 
   # FrogPilot variables
   def _ask_to_share_data(self):
-    if ui_state.params.get("ShareFrogPilotData") is None:
+    if frogpilot_onboarding.is_share_data_page_due():
       gui_app.push_widget(self._share_data_page)

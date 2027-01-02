@@ -253,7 +253,7 @@ Before driving, reread [what it can get wrong](#what-it-can-get-wrong).
 If you're unsure, stay with FrogPilot, the one in the steps. The others have their own addresses:
 
 - `staging.FrogPilot.download`: FrogPilot-Staging, for the next update early, if you don't mind some bugs.
-- `testing.FrogPilot.download`: FrogPilot-Testing, which gets features first. It has had the least testing and has the most bugs.
+- `testing.FrogPilot.download`: FrogPilot-Testing, which gets features first. It has had the least testing and has the most bugs. ["Help Improve FrogPilot"](#help-improve-frogpilot), which shares your drive logs with FrogPilot's developer, is always on, so you aren't asked about it.
 - `old.FrogPilot.download`: FrogPilot-Old, on the older openpilot 0.9.7, with its navigation and its older driving models, the AI that decides where the car should go. It has its own car list, and doesn't run on the comma four.
 
 </details>
@@ -290,7 +290,7 @@ Yes. Uninstall FrogPilot, which erases the device, then choose openpilot. A comm
 | comma | Your drives: road video, location, the car's data, and logs | "Pause Uploads" stops most of it |
 | comma | Video of you, and sound | Off by default |
 | FrogPilot | Device type, software version, a code that identifies the device, and software crash reports, through Sentry | No |
-| FrogPilot | [Drive logs](#help-improve-frogpilot) | Off by default |
+| FrogPilot | [Drive logs](#help-improve-frogpilot) | Off by default, but always on in FrogPilot-Testing. "Pause Uploads" stops the logs there too |
 
 While you're parked, whoever is signed in to your device's comma account can watch live through its cameras, even the one facing you.
 
@@ -300,7 +300,7 @@ While you're parked, whoever is signed in to your device's comma account can wat
 **Sent to comma**
 
 - Your device uploads your drives. By its terms, comma owns them and may use them as it likes. It may also share personal information with business partners and others.
-- "Pause Uploads" stops your device from sending your drives by itself. comma still gets software logs, which can include your location, and any file it asks for. The switch is in Settings > FrogPilot > System Settings > DEVICE CONTROLS > Device Settings on the comma 3 and comma 3X, and in Settings > Device on the comma four.
+- "Pause Uploads" stops your device from sending your drives by itself. comma still gets software logs and any file it asks for. Software logs saved while this is fully on leave out your car's location, but comma can still ask your device for it. The switch is in Settings > FrogPilot > System Settings > DEVICE CONTROLS > Device Settings on the comma 3 and comma 3X, and in Settings > Device on the comma four.
 - With no internet, nothing uploads. The drives still on the device go once it's online again.
 - The live view works through the camera facing you even with its recording switched off.
 - During setup, comma asks whether you'd send it video of you, to improve how it checks your attention. You can change that later, in Settings > Toggles on the comma 3 and comma 3X, and in Settings > Device on the comma four.
@@ -308,12 +308,12 @@ While you're parked, whoever is signed in to your device's comma account can wat
 
 **Sent to FrogPilot**
 
-- Your device checks in when it starts and after each drive. Unless you say yes to "Help Improve FrogPilot", that only says it's in use.
+- Your device checks in when it starts and after each drive. Unless "Help Improve FrogPilot" is on, that only says it's in use.
 - When FrogPilot's software crashes or freezes, a report goes to Sentry, a service that collects such errors. No drive, location, or car is in the report.
 
 **Sent by "Help Improve FrogPilot"**
 
-- The switch is in Settings > Software on the comma 3 and comma 3X, and in Settings > Device on the comma four. Turning it off stops the sharing right away.
+- The switch is in Settings > Software on the comma 3 and comma 3X, and in Settings > Device on the comma four. Turning it off stops the sharing right away. In FrogPilot-Testing, it's always on and you can't turn it off.
 - The logs take about 400 MB for each hour of driving. They wait for Wi-Fi or Ethernet, with the car off. A phone's hotspot counts as Wi-Fi unless it's marked as metered.
 - Each log holds every warning you got to pay attention.
 - If you link the device to a FrogPilot.com account, the logs are tied to it, and your public profile shows a badge while they come in.

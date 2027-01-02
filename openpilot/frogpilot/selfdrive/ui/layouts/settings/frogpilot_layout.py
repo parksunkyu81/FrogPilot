@@ -64,8 +64,6 @@ class FrogPilotLayout(Widget):
 
     self._params = Params()
 
-    self._seen_descriptions = self._params.get("SeenDescriptions", return_default=True)
-
   def _light_tuning_level_button(self):
     self._tuning_level_action.set_selected_button(self._level_in_force)
 
@@ -247,10 +245,12 @@ class FrogPilotLayout(Widget):
 
   def show_event(self):
     super().show_event()
+    self._seen_descriptions = self._params.get("SeenDescriptions", return_default=True)
+
     self._light_tuning_level_button()
     self._show_first_page()
 
-    if not self._seen_descriptions:
+    if not set(self._seen_descriptions) - {frogpilot_variables.SHARE_DATA_NOTICE_NAME}:
       gui_app.push_widget(alert_dialog(tr(DESCRIPTIONS_NOTICE)))
 
     if not ui_state.ignition and not self._params.get_bool("TuningLevelConfirmed"):

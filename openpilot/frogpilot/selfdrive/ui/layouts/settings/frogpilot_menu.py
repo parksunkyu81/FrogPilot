@@ -1,15 +1,18 @@
 import textwrap
 
 from opendbc.car.body.values import CAR as BODY
+from opendbc.car.nissan.values import CAR as NISSAN
 from opendbc.car.values import PLATFORMS
 from openpilot.system.ui.lib.multilang import tr_noop
 
-from openpilot.frogpilot.common import frogpilot_stats
+from openpilot.frogpilot.common import frogpilot_stats, frogpilot_variables
 
 AUTOMATIC_UPDATES_DESCRIPTION = tr_noop(
   "<b>Download and install new versions of FrogPilot automatically while your car is off.</b> " +
   "Your device downloads them over Wi-Fi. " +
-  "A phone's hotspot counts as Wi-Fi and uses your phone's data unless you mark it as metered in the device's network settings. " +
+  "A phone's hotspot counts as Wi-Fi and uses your phone's data unless it is marked as metered, which makes your device wait for other Wi-Fi. " +
+  "Android phones usually mark their own hotspot as metered. " +
+  "You can mark any hotspot as metered or unmetered yourself in your device's network settings. " +
   "After three days without Wi-Fi, your device uses any connection it has, even a SIM card or a metered hotspot. " +
   "It restarts to install them after its screen turns off. " +
   "When this is off, updates wait until you download them on this page."
@@ -34,13 +37,17 @@ PAUSE_DRIVE_RECORDING_CARDS = tr_noop(
   "It is much harder for comma or FrogPilot to help you.\n" +
   "Earlier drives stay on your device until it needs the space.\n" +
   'Earlier drives are still sent unless "Pause Uploads" is "On".\n' +
-  "Crash reports, stats, and a short startup log are still saved.\n" +
+  "Software crash reports, stats, and a short startup log are still saved.\n" +
   "The startup log can include your location, and is sent like a drive.\n" +
-  "Crash reports are still sent to FrogPilot.\n" +
+  "Software crash reports are still sent to FrogPilot.\n" +
   '"Help Improve FrogPilot" still sends stats, settings, and nearest large city.'
 )
 PAUSE_DRIVE_RECORDING_TITLE = tr_noop("Pause Drive Recording")
 PAUSE_UPLOADS_TITLE = tr_noop("Pause Uploads")
+SHARE_DATA_ALWAYS_ON = tr_noop(
+  'This is always on in "FrogPilot-Testing", because drives from the people who use it show whether new features work. ' +
+  "To stop sharing, use a different version of FrogPilot, and turn this off there if it is on."
+)
 SHARE_DATA_DESCRIPTION = tr_noop(
   "<b>Share your driving data to help make FrogPilot better on your car.</b> Drives shared by other owners helped tune FrogPilot. " +
   "Sharing yours helps make your car, and others like it, drive more smoothly in future updates. " +
@@ -62,21 +69,29 @@ SHARE_DATA_DESCRIPTION = tr_noop(
   "Logs are stored under your device's ID and deleted within 9 days of being sent. A copy the developer is still working with can stay longer. " +
   "If you linked your device to a FrogPilot.com account, its logs are tied to that account, and your public profile shows a badge while they come in.<br><br>" +
   "Everything is sent while your car is off. Logs also wait for Wi-Fi or Ethernet, because each hour of driving takes about 400 MB. " +
-  "A phone's hotspot counts as Wi-Fi and uses your phone's data unless you mark it as metered in the device's network settings. " +
-  "The rest takes almost no data and is sent over any connection, including a SIM card.<br><br>" +
+  "A phone's hotspot counts as Wi-Fi and uses your phone's data unless it is marked as metered, which makes your device wait for other Wi-Fi. " +
+  "Android phones usually mark their own hotspot as metered. " +
+  "You can mark any hotspot as metered or unmetered yourself in your device's network settings. " +
+  "Everything except the logs takes almost no data and is sent over any connection, including a SIM card."
+)
+SHARE_DATA_TITLE = tr_noop("Help Improve FrogPilot")
+SHARE_DATA_TURN_OFF = tr_noop(
   "If you turn this off, FrogPilot works the same, but your drives stop helping future updates improve how your car drives. " +
   "Sharing stops right away, and logs of drives made while this is off are never sent. " +
   "FrogPilot's copies of your settings, stats, and city are deleted the next time your device connects to its server. " +
   "Logs already sent are still deleted on the schedule above. " +
-  "Logs still waiting to be sent stay on your device until it needs the space, and are only sent if you turn this back on.<br><br>" +
+  "Logs still waiting to be sent stay on your device until it needs the space, " +
+  'and are only sent if you turn this back on or use "FrogPilot-Testing", where it is always on.'
+)
+SHARE_DATA_UNCHANGED = tr_noop(
   "This switch does not change how your device signs in to FrogPilot's server, FrogPilot's software crash reports, or what your device sends to comma, the " +
   "company that makes it. Learn more at FrogPilot.com/privacy."
 )
-SHARE_DATA_TITLE = tr_noop("Help Improve FrogPilot")
 
 
 def get_car_picks():
-  cars = []
+  # comma gives this Leaf no name. Picked as the other Leaf, its seat belt reads as unbuckled even while buckled
+  cars: list[tuple[str, str]] = [("Nissan Leaf 2018-23 (seat belt alert while buckled)", NISSAN.NISSAN_LEAF_IC)]
   for platform in PLATFORMS.values():
     if platform != BODY.COMMA_BODY:
       for name in platform.config.names_before_init + [car_docs.name for car_docs in platform.config.car_docs]:
@@ -92,6 +107,13 @@ def get_car_picks():
 
 def get_device_id_text(params):
   return " ".join(textwrap.wrap(params.get("FrogPilotDongleId") or "", 4))
+
+
+def get_share_data_texts(params):
+  if frogpilot_variables.is_sharing_always_on(params):
+    return SHARE_DATA_DESCRIPTION, SHARE_DATA_ALWAYS_ON, SHARE_DATA_UNCHANGED
+  else:
+    return SHARE_DATA_DESCRIPTION, SHARE_DATA_TURN_OFF, SHARE_DATA_UNCHANGED
 
 
 STATS_ROWS: list[dict] = []
@@ -599,11 +621,15 @@ SECTIONS: list[dict] = [
                   "FrogPilot never gets the driving logs of drives you started and finished while this was on.<br><br>" +
                   'With "Only While Driving", uploads only wait until you turn the car off. ' +
                   'Your device then sends everything as usual, and also driving logs for FrogPilot if "Help Improve FrogPilot" is on. ' +
-                  "It needs Wi-Fi or Ethernet for that, at home or anywhere else, and a phone's hotspot counts as Wi-Fi.<br><br>" +
+                  "It needs Wi-Fi or Ethernet for that, at home or anywhere else, " +
+                  "and a phone's hotspot counts as Wi-Fi unless it is marked as metered.<br><br>" +
                   "Some things are still sent while this is on. " +
-                  "comma connect gets your device's software logs, which can include your car's location about every 10 minutes of driving. " +
-                  '"Pause Drive Recording" stops new ones from being saved. ' +
-                  "comma connect also gets any file it asks for, such as video you request there of an earlier drive. " +
+                  "comma connect gets your device's software logs, which are notes on how the software runs. " +
+                  "Logs saved while this is on leave out your car's location, but earlier ones, " +
+                  'and ones saved with "Only While Driving", can include it. ' +
+                  '"Pause Drive Recording" stops new drives and software logs from being saved. ' +
+                  "comma connect also gets any file it asks your device for, such as video you request there of an earlier drive. " +
+                  "It can also get your car's location the same way. " +
                   "FrogPilot gets software crash reports, and also your stats, settings, and nearest large city " +
                   'if "Help Improve FrogPilot" is on.'
                 ),
