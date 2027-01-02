@@ -92,6 +92,11 @@ class UIState:
 
         # Equinox custom
         "equinoxCarState",
+        "equinoxModel",
+        "equinoxNavi",
+        "equinoxPlan",
+        "frogpilotLongitudinalPlan",
+        "lateralTorqueParameters",
       ]
     )
 

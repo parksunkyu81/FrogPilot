@@ -12,7 +12,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
 
 from openpilot.frogpilot.common import frogpilot_api, frogpilot_paths, frogpilot_settings_copy, frogpilot_stats, frogpilot_variables
-from openpilot.frogpilot.selfdrive.controls.lib import equinox_auto_switch
+from openpilot.frogpilot.selfdrive.controls.lib import equinox_auto_switch, equinox_trip_history
 from openpilot.frogpilot.system.frogpilot_check_in import FrogPilotCheckIn
 from openpilot.frogpilot.system.frogpilot_lock_doors_timer import FrogPilotLockDoorsTimer
 
@@ -34,7 +34,7 @@ class FrogPilotD:
     self.lock_doors_timer = FrogPilotLockDoorsTimer(self.params)
 
     self.pm = messaging.PubMaster(["frogpilotToggles"])
-    self.sm = messaging.SubMaster(["carParams", "deviceState", "frogpilotUIRequest", "pandaStates"])
+    self.sm = messaging.SubMaster(["carParams", "carState", "deviceState", "equinoxCarState", "frogpilotUIRequest", "pandaStates"])
 
     self.rk = Ratekeeper(10)
 
@@ -75,6 +75,7 @@ class FrogPilotD:
     # Equinox custom
     threading.Thread(daemon=True, target=equinox_auto_switch.run,
                      args=(self.sm, self.params, lambda: self.toggles["applies"]["EquinoxBrakePlaces"])).start()
+    threading.Thread(daemon=True, target=equinox_trip_history.run, args=(self.sm, self.params, lambda: self.toggles["applies"]["EquinoxHud"])).start()
 
     while True:
       self.step()

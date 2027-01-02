@@ -243,6 +243,8 @@ struct EquinoxPlan @0xc86a3d38d13eb3ef {
   # Voices for a car that stands (the settings GreenLightAlert, LeadDepartingAlert)
   equinoxGreenLight @34 :Bool;  # the light it stopped for has turned green
   equinoxLeadDeparted @35 :Bool;  # on one frame: the car ahead left 2 s ago
+
+  equinoxDesiredGap @36 :Float32;  # m, the distance to the car ahead the plan wants, 0 with no lead
 }
 
 struct EquinoxCarState @0xa4f1eb3323f5f582 {
@@ -268,4 +270,11 @@ struct EquinoxCarState @0xa4f1eb3323f5f582 {
   equinoxDpfRegenTime @19 :Float32;  # s
   equinoxDpfRegenLeft @20 :Int8;  # about so many more min, 0 any moment now, -1 unknown
   equinoxTripDpfTime @21 :Float32;  # s of regeneration in this drive
+
+  # This drive, for the summary in P (equinox_trip.py)
+  equinoxTripMovingTime @22 :Float32;  # s not at a standstill
+  equinoxTripDistance @23 :Float32;  # m
+  equinoxTripFuel @24 :Float32;  # L, 0 unknown
+  equinoxTripFuelCutTime @25 :Float32;  # s moving without fuel, part of equinoxTripMovingTime
+  equinoxTripBrakes @26 :UInt16;  # times the driver pressed the brake while moving
 }

@@ -8,6 +8,8 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
 from openpilot.system.ui.widgets import Widget
 
+from openpilot.frogpilot.selfdrive.ui.onroad import equinox_hud
+
 CLIP_MARGIN = 500
 MIN_DRAW_DISTANCE = 10.0
 MAX_DRAW_DISTANCE = 100.0
@@ -49,6 +51,11 @@ class ModelRenderer(Widget):
     self._lane_lines = [ModelPoints() for _ in range(4)]
     self._road_edges = [ModelPoints() for _ in range(2)]
     self._acceleration_x = np.empty((0,), dtype=np.float32)
+
+    # Equinox custom
+    self.equinox_hud = None
+    self._equinox_strips = [np.empty((0, 2), dtype=np.float32)] * 2
+    self._equinox_lanes = [np.empty((0, 2), dtype=np.float32)] * 2
 
     # Transform matrix (3x3 for car space to screen space)
     self._car_space_transform = np.zeros((3, 3), dtype=np.float32)
@@ -107,10 +114,31 @@ class ModelRenderer(Widget):
 
     # Draw elements
     self._draw_lane_lines()
+
+    # Equinox custom
+    hud = self._get_equinox_hud()
+    if hud is not None:
+      hud.marker = None
+      for blocked, lane in zip((sm['carState'].leftBlindspot, sm['carState'].rightBlindspot), self._equinox_lanes, strict=True):
+        if blocked:
+          hud.draw_blocked(self._rect, lane)
+
     self._draw_path()
 
+    # Equinox custom
+    if hud is not None:
+      hud.draw_path_edges(self._rect, self._equinox_strips)
+
     if render_lead_indicator and radar_state:
-      self._draw_lead_indicator()
+      # Equinox custom
+      if hud is not None:
+        hud.draw_leads(self._rect, self._lead_vehicles, abs(radar_state.leadOne.dRel - radar_state.leadTwo.dRel) > equinox_hud.LEADS_APART)
+      else:
+        self._draw_lead_indicator()
+
+  # Equinox custom
+  def _get_equinox_hud(self):
+    return self.equinox_hud if self.equinox_hud is not None and self.equinox_hud.on else None
 
   def _update_raw_points(self, model):
     """Update raw 3D points from model data"""
@@ -144,18 +172,28 @@ class ModelRenderer(Widget):
 
   def _update_model(self, lead, path_x_array):
     """Update model visualization data based on model message"""
+    # Equinox custom
+    hud = self._get_equinox_hud()
+
     max_distance = np.clip(path_x_array[-1], MIN_DRAW_DISTANCE, MAX_DRAW_DISTANCE)
     max_idx = self._get_path_length_idx(self._lane_lines[0].raw_points[:, 0], max_distance)
 
     # Update lane lines using raw points
     for i, lane_line in enumerate(self._lane_lines):
       lane_line.projected_points = self._map_line_to_polygon(
-        lane_line.raw_points, self.LANE_LINE_WIDTHS[i] * self._lane_line_probs[i], 0.0, max_idx, max_distance
+        lane_line.raw_points, (self.LANE_LINE_WIDTHS[i] if hud is None else equinox_hud.LANE_LINE_HALF) * self._lane_line_probs[i], 0.0, max_idx, max_distance
       )
 
     # Update road edges using raw points
     for road_edge in self._road_edges:
       road_edge.projected_points = self._map_line_to_polygon(road_edge.raw_points, self.ROAD_EDGE_WIDTH, 0.0, max_idx, max_distance)
+
+    # Equinox custom: the lanes beside ours, for a car in the blind spot
+    for i, (outer, inner) in enumerate(((0, 1), (3, 2)) if hud is not None else ()):
+      outer, inner = self._lane_lines[outer].raw_points, self._lane_lines[inner].raw_points
+      if outer.shape == inner.shape and outer.size:
+        half = float(np.median(np.abs(outer[:, 1] - inner[:, 1]))) / 2.
+        self._equinox_lanes[i] = self._map_line_to_polygon((outer + inner) / 2., half, 0.0, max_idx, max_distance, allow_invert=False)
 
     # Update path using raw points
     if lead and lead.present:
@@ -164,8 +202,13 @@ class ModelRenderer(Widget):
 
     max_idx = self._get_path_length_idx(path_x_array, max_distance)
     self._path.projected_points = self._map_line_to_polygon(
-      self._path.raw_points, 0.9, self._path_offset_z, max_idx, max_distance, allow_invert=False
+      self._path.raw_points, 0.9 if hud is None else equinox_hud.PATH_HALF, self._path_offset_z, max_idx, max_distance, allow_invert=False
     )
+
+    # Equinox custom
+    for i, side in enumerate((-1., 1.) if hud is not None else ()):
+      strip = self._path.raw_points + np.array((0., side * (equinox_hud.PATH_HALF + equinox_hud.PATH_EDGE / 2.), 0.), dtype=np.float32)
+      self._equinox_strips[i] = self._map_line_to_polygon(strip, equinox_hud.PATH_EDGE / 2., self._path_offset_z, max_idx, max_distance, allow_invert=False)
 
     self._update_path_gradient()
 

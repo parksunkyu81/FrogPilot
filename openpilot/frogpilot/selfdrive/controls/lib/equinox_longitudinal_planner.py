@@ -161,6 +161,7 @@ class EquinoxLongitudinalPlanner:
 
     self.soft_return_state = IDLE
     self.lead = (0., 0.)   # distance and relative speed, 0 with no lead
+    self.desired_gap = 0.  # m, 0 with no lead
     self.green_light, self.lead_depart = EquinoxGreenLight(), EquinoxLeadDepart()
     self.told_green, self.told_departed = False, False
 
@@ -186,6 +187,7 @@ class EquinoxLongitudinalPlanner:
     self.update_standing(v_ego, sm, toggles, red_light)
     plan.t_follow = launch_tr(self.update_follow(now, v_ego, lat_accel, sm), launch)
     plan.jerk_factor *= self.update_opening_lead(v_ego, sm, plan.t_follow)
+    self.desired_gap = float(get_safe_obstacle_distance(v_ego, plan.t_follow) - get_stopped_equivalence_factor(lead.vLead)) if lead.present else 0.
 
     self.update_coast(now, v_ego, lat_accel, sm)
     if self.brake_places is not None and self.engine_brake is not None:
@@ -350,6 +352,7 @@ class EquinoxLongitudinalPlanner:
     plan.equinoxPedalAuto = self.pedal_level.is_auto
     plan.equinoxPedalRiseScale = float(self.pedal_level.rise_scale)
     plan.equinoxLeadDistance, plan.equinoxLeadVRel = self.lead
+    plan.equinoxDesiredGap = self.desired_gap
 
     plan.equinoxFollowGapScale = float(self.follow.gap_scale)
     plan.equinoxFollowPhase = self.follow.phase_id

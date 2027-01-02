@@ -206,6 +206,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxLaneCentre", {PERSISTENT, INT, "1"}},  // 0 off, 1 half, 2 on
     {"EquinoxLaneChange", {PERSISTENT, BOOL, "1"}},
     {"EquinoxLaneChangeLowSpeed", {PERSISTENT, INT, "30"}},  // km/h, 30 to 60
+    {"EquinoxFuelPrice", {PERSISTENT, INT, "0"}},  // won per liter, for the trip summary, 0 not set
+    {"EquinoxHud", {PERSISTENT, BOOL, "1"}},
     {"EquinoxLaunchBoost", {PERSISTENT, BOOL, "1"}},
     {"EquinoxLensOffset", {PERSISTENT, INT, "0"}},  // cm, the lens right of the car's middle
     {"EquinoxNda", {PERSISTENT, BOOL, "1"}},  // TmapNDA on the phone

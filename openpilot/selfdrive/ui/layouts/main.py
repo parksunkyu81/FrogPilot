@@ -12,6 +12,7 @@ from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
 from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
 
 from openpilot.frogpilot.selfdrive.ui.layouts.frogpilot_onboarding import FrogPilotShareDataPage
+from openpilot.frogpilot.selfdrive.ui.onroad.equinox_hud import ParkedSummary
 
 
 class MainState(IntEnum):
@@ -38,6 +39,11 @@ class MainLayout(Widget):
       MainState.SETTINGS: self._settings_layout,
       MainState.ONROAD: AugmentedRoadView(),
     }
+
+    # Equinox custom
+    self._equinox_summary = ParkedSummary()
+    self._layouts[MainState.ONROAD].equinox_hud.summary = self._equinox_summary
+    self._layouts[MainState.ONROAD].equinox_hud.on_bookmark = self._on_bookmark_clicked
 
     self._sidebar_rect = rl.Rectangle(0, 0, 0, 0)
     self._content_rect = rl.Rectangle(0, 0, 0, 0)
@@ -137,12 +143,20 @@ class MainLayout(Widget):
     self._set_mode_for_state()
 
   def _render_main_content(self):
+    # Equinox custom: it gets the touches on it first
+    summary_shows = self._current_mode != MainState.SETTINGS
+    self._equinox_summary.update(self._content_rect if self._sidebar.is_visible else self._rect, self.enabled and summary_shows)
+
     # Render sidebar
     if self._sidebar.is_visible:
       self._sidebar.render(self._sidebar_rect)
 
     content_rect = self._content_rect if self._sidebar.is_visible else self._rect
     self._layouts[self._current_mode].render(content_rect)
+
+    # Equinox custom
+    if summary_shows:
+      self._equinox_summary.render(content_rect)
 
   # FrogPilot variables
   def _ask_to_share_data(self):

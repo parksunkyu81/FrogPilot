@@ -267,7 +267,7 @@ class CarState(CarStateBase):
       self.equinox_ret.equinoxFuelCounter = int(pt_cp.vl["EquinoxFuelUsed"]["FuelCounter"])
       self.equinox_ret.equinoxFuelLevel = pt_cp.vl["EquinoxFuelLevel"]["FuelLevel"]
 
-      # Fuel cut as the CAN has it now. Still to be held and timed (equinox_trip.EquinoxTrip).
+      # Fuel cut as the CAN has it now. Held and timed in card (equinox_trip.EquinoxTrip).
       cut_ts = pt_cp.ts_nanos["ECMCruiseControl"]["EquinoxFuelCut"]
       cut_fresh = cut_ts > 0 and now_ts - cut_ts < FUEL_CUT_TIMEOUT_NS
       self.equinox_ret.equinoxFuelCut = cut_fresh and pt_cp.vl["ECMCruiseControl"]["EquinoxFuelCut"] != 0

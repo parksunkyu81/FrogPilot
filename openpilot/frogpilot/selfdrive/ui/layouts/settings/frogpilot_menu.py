@@ -484,6 +484,30 @@ SECTIONS: list[dict] = [
             "title": tr_noop("Camera Lens Position"),
             "unit": " cm",
           },
+          {
+            "description": tr_noop(
+              "<b>The driving screen of this Equinox.</b><br><br>" +
+              "It shows the pedal, gear, filter, tires, cameras, turns, and the car ahead, and a summary of the drive when you shift into park. " +
+              "Turn it off for openpilot's own screen."
+            ),
+            "key": "EquinoxHud",
+            "kind": "toggle",
+            "title": tr_noop("Equinox Driving Screen"),
+          },
+          {
+            "description": tr_noop(
+              "<b>What you pay for a liter of fuel, in won.</b><br><br>" +
+              "The summary shown when you shift into park uses it to work out what the drive cost. Leave it at 0 to show no cost."
+            ),
+            "key": "EquinoxFuelPrice",
+            "kind": "number",
+            "maximum": 3000,
+            "minimum": 0,
+            "step": 1,
+            "title": tr_noop("Fuel Price Per Liter"),
+            "unit": " won",
+            "zero_text": tr_noop("Not Set"),
+          },
         ],
       },
     ],

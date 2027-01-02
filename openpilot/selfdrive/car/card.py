@@ -28,7 +28,7 @@ from openpilot.selfdrive.car.cruise import VCruiseHelper
 
 from openpilot.frogpilot.common import frogpilot_toggles_reader, frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.selfdrive.car.equinox_always_on_lateral import EquinoxAlwaysOnLateral
-from openpilot.frogpilot.selfdrive.controls.lib import equinox_dpf
+from openpilot.frogpilot.selfdrive.controls.lib import equinox_dpf, equinox_trip
 
 REPLAY = "REPLAY" in os.environ
 
@@ -217,6 +217,7 @@ class Car:
     self.equinox_lateral = EquinoxAlwaysOnLateral() if always_on_lateral else None
     self.equinox_dpf = equinox_dpf.EquinoxDpf()
     self.equinox_dpf.soot = equinox_dpf_soot
+    self.equinox_trip = equinox_trip.EquinoxTrip()
 
     # RealFast variables
     self.newer_eps = self.CP.brand == "chrysler" and self.CP.flags & ChryslerFlags.RAM_1500_NEWER_EPS
@@ -311,6 +312,15 @@ class Car:
       equinox_send.equinoxCarState.equinoxDpfRegenTime = dpf.regen_time
       equinox_send.equinoxCarState.equinoxDpfRegenLeft = dpf.regen_left
       equinox_send.equinoxCarState.equinoxTripDpfTime = dpf.trip_time
+      trip = self.equinox_trip
+      trip.update(time.monotonic(), CS.vEgo, CS.standstill, CS.canValid, equinox_send.equinoxCarState.equinoxFuelCounter,
+                  equinox_send.equinoxCarState.equinoxFuelCut, CS.brakePressed)
+      equinox_send.equinoxCarState.equinoxFuelCut = trip.fuel_cut
+      equinox_send.equinoxCarState.equinoxTripMovingTime = trip.moving_time
+      equinox_send.equinoxCarState.equinoxTripDistance = trip.distance
+      equinox_send.equinoxCarState.equinoxTripFuel = trip.fuel
+      equinox_send.equinoxCarState.equinoxTripFuelCutTime = trip.fuel_cut_time
+      equinox_send.equinoxCarState.equinoxTripBrakes = trip.brakes
       if self.equinox_lateral is not None:
         toggles = self.frogpilot_toggles
         pause_speed = getattr(toggles, "always_on_lateral_pause_on_brake_speed", 0) * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS)

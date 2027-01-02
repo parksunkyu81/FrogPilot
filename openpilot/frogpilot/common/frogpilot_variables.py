@@ -128,6 +128,18 @@ SETTINGS: dict[str, dict] = {
     "stock_value": 0,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
+  "EquinoxFuelPrice": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": 0,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxHud": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
   "EquinoxLaneCentre": {
     "cars": is_pedal_equinox,
     "parent": None,
@@ -358,6 +370,8 @@ def compute_toggles(params):
   toggles["equinox_cam_decel_rate"] = settings.get_value("EquinoxCamDecelRate")
   toggles["equinox_camera"] = settings.get_value("EquinoxCamera")
   toggles["equinox_engine_brake"] = settings.get_value("EquinoxEngineBrakeLevel")
+  toggles["equinox_fuel_price"] = settings.get_value("EquinoxFuelPrice")
+  toggles["equinox_hud"] = settings.get_value("EquinoxHud")
   toggles["equinox_lane_centre"] = settings.get_value("EquinoxLaneCentre")
   toggles["equinox_lane_change"] = settings.get_value("EquinoxLaneChange")
   toggles["equinox_lane_change_low_speed"] = settings.get_value("EquinoxLaneChangeLowSpeed")

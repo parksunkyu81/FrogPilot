@@ -13,6 +13,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.transformations.camera import DEVICE_CAMERAS, DeviceCameraConfig, view_frame_from_device_frame
 from openpilot.common.transformations.orientation import rot_from_euler
 
+from openpilot.frogpilot.selfdrive.ui.onroad.equinox_hud import EquinoxHud
 from openpilot.frogpilot.selfdrive.ui.onroad.equinox_route_map import EquinoxRouteMap
 from openpilot.frogpilot.selfdrive.ui.onroad.frogpilot_turn_signal_renderer import FrogPilotTurnSignalRenderer
 
@@ -57,11 +58,16 @@ class AugmentedRoadView(CameraView):
 
     # Equinox custom
     self._equinox_route_map = self._child(EquinoxRouteMap())
+    self.equinox_hud = EquinoxHud()
+    self._equinox_route_map.hud = self.model_renderer.equinox_hud = self.equinox_hud
 
   def _render(self, rect):
     # Only render when system is started to avoid invalid data access
     if not ui_state.started:
       return
+
+    # Equinox custom
+    self.equinox_hud.new_drive()
 
     self._switch_stream_if_needed(ui_state.sm)
 
@@ -91,10 +97,16 @@ class AugmentedRoadView(CameraView):
     # Draw all UI overlays
     self.model_renderer.render(self._content_rect)
 
-    # FrogPilot variables
-    turn_signal_shown = self._turn_signal_renderer.render(self._content_rect)
+    # Equinox custom: its own blinker, speed and set speed; the driver's face stays under it, as it was
+    equinox_hud = self.equinox_hud.on
+    if equinox_hud:
+      self.driver_state_renderer.render(self._content_rect)
+      self.equinox_hud.render(self._content_rect)
+    else:
+      # FrogPilot variables
+      turn_signal_shown = self._turn_signal_renderer.render(self._content_rect)
 
-    self._hud_renderer.render(self._content_rect)
+      self._hud_renderer.render(self._content_rect)
 
     # Equinox custom
     self._equinox_route_map.render(self._content_rect)
@@ -102,7 +114,7 @@ class AugmentedRoadView(CameraView):
     self.alert_renderer.render(self._content_rect)
 
     # FrogPilot variables
-    if not turn_signal_shown:
+    if not equinox_hud and not turn_signal_shown:
       self.driver_state_renderer.render(self._content_rect)
 
     # Custom UI extension point - add custom overlays here
@@ -114,7 +126,14 @@ class AugmentedRoadView(CameraView):
     # Draw colored border based on driving state
     self._draw_border(rect)
 
-  def _handle_mouse_press(self, _):
+    # Equinox custom
+    self.equinox_hud.draw_border(rect)
+
+  def _handle_mouse_press(self, mouse_pos):
+    # Equinox custom: a tap on one of its tiles does not open the sidebar
+    if ui_state.started and self.equinox_hud.press(self._content_rect, mouse_pos):
+      return
+
     if self._click_callback is not None:
       self._click_callback()
 
@@ -143,6 +162,9 @@ class AugmentedRoadView(CameraView):
       else:
         # Hysteresis zone - keep current stream
         target = self.stream_type
+      # Equinox custom: always the wide view
+      if self.equinox_hud.on:
+        target = WIDE_CAM
     else:
       target = NARROW_ROAD_CAM
 

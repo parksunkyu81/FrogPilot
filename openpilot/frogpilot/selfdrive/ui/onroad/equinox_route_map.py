@@ -30,6 +30,7 @@ class EquinoxRouteMap(Widget):
     self._state = {}
     self._textures = {}           # name: (the picture's number, width, height, texture)
     self._failed = False
+    self.hud = None               # equinox_hud.py: while it is on, it says where the map goes, and its own boxes have the turn and the camera
 
   def hide_event(self):
     super().hide_event()
@@ -64,12 +65,20 @@ class EquinoxRouteMap(Widget):
         self._free()
       return
 
+    hud = self.hud is not None and self.hud.on
+    place = self.hud.map_place if hud else None
+    if hud and place is None:
+      return
     y = rect.y + TOP
     for i, (name, number, width, height) in enumerate(self._state["pictures"]):
+      if hud and name != "map":
+        continue
       texture = self._texture(name, number, width, height)
       if texture is None:
         continue
       x = rect.x + rect.width - RIGHT - width
+      if hud:
+        x, y = round(rect.x + place[0] - width), round(rect.y + place[1] - height)
       rl.draw_texture_v(texture, rl.Vector2(x, y), rl.WHITE)
       if i == 0 and self._state["car"] is not None:
         self._draw_car(x, y, *self._state["car"])
