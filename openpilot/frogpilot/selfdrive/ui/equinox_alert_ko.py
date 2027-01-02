@@ -1,8 +1,12 @@
 """Equinox custom: the driving alerts in Korean. events.py and frogpilot_events.py write them in English, and openpilot does not pass
 them through the UI's translations. Only the text on the screen changes: messages and logs keep the English."""
+import os
 import re
 
+from openpilot.common.basedir import BASEDIR
 from openpilot.system.ui.lib.multilang import multilang
+
+FONT = os.path.join(BASEDIR, "openpilot/frogpilot/selfdrive/assets/fonts/NotoSansKR-Bold.otf")   # has every letter
 
 # comma's alerts
 TEXTS = {

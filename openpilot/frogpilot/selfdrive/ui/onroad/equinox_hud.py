@@ -93,6 +93,23 @@ class EquinoxHud(Widget):
     for sprite in draw.pictures(sheet, self._state, layout, now, time.time(), parked):
       put(sprite, rect.x, rect.y)
 
+  def draw_alert(self, rect, alert):
+    """For alert_renderer.py. True: the alert stands in the middle, and the band at the bottom stays away."""
+    if not self.on or self._sheet is None or self._layout_now is None:
+      return False
+    try:
+      look = draw.alert_look(alert.alert_type, alert.status) if alert is not None else None
+      if look is None:
+        self._sheet.drop("alert")
+        return False
+      box = draw.alert_box(self._sheet, alert.text1, alert.text2, look, self._layout_now)
+      if box is not None:
+        put(box, rect.x, rect.y)
+      return True
+    except Exception:
+      self._fail()
+      return False
+
   def _draw_lead(self, rect, scale):
     """Beside the mark of the car ahead, which model_renderer.py has just drawn."""
     marker, lead = self.marker, self._state.lead

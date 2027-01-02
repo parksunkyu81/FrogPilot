@@ -19,6 +19,7 @@ from openpilot.frogpilot.common.tests import equinox_cases as pytest
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_atc
 from openpilot.frogpilot.selfdrive.selfdrived import frogpilot_events as fe
 from openpilot.frogpilot.selfdrive.ui import equinox_alert_ko as ko
+from openpilot.frogpilot.system.equinox_map_draw import Font
 
 # names, units, and what comes from elsewhere
 AS_IT_IS = re.compile(r"(-?\d+ °C|[a-z_]*|modelV2.*)")
@@ -91,6 +92,12 @@ def test_numbers_are_kept():
   assert ko.korean_text("Target 20 km/h") == "목표 속도 20 km/h" and ko.korean_text("Calibrating: 35%") == "카메라 보정 중: 35%"
   assert ko.korean_text("1 minute Left") == "1분 남음" and ko.korean_text("Remount Device (Pitch: 1.5°, Yaw: -2.0°)") == "장치를 다시 장착하세요 (상하: 1.5°, 좌우: -2.0°)"
   assert ko.korean_text("plannerd, radard") == "plannerd, radard"
+
+
+def test_the_font_has_every_letter():
+  with open(ko.FONT, "rb") as f:
+    font = Font(f.read())
+  assert not {letter for letter in ko.LETTERS if ord(letter) not in font.chars}
 
 
 def test_only_in_a_korean_ui():

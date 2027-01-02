@@ -113,6 +113,9 @@ def font_fallback(font: rl.Font) -> rl.Font:
   """Use a Noto fallback for languages not covered by Inter."""
   # unifont already has every language's name, for the language picker
   if multilang.requires_font_fallback() and font.texture.id != gui_app.font(FontWeight.UNIFONT).texture.id:
+    # Equinox custom: nor is the alerts' own Korean font replaced
+    if font is gui_app.korean_alert_font:
+      return font
     return gui_app.fallback_font()
   return font
 
@@ -202,6 +205,7 @@ class GuiApplication:
 
     self._fonts: dict[FontWeight, rl.Font] = {}
     self._fallback_fonts: dict[str, rl.Font] = {}
+    self.korean_alert_font: rl.Font | None = None  # Equinox custom
     self._font_chars: set[str] = set()
     self._width = width if width is not None else GuiApplication._default_width()
     self._height = height if height is not None else GuiApplication._default_height()
@@ -564,6 +568,10 @@ class GuiApplication:
     for font in self._fallback_fonts.values():
       rl.unload_font(font)
     self._fallback_fonts = {}
+    # Equinox custom
+    if self.korean_alert_font is not None:
+      rl.unload_font(self.korean_alert_font)
+      self.korean_alert_font = None
 
     if not PC:
       self._mouse.stop()
@@ -688,6 +696,20 @@ class GuiApplication:
       rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
       self._fallback_fonts[language] = font
     return self._fallback_fonts[language]
+
+  # Equinox custom
+  def alert_font(self, font_weight: FontWeight) -> rl.Font:
+    """NotoSansCJKkr-Regular has only the letters of openpilot's translations. The alerts need more of them, which NotoSansKR-Bold has."""
+    if multilang.language != "ko":
+      return self.font(font_weight)
+    if self.korean_alert_font is None:
+      from openpilot.frogpilot.selfdrive.ui.equinox_alert_ko import FONT, LETTERS
+      chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS) | LETTERS
+      chars.update(TRANSLATIONS_DIR.joinpath("app_ko.po").read_text(encoding="utf-8"))
+      codepoints = sorted(map(ord, chars))
+      self.korean_alert_font = rl.load_font_ex(FONT, 72, codepoints, len(codepoints))
+      rl.set_texture_filter(self.korean_alert_font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+    return self.korean_alert_font
 
   @property
   def width(self):

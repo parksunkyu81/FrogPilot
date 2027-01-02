@@ -113,6 +113,8 @@ class AlertRenderer(Widget):
     super().__init__()
     self.font_regular: rl.Font = gui_app.font(FontWeight.NORMAL)
     self.font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
+    gui_app.alert_font(FontWeight.BOLD)  # Equinox custom: loaded now, not while driving
+    self.centre = None  # Equinox custom: (rect, alert) -> True when it has drawn the alert itself (equinox_hud.py)
 
     # font size is set dynamically
     self._full_text1_label = Label("", font_size=0, font_weight=FontWeight.BOLD, text_alignment=TextAlignment.CENTER,
@@ -122,8 +124,16 @@ class AlertRenderer(Widget):
 
   def _render(self, rect: rl.Rectangle):
     alert = get_alert(ui_state.sm)
+    # Equinox custom
+    if self.centre is not None and self.centre(rect, alert):
+      return
     if not alert:
       return
+
+    # Equinox custom: the language can change while the UI runs
+    self.font_regular, self.font_bold = gui_app.alert_font(FontWeight.NORMAL), gui_app.alert_font(FontWeight.BOLD)
+    self._full_text1_label.set_font(self.font_bold)
+    self._full_text2_label.set_font(self.font_regular)
 
     alert_rect = self._get_alert_rect(rect, alert.size)
     self._draw_background(alert_rect, alert)

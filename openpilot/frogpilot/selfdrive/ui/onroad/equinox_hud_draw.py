@@ -47,6 +47,22 @@ TIRE_LOW_PSI, TIRE_DANGER_PSI, DPF_HIGH_PCT, TANK_LITERS, STEER_MAX = 30, 26, 80
 RIGHT_W, RIGHT_MARGIN, TURN_H, MAP_H, MAP_GAP = 634, 21, 205, 510, 12
 MAP_W = 634 * 1040 / 1020         # painted in the comma 3's own pixels
 
+# The alerts about turns, lane changes and this car's own notices stand in the middle, right under the blinker's label: the band at the bottom
+# would cover the speed, the wheel and the turn box. All others keep the band.
+LABEL_Y, LABEL_SIZE = 396, 80
+ALERT_W, ALERT_PAD = 592, 18
+ALERT_TURNS = {"equinoxAtcPromptLeft", "equinoxAtcPromptRight", "equinoxAtcSlowVoice", "equinoxAtcTurnSlowdown"}
+ALERT_MOVES = {"laneChange", "preLaneChangeLeft", "preLaneChangeRight", "equinoxTurningLeft", "equinoxTurningRight"}
+ALERT_NOTICES = {"equinoxHoldWheel", "equinoxSteerLimit", "equinoxNaviLink", "equinoxCameraBrake", "equinoxDpfStart", "equinoxDpfEnd", "equinoxDpfNear",
+                 "equinoxBrakePlacesOn", "equinoxBrakePlacesOff", "equinoxCameraMemoryOn", "equinoxCameraMemoryOff",
+                 "equinoxTurnMemoryOn", "equinoxTurnMemoryOff"}
+ALERT_BLOCKED = {"laneChangeBlocked"}
+USER_PROMPT = 1                   # log.SelfdriveState.AlertStatus.userPrompt
+# ground, first line, second line, shadow
+ALERT_AMBER = (255, 196, 0, 245), (15, 15, 15), (40, 40, 40), None
+ALERT_GREEN = (0, 175, 85, 245), WHITE, (255, 255, 255, 230), (0, 0, 0, 160)
+ALERT_RED = (210, 30, 30, 245), WHITE, (255, 255, 255, 230), (0, 0, 0, 160)
+
 LEAD_COLORS = (255, 214, 10), (255, 150, 0), (255, 45, 45)
 MARKED_S = 1.5
 
@@ -92,6 +108,11 @@ class Sheet:
     self.kept, self.grounds = {}, {}
     self.painted, self.used, self.number = 0, 0., 0
     self.waiting, self.late, self.oldest = {}, {}, None          # {name: the frame since which it waits}
+
+  def drop(self, name):
+    """It is no longer up: when it comes back late, its old picture is not shown in the meantime."""
+    self.kept.pop(name, None)
+    self.late.pop(name, None)
 
   def frame(self):
     """A new frame begins."""
@@ -603,14 +624,45 @@ def stage_label(sheet, blink, layout):
   if not blink.label:
     return None
   color, text = STAGE_COLORS[blink.stage], blink.label
-  size = fit(text, 80, layout.w - 1300 - 80, 40)
+  size = fit(text, LABEL_SIZE, layout.w - 1300 - 80, 40)
   w, h = round(width(text, size)) + 80, round(.9 * size) + 44
-  box = Box(layout.w / 2 - w / 2 - 3, 396 - h / 2 - 3, w + 6, h + 6)
+  box = Box(layout.w / 2 - w / 2 - 3, LABEL_Y - h / 2 - 3, w + 6, h + 6)
 
   def paint(p):
     p.box(box.x + 3, box.y + 3, w, h, 18, (0, 0, 0, 190), color, 5)
-    p.text(layout.w / 2, middle(396, size), text, size, color, "c")
+    p.text(layout.w / 2, middle(LABEL_Y, size), text, size, color, "c")
   return sheet.get("stage", (text, color), box, paint)
+
+
+def alert_look(alert_type, status):
+  """The colours of an alert that stands in the middle; None: it belongs in the band at the bottom."""
+  name = alert_type.split("/")[0]
+  if name in ALERT_BLOCKED:
+    return ALERT_RED
+  if name in ALERT_TURNS:
+    return ALERT_AMBER
+  if name in ALERT_MOVES or name in ALERT_NOTICES:
+    return ALERT_AMBER if status == USER_PROMPT else ALERT_GREEN
+  return None
+
+
+def alert_box(sheet, text1, text2, look, layout):
+  lines = [(text, fit(text, largest, ALERT_W - 40, 28), room, color)
+           for text, largest, room, color in ((text1, 64, 26, look[1]), (text2, 38, 20, look[2])) if text]
+  h = sum(size + room for _, size, room, _ in lines) + 2 * ALERT_PAD
+  label_bottom = LABEL_Y + .45 * LABEL_SIZE + 22
+  x, y = layout.w / 2 - ALERT_W / 2, max(HEIGHT / 2 - h / 2, label_bottom + 10)
+
+  def paint(p):
+    p.box(x, y, ALERT_W, h, 24, look[0], (0, 0, 0, 200), 3)
+    top = y + ALERT_PAD
+    for text, size, room, color in lines:
+      base = middle(top + (size + room) / 2, size)
+      if look[3] is not None:
+        p.text(layout.w / 2 + 2, base + 2, text, size, look[3], "c")
+      p.text(layout.w / 2, base, text, size, color, "c")
+      top += size + room
+  return sheet.get("alert", (text1, text2, look), Box(x - 3, y - 3, ALERT_W + 6, h + 6), paint)
 
 
 def turn_pin(sheet, pin):

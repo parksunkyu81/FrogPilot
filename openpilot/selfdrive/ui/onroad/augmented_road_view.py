@@ -60,6 +60,7 @@ class AugmentedRoadView(CameraView):
     self._equinox_route_map = self._child(EquinoxRouteMap())
     self.equinox_hud = EquinoxHud()
     self._equinox_route_map.hud = self.model_renderer.equinox_hud = self.equinox_hud
+    self.alert_renderer.centre = self.equinox_hud.draw_alert
 
   def _render(self, rect):
     # Only render when system is started to avoid invalid data access

@@ -111,6 +111,10 @@ class Label(Widget):
   def set_text_color(self, color):
     self._text_color = color
 
+  # Equinox custom
+  def set_font(self, font):
+    self._font = font
+
   def set_font_size(self, size):
     self._font_size = size
     self._update_text(self._text)

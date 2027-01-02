@@ -8,7 +8,7 @@ from unittest import mock
 
 import numpy as np
 
-from openpilot.cereal import log, messaging
+from openpilot.cereal import custom, log, messaging
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.frogpilot.selfdrive.ui.onroad import equinox_hud as eh, equinox_hud_draw as draw, equinox_hud_state as hs
 from openpilot.frogpilot.selfdrive.ui.onroad.equinox_hud_state import Icon, Pin
@@ -243,6 +243,28 @@ class TestEquinoxHudDraw(OpenpilotTestCase):
     route = {"turn_info": 1, "dist_to_turn": 90., "go_pos_dist": 900, "go_pos_time": 90}
     assert len(self.paint(**route)[1]) - len(self.paint(parked=True, **route)[1]) == 1
 
+  def test_the_alert_box_stands_between_the_label_and_the_cards(self):
+    label = draw.Box(0, draw.LABEL_Y - 58, 0, 116)
+    for width in (2141, 1835):
+      layout = draw.Layout(width)
+      for text1, text2 in (("좌회전 준비", "내비 안내 · 깜빡이를 켜 주세요"), ("차선을 변경합니다", ""),
+                           ("내비 카메라 속도로 미리 줄이기를 그만합니다", "가스를 자주 밟으셔서 껐습니다")):
+        box = draw.alert_box(draw.Sheet(1., budget=9.), text1, text2, draw.ALERT_AMBER, layout)
+        h, w = box.pixels.shape
+        assert abs(box.left + w / 2 - width / 2) < 2 and w < 600
+        assert box.top > label.y + label.h and box.top + h < draw.NDA_TOP
+
+  def test_which_alerts_stand_in_the_middle(self):
+    ours, comma = custom.FrogPilotOnroadEvent.OnroadEvent.EventName, log.OnroadEvent.EventName
+    names = {*ours.schema.enumerants, *comma.schema.enumerants, "equinoxNaviLink", "equinoxCameraBrake"}
+    assert draw.ALERT_TURNS | draw.ALERT_MOVES | draw.ALERT_NOTICES | draw.ALERT_BLOCKED <= names
+    for alert_type, status, look in (("equinoxAtcPromptLeft/warning", 1, draw.ALERT_AMBER), ("equinoxAtcSlowVoice/warning", 0, draw.ALERT_AMBER),
+                                     ("equinoxTurningRight/warning", 0, draw.ALERT_GREEN), ("laneChange/warning", 0, draw.ALERT_GREEN),
+                                     ("laneChangeBlocked/warning", 1, draw.ALERT_RED), ("equinoxSteerLimit/permanent", 1, draw.ALERT_AMBER),
+                                     ("equinoxNaviLink/permanent", 0, draw.ALERT_GREEN),
+                                     ("steerTempUnavailable/softDisable", 2, None), ("fcw/permanent", 2, None), ("", 0, None)):
+      assert draw.alert_look(alert_type, status) is look, alert_type
+
   def test_pill_goes_above_the_mark_where_it_would_hit_the_bottom(self):
     top, above = draw.lead_top(500, 540, 75, 1020, False)
     assert (top, above) == (550, False)
@@ -304,6 +326,19 @@ class TestEquinoxHud(OpenpilotTestCase):
     ui_state.started_time = 2.
     self.hud.new_drive()
     assert self.hud.on
+
+  def test_alerts(self):
+    turning = N(text1="좌회전 중", text2="", alert_type="equinoxTurningLeft/warning", status=0)
+    other = N(text1="충돌 위험", text2="", alert_type="fcw/permanent", status=2)
+    assert not self.hud.draw_alert(RECT, turning)                     # nothing drawn yet: the band
+    self.draw(30)
+    self.put.reset_mock()
+    assert self.hud.draw_alert(RECT, turning) and self.put.call_count == 1
+    assert not self.hud.draw_alert(RECT, other) and not self.hud.draw_alert(RECT, None) and self.put.call_count == 1
+    assert "alert" not in self.hud._sheet.kept
+    with mock.patch.object(eh.draw, "alert_box", side_effect=ValueError):
+      assert not self.hud.draw_alert(RECT, turning)
+    assert not self.hud.on and not self.hud.draw_alert(RECT, turning)
 
   def test_taps(self):
     self.draw()
