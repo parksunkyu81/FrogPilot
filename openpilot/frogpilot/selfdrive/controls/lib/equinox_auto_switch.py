@@ -15,8 +15,6 @@ time would not do: the comma 3 starts many drives with a clock of July 2025.
 
 /data/log/equinox/auto_switch.json holds {places: {...}, turns: {...}, cameras: {...}, lines: [[name, text, state]]}; lines is what the screens show.
 
-On openpilot 1.0 only places is there yet. What the file holds of the other two is kept as it is, for equinox-custom on the same device.
-
 It runs as a thread of frogpilotd: openpilot refuses to engage while a managed process that should run does not. If the thread stops,
 everything stays as it was last decided; without the file, Auto is Log Only.
 """
@@ -231,7 +229,7 @@ def generation(feature, folder=None):
 
 # what to_tell returns, one bit each
 TELL = {("places", "on"): 1, ("places", "off"): 2, ("turns", "on"): 4, ("turns", "off"): 8, ("cameras", "on"): 16, ("cameras", "off"): 32}
-TELL_PLACES = TELL["places", "on"] | TELL["places", "off"]      # selfdrived tells these two
+TELL_GAP_S = 7.         # two changed: the second one this much later
 
 
 def to_tell(folder=None):
@@ -273,8 +271,8 @@ class Switch:
   def look(self, settings, usable):
     """settings: {feature: setting}, usable: {feature: bool}. With the ignition off only."""
     before = load(self.folder)
-    state = {"lines": [], **{f: before[f] for f in FEATURES if f in before and f not in settings}}
-    for feature in settings:
+    state = {"lines": []}
+    for feature in FEATURES:
       was = before.get(feature)
       s = decide(feature, settings[feature], was if isinstance(was, dict) else fresh(settings[feature]),
                  lambda gen, feature=feature: parse(self._read(feature), gen), usable[feature])
@@ -344,8 +342,9 @@ def run(sm, params, for_this_car):
       if sm.recv_time["deviceState"] <= 0. or not for_this_car():       # not known yet whether the ignition is on
         continue
       started_at = (state.startedMonoTime * 1e-9 or time.monotonic()) if state.started else None
-      watch.update(time.monotonic(), started_at, {"places": setting_of(params, "places")},
-                   {"places": int(params.get("EquinoxEngineBrakeLevel") or 0) > 0})
+      watch.update(time.monotonic(), started_at, {f: setting_of(params, f) for f in FEATURES},
+                   {"places": int(params.get("EquinoxEngineBrakeLevel") or 0) > 0, "turns": True,
+                    "cameras": bool(params.get("EquinoxCamera", return_default=True))})
     except Exception:
       cloudlog.exception("equinox_auto_switch")
       time.sleep(30)

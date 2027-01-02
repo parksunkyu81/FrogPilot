@@ -4,7 +4,7 @@ from unittest import mock
 
 from opendbc.car.gm.values import CAR as GM, GMFlags
 from opendbc.car.structs import car
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.frogpilot.common.tests import equinox_cases as pytest
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_brake_places as bp
@@ -41,14 +41,16 @@ def scene(v_ego=0., a_ego=0., lead_one=None, accel=0.5, brake=False, should_stop
   lead_one = lead_one or lead()
   v = lead_one.vLead
   return SubMaster({
-    "carState": N(vEgo=v_ego, aEgo=a_ego, gasPressed=False, brakePressed=brake, standstill=v_ego < 0.01, canValid=True, parkingBrake=False,
+    "carState": N(vEgo=v_ego, vEgoCluster=v_ego, aEgo=a_ego, gasPressed=False, brakePressed=brake, standstill=v_ego < 0.01, canValid=True, parkingBrake=False,
+                  leftBlinker=False, rightBlinker=False,
                   gearShifter=car.CarState.GearShifter.drive),
     "carControl": N(enabled=True, longActive=not brake, orientationNED=[0., 0., 0.],
                     actuators=N(accel=accel)),
     "carOutput": N(actuatorsOutput=N(gas=0.1)),
     "controlsState": N(curvature=0.),
     "equinoxCarState": N(equinoxMainPaused=False, equinoxEbHolding=False),
-    "equinoxNavi": N(active=0, isHighway=False),
+    "equinoxNavi": custom.EquinoxNavi.new_message(),
+    "equinoxModel": custom.EquinoxModel.new_message(),
     "gpsLocation": N(latitude=37., longitude=127., horizontalAccuracy=2., hasFix=True, speed=v_ego, bearingDeg=0.),
     "selfdriveState": N(personality=personality),
     "radarState": N(leadOne=lead_one, leadTwo=lead(), radarErrors=N(canError=False, radarUnavailableTemporary=False)),
@@ -68,7 +70,7 @@ class Drive:
   def step(self, sm, seconds=DT_MDL, toggles=ON, source=Source.lead0, a_target=0.5):
     for _ in range(round(seconds / DT_MDL)):
       self.now += DT_MDL
-      self.plan = N(max_acceleration=2., t_follow=1.45, jerk_factor=1.)
+      self.plan = N(max_acceleration=2., t_follow=1.45, jerk_factor=1., v_cruise=20.)
       with mock.patch.object(elp.time, "monotonic", lambda: self.now):
         self.planner.update(sm, N(**toggles) if toggles is not None else None, self.plan, a_target=a_target, source=source, fcw=False, v_cruise=20.)
     return self
@@ -229,6 +231,42 @@ def test_less_acceleration_on_a_free_road_before_a_brake():
   drive.step(scene(v_ego=15.), 3.)
   assert 0. < drive.plan.max_acceleration < 0.25 and drive.message(scene()).equinoxSoftReturn == elp.FREE_ACCEL
   assert drive.planner.pedal_eased(drive.now)
+
+
+def with_navi(v_kph, **navi):
+  sm = scene(v_ego=v_kph / 3.6, accel=0.)
+  for key, value in {"active": 1, **navi}.items():
+    setattr(sm["equinoxNavi"], key, value)
+  return sm
+
+
+CAMERA = {"camType": 1, "camLimitSpeed": 50, "camLimitSpeedLeftDist": 60}
+TURN = {"atcType": "turn left", "xTurnInfo": 1, "xDistToTurn": 60., "atcDesiredSpeed": 25., "atcTargetSpeed": 20., "atcTargetDist": 55.}
+
+
+@pytest.mark.parametrize("navi, toggles, source, cap_kph", [
+  (CAMERA, {"equinox_camera": True}, 1, 47.5), (CAMERA, {}, 0, 0.),
+  ({"sectionLimitSpeed": 50, "sectionLeftDist": 900}, {"equinox_camera": True}, 2, 47.5),
+  (TURN, {"equinox_atc": 2}, 4, 25.), (TURN, {"equinox_atc": 1}, 0, 0.), (TURN, {}, 0, 0.),
+  ({**TURN, **CAMERA}, {"equinox_atc": 2, "equinox_camera": True}, 4, 25.)])
+def test_slower_for_cameras_and_turns(navi, toggles, source, cap_kph):
+  drive, sm = Drive(), with_navi(60., **navi)
+  for _ in range(20):
+    sm.recv_time["equinoxNavi"] = drive.now
+    drive.step(sm, toggles={**ON, **toggles})
+  plan = drive.message(sm)
+  assert plan.equinoxSpeedSource == source and plan.equinoxSpeedCapKph == pytest.approx(cap_kph, abs=.6)
+  assert drive.plan.v_cruise == pytest.approx(cap_kph / 3.6 if source else 20., abs=.2)
+  drive.step(sm, 1., toggles={**ON, **toggles})                            # the phone is silent
+  assert drive.plan.v_cruise == 20. and drive.message(sm).equinoxSpeedSource == 0
+
+
+def test_broken_navigation_leaves_the_drivers_speed():
+  drive, sm = Drive(), with_navi(60., **CAMERA)
+  drive.planner.speed.update = mock.Mock(side_effect=ValueError)
+  sm.recv_time["equinoxNavi"] = drive.now
+  drive.step(sm, toggles={**ON, "equinox_camera": True})
+  assert drive.plan.v_cruise == 20. and drive.planner.atc is None and drive.message(sm).equinoxSpeedSource == 0
 
 
 def test_a_broken_part_ends_alone():

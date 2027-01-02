@@ -13,6 +13,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.transformations.camera import DEVICE_CAMERAS, DeviceCameraConfig, view_frame_from_device_frame
 from openpilot.common.transformations.orientation import rot_from_euler
 
+from openpilot.frogpilot.selfdrive.ui.onroad.equinox_route_map import EquinoxRouteMap
 from openpilot.frogpilot.selfdrive.ui.onroad.frogpilot_turn_signal_renderer import FrogPilotTurnSignalRenderer
 
 OpState = log.SelfdriveState.OpenpilotState
@@ -54,6 +55,9 @@ class AugmentedRoadView(CameraView):
     # FrogPilot variables
     self._turn_signal_renderer = self._child(FrogPilotTurnSignalRenderer())
 
+    # Equinox custom
+    self._equinox_route_map = self._child(EquinoxRouteMap())
+
   def _render(self, rect):
     # Only render when system is started to avoid invalid data access
     if not ui_state.started:
@@ -91,6 +95,10 @@ class AugmentedRoadView(CameraView):
     turn_signal_shown = self._turn_signal_renderer.render(self._content_rect)
 
     self._hud_renderer.render(self._content_rect)
+
+    # Equinox custom
+    self._equinox_route_map.render(self._content_rect)
+
     self.alert_renderer.render(self._content_rect)
 
     # FrogPilot variables

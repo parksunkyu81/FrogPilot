@@ -39,6 +39,7 @@ class FrogPilotNumberControl(ItemAction):
     self._unit = tr(unit)
     self._warning = tr(row.get("warning", ""))
     self._zero_text = tr(row.get("zero_text", ""))
+    self._minimum_text = tr(row.get("minimum_text", ""))  # Equinox custom
 
     self._decrease = self._new_button("-", -1)
     self._decrease.set_enabled(lambda: self._value > self._minimum and self.enabled)
@@ -59,6 +60,8 @@ class FrogPilotNumberControl(ItemAction):
   def _get_text(self, value):
     if self._names:
       return self._names[int(value)]
+    elif value == self._minimum and self._minimum_text:
+      return self._minimum_text
     elif value == 0 and self._zero_text:
       return self._zero_text
     else:

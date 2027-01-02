@@ -4,6 +4,7 @@ import socket
 
 from types import SimpleNamespace as N
 
+from openpilot.cereal import custom
 from openpilot.frogpilot.common.tests import equinox_cases as pytest
 from openpilot.frogpilot.system import equinox_nda as nda
 
@@ -17,7 +18,7 @@ def receiver(tmp_path, monkeypatch):
 
 def published(server, now):
   msg = N()
-  nda.fill_navi(msg, server, now)
+  nda.fill_navi(msg, server, nda.AtcRunner(N(get=lambda *_, **__: None)), None, now)
   return msg
 
 
@@ -65,6 +66,40 @@ def test_a_packet_that_stands_still_is_no_motorway(tmp_path, monkeypatch):
 
 def test_strange_link_states_do_not_stop_it():
   assert [nda._i16(x) for x in (None, "3", 2.6, "x", 1e9)] == [0, 3, 3, 0, 32767]
+
+
+def test_the_phones_camera_section_and_turn(tmp_path, monkeypatch):
+  server = receiver(tmp_path, monkeypatch)
+  server.remote_addr = ("192.168.0.2", 1)
+  settings = {"EquinoxAtc": 2, "EquinoxAtcTurnSpeed": 20, "EquinoxAtcTurnEnd": 0, "EquinoxAtcDecelRate": 20}
+  guide = nda.AtcRunner(N(get=lambda key, **_: settings.get(key)), str(tmp_path / "log"))
+  limit = {"road_limit_speed": 50, "cam_type": 1, "cam_limit_speed": 60, "cam_limit_speed_left_dist": 400}
+  apilot = {"nTBTTurnType": 12, "nTBTDist": 150, "nRoadLimitSpeed": 50, "nGoPosDist": 5000, "nGoPosTime": 600, "szPosRoadName": "시청로"}
+  assert server.handle_packet(json.dumps({"active": 1, "road_limit": limit, "apilot": apilot}).encode())
+  server.check()
+  now, msg = nda.sec_since_boot(), custom.EquinoxNavi.new_message()
+  for i in range(20):
+    guide.update(now + i * .05, server.apilot if i == 0 else None, 50. / 3.6)
+  nda.fill_navi(msg, server, guide, None, now + 1.)
+  assert (msg.camType, msg.camLimitSpeed, msg.camLimitSpeedLeftDist, msg.sectionLeftDist, msg.bumpLeftDist) == (1, 60, 400, 0, 0)
+  assert msg.xTurnInfo == 1 and 130. < msg.xDistToTurn < 145. and msg.atcTargetSpeed == 20. and 20. < msg.atcDesiredSpeed < 50.
+  assert "left" in str(msg.atcType) and msg.goPosDist == 5000 and msg.posRoadName == "시청로"
+
+
+def test_the_map_painter_is_started_again_but_not_for_ever():
+  started = []
+
+  def start():
+    started.append(N(poll=lambda: None))
+    return started[-1]
+  painter = nda.MapPainter(start)
+  for t in range(0, 100):
+    painter.update(float(t))
+  assert len(started) == 1
+  for t in range(100, 2000):
+    started[-1].poll = lambda: 1
+    painter.update(float(t))
+  assert len(started) == painter.STARTS_MAX
 
 
 TestEquinoxNda = pytest.collect(globals())

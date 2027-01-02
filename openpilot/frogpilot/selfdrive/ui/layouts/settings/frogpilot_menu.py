@@ -235,12 +235,128 @@ SECTIONS: list[dict] = [
           {
             "description": tr_noop(
               "<b>Connect to the TmapNDA app on your phone.</b><br><br>" +
-              'openpilot only uses it to know when you are on a motorway, for "AUTO" in "Comma Pedal Level". ' +
-              "Cameras and turns are not used yet.<br><br>" +
+              "It tells openpilot about the speed cameras and turns ahead, draws your route on the driving screen, " +
+              'and says when you are on a motorway, for "AUTO" in "Comma Pedal Level". Pick what to use in "MANAGE".<br><br>' +
               "When the phone is lost during a drive, your device looks for it on the other Wi-Fi networks you linked it on before."
             ),
             "key": "EquinoxNda",
             "kind": "toggle",
+            "rows": [
+              {
+                "description": tr_noop(
+                  "<b>Slow down for the speed cameras, section enforcement, and speed bumps the phone reports.</b><br><br>" +
+                  "Before a camera the car lets off the gas so that it passes at 95% of the limit, and it holds that inside a section. " +
+                  "It takes speed bumps at 20 km/h. This car does not brake by itself, so downhill you may have to."
+                ),
+                "key": "EquinoxCamera",
+                "kind": "toggle",
+                "title": tr_noop("Slow Down for Cameras"),
+              },
+              {
+                "description": tr_noop(
+                  "<b>How hard the car slows before a camera.</b><br><br>" +
+                  '"Auto" goes by how well this car coasts, as learned while openpilot drives. A lower number starts further out.<br><br>' +
+                  "Default: Auto."
+                ),
+                "key": "EquinoxCamDecelRate",
+                "kind": "number",
+                "maximum": 20,
+                "minimum": 16,
+                "minimum_text": tr_noop("Auto"),
+                "step": 1,
+                "title": tr_noop("Camera Slowdown Strength"),
+                "unit": " cm/s/s",
+              },
+              {
+                "description": tr_noop(
+                  "<b>Remember the cameras you passed, for when the phone tells of none.</b><br><br>" +
+                  '"On" slows down for them only while the link or its camera data is gone. "Log Only" learns and compares itself with the phone. ' +
+                  '"Auto" turns itself on once enough cameras were right, and back when too many are wrong. ' +
+                  "The places stay on this device.<br><br>" +
+                  "Default: Auto."
+                ),
+                "key": "EquinoxCameraMemory",
+                "kind": "number",
+                "maximum": 3,
+                "minimum": 0,
+                "names": [tr_noop("Off"), tr_noop("Log Only"), tr_noop("On"), tr_noop("Auto")],
+                "step": 1,
+                "title": tr_noop("Remembered Cameras"),
+              },
+              {
+                "description": tr_noop(
+                  "<b>Follow the phone's route at turns, forks, U-turns, and the destination.</b><br><br>" +
+                  '"Lanes" tells you once which lane to move to, and your turn signal starts the lane change or turn. The car never moves over by itself. ' +
+                  'It needs "Smart Lane Changes and Turns". "Slow" lets off the gas so that the car arrives at the speed of the turn.<br><br>' +
+                  "Default: Off."
+                ),
+                "key": "EquinoxAtc",
+                "kind": "number",
+                "maximum": 3,
+                "minimum": 0,
+                "names": [tr_noop("Off"), tr_noop("Lanes"), tr_noop("Lanes + Slow"), tr_noop("Slow")],
+                "step": 1,
+                "title": tr_noop("Navigation Turns"),
+              },
+              {
+                "description": tr_noop(
+                  "<b>The speed for turns at junctions.</b><br><br>" +
+                  "Lower gives the steering more time for a sharp corner.<br><br>" +
+                  "Default: 15 km/h."
+                ),
+                "key": "EquinoxAtcTurnSpeed",
+                "kind": "number",
+                "maximum": 60,
+                "minimum": 15,
+                "step": 5,
+                "title": tr_noop("Navigation Turn Speed"),
+                "unit": " km/h",
+              },
+              {
+                "description": tr_noop(
+                  "<b>How long before the turn the car should already be at its speed.</b><br><br>Default: 3 s."
+                ),
+                "key": "EquinoxAtcTurnEnd",
+                "kind": "number",
+                "maximum": 30,
+                "minimum": 0,
+                "step": 1,
+                "title": tr_noop("Slow Down Before the Turn By"),
+                "unit": " s",
+              },
+              {
+                "description": tr_noop(
+                  "<b>How hard the car slows before a turn.</b><br><br>" +
+                  '"Auto" goes by how well this car coasts, as learned while openpilot drives. A lower number starts further out.<br><br>' +
+                  "Default: Auto."
+                ),
+                "key": "EquinoxAtcDecelRate",
+                "kind": "number",
+                "maximum": 35,
+                "minimum": 10,
+                "minimum_text": tr_noop("Auto"),
+                "step": 5,
+                "title": tr_noop("Turn Slowdown Strength"),
+                "unit": " cm/s/s",
+              },
+              {
+                "description": tr_noop(
+                  "<b>Remember, corner by corner, where the car really begins to turn.</b><br><br>" +
+                  '"On" starts the turn there, even if the navigation says it is further away or has no turn, and only with your turn signal on. ' +
+                  'Push the wheel back and that corner is forgotten. "Log Only" just learns. ' +
+                  '"Auto" turns itself on once enough corners were right, and back when they no longer are. ' +
+                  "The places stay on this device.<br><br>" +
+                  "Default: Auto."
+                ),
+                "key": "EquinoxTurnMemory",
+                "kind": "number",
+                "maximum": 3,
+                "minimum": 0,
+                "names": [tr_noop("Off"), tr_noop("Log Only"), tr_noop("On"), tr_noop("Auto")],
+                "step": 1,
+                "title": tr_noop("Remembered Turns"),
+              },
+            ],
             "title": tr_noop("TmapNDA Phone Link"),
           },
         ],

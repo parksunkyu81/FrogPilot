@@ -51,7 +51,7 @@ class Controls:
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
                                    'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'frogpilotCarState', 'realfastCarState',
-                                   'equinoxCarState', 'equinoxPlan', 'equinoxModel', 'frogpilotToggles'], poll='selfdriveState')
+                                   'equinoxCarState', 'equinoxPlan', 'equinoxModel', 'equinoxNavi', 'frogpilotToggles'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState', 'equinoxLaneCentre'])
 
     self.steer_limited_by_safety = False

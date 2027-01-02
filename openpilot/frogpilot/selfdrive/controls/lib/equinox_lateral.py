@@ -4,8 +4,8 @@
   equinox_lane_centre    slowly to the middle of the lane
   equinox_turn_help      in a turn the wheel is never pushed back against the driver, who gets more help the more they push
 
-The sides and distances of navigation turns are not ported yet, so a turn counts as near from its start and the blinker on an announced
-turn's side changes nothing before the turn desire.
+The navigation (equinoxNavi) says how far a turn still is, so that the car may follow its lane until then, and on which side it will be, so that
+a push that way is helped before the turn has begun. Without it a turn counts as near from its start.
 
 The torque controller is openpilot's own (equinox-custom used FrogPilot's NNFF, which is gone). Two things of the Equinox's tuning go into
 its torque_params, because lateralTorqueParameters.useParams is off on GM cars:
@@ -15,6 +15,8 @@ its torque_params, because lateralTorqueParameters.useParams is off on GM cars:
                   with it in junction turns, where right turns then came out weak. It fades out in a slow turn which it holds against
 
 The gains for junction turns are not ported: they made up for the NNFF controller's flat error response, openpilot's own rises at low speed."""
+import time
+
 import numpy as np
 
 import openpilot.cereal.messaging as messaging
@@ -22,10 +24,13 @@ import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_atc import navi_fresh
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_desire import TURN_MEMORY_ALONE, turn_start_m
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_lane_centre import OFF, EquinoxLaneCentre
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_steer_cutoff import EquinoxSteerCutoff
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_turn_help import EquinoxPathHelp, EquinoxPushHelp, EquinoxTurnHelp, EquinoxTurnOppositeLimit, \
-                                                                         held_curvature, path_curvature, plan_floor, turn_dir_from_desire, turn_is_done
+                                                                         held_curvature, path_curvature, plan_floor, signal_turn_dir, \
+                                                                         turn_dir_from_desire, turn_is_done, turn_is_far
 
 LaneChangeState = log.LaneChangeState
 
@@ -43,6 +48,16 @@ def learned_offset(offset, valid, v_ego, desired_curvature):
   if offset * desired_curvature > 0. and v_ego >= TURN_MIN_SPEED:
     offset *= 1. - float(np.interp(abs(desired_curvature), TURN_CURVATURE, [0., 1.]) * np.interp(v_ego, [TURN_MAX_SPEED, TURN_FADE_SPEED], [1., 0.]))
   return offset
+
+
+def turn_still_far(sm, turn_dir, v_ego):
+  """By the navigation, or by where the car turned at this corner before (equinox_turn_memory.py)."""
+  if turn_dir == 0. or not navi_fresh(sm, time.monotonic()):
+    return False
+  navi, side = sm["equinoxNavi"], 1 if turn_dir < 0. else 2
+  alone = navi.turnMemoryStart == side + TURN_MEMORY_ALONE
+  known_m = navi.turnMemoryDist if alone or navi.turnMemoryStart == side else None
+  return turn_is_far(str(navi.atcType), navi.xDistToTurn, turn_start_m(v_ego, right=turn_dir > 0.), turn_dir, known_m, alone)
 
 
 class EquinoxLateral:
@@ -69,7 +84,8 @@ class EquinoxLateral:
     centre = self.lane_centre.update(getattr(toggles, "equinox_lane_centre", OFF), getattr(toggles, "equinox_lens_offset", 0) / 100., lat_active,
                                      CS.vEgo, CS.steeringPressed, signal, model, sm.updated["modelV2"], sm.alive["modelV2"])
     if lat_active:
-      curvature = self.turn_limit.update(curvature + centre, CS.vEgo, turn_dir_from_desire(turn.equinoxDesire), False,
+      turn_dir = turn_dir_from_desire(turn.equinoxDesire)
+      curvature = self.turn_limit.update(curvature + centre, CS.vEgo, turn_dir, turn_still_far(sm, turn_dir, CS.vEgo),
                                          turn.equinoxTurnEndReason == "cancel", turn.equinoxTurnLatched != 0)
     else:
       self.turn_limit.reset()
@@ -93,16 +109,22 @@ class EquinoxLateral:
 
     CS, model, turn, LaC = sm["carState"], sm["modelV2"], sm["equinoxModel"], self.LaC
     turn_dir = turn_dir_from_desire(turn.equinoxDesire)
-    help_dir = self.turn_help.update(CS.vEgo, CS.steeringTorque, turn_dir, turn_done=turn_is_done(turn.equinoxTurnLatched, turn.equinoxTurnEndReason))
+    signal_dir = 0.
+    if turn.equinoxTurnAutoReady and navi_fresh(sm, time.monotonic()):
+      signal_dir = signal_turn_dir(str(sm["equinoxNavi"].atcType), sm["equinoxNavi"].xDistToTurn)
+    help_dir = self.turn_help.update(CS.vEgo, CS.steeringTorque, turn_dir, signal_dir, turn_is_done(turn.equinoxTurnLatched, turn.equinoxTurnEndReason))
 
     def floor_for(k):
       return plan_floor(help_dir, k, CS.vEgo, roll, LaC.torque_from_lateral_accel, LaC.torque_params, LaC.steer_max)
 
-    path_floor = 0.
-    if help_dir != 0. and turn.equinoxTurnLatched != 0:
-      path = path_curvature(model.orientation.z, model.orientationRate.z, model.velocity.x, CS.vEgo, lat_delay)
-      path_floor = floor_for(held_curvature(help_dir, path, curvature))
-    floor = self.path_help.update(help_dir, CS.steeringTorque, floor_for(desired_curvature), path_floor, LaC.steer_max)
+    floor = path_floor = 0.
+    if self.turn_help.signal_only:   # the turn has not begun: only never against the driver
+      self.path_help.reset()
+    else:
+      if help_dir != 0. and turn.equinoxTurnLatched != 0:
+        path = path_curvature(model.orientation.z, model.orientationRate.z, model.velocity.x, CS.vEgo, lat_delay)
+        path_floor = floor_for(held_curvature(help_dir, path, curvature))
+      floor = self.path_help.update(help_dir, CS.steeringTorque, floor_for(desired_curvature), path_floor, LaC.steer_max)
     steer = EquinoxTurnHelp.apply(steer, help_dir, floor)
     # the blinker and a push toward it: up to the full command
     return EquinoxTurnHelp.apply(steer, *self.push_help.update(CS.vEgo, CS.steeringTorque, CS.steeringAngleDeg, curvature, CS.leftBlinker, CS.rightBlinker,

@@ -461,7 +461,7 @@ CONFIGS = [
     pubs=["vehicleParameters", "lateralTorqueParameters", "modelV2", "selfdriveState",
           "extrinsicsCalibration", "deviceMotion", "longitudinalPlan", "carState", "carOutput",
           "driverMonitoringState", "onroadEvents", "driverAssistance", "frogpilotCarState", "realfastCarState", "equinoxCarState", "equinoxPlan",
-          "equinoxModel", "frogpilotToggles"],
+          "equinoxModel", "equinoxNavi", "frogpilotToggles"],
     subs=["carControl", "controlsState"],
     ignore=["logMonoTime", ],
     init_callback=get_car_params_callback,
@@ -491,7 +491,7 @@ CONFIGS = [
   ProcessConfig(
     proc_name="plannerd",
     pubs=["modelV2", "carControl", "carState", "controlsState", "frogpilotToggles", "radarState", "selfdriveState", "vehicleParameters",
-          "carOutput", "equinoxCarState", "equinoxNavi", "gpsLocationExternal", "gpsLocation"],
+          "carOutput", "equinoxCarState", "equinoxModel", "equinoxNavi", "gpsLocationExternal", "gpsLocation"],
     subs=["longitudinalPlan", "driverAssistance"],
     ignore=["logMonoTime", "longitudinalPlan.processingDelay", "longitudinalPlan.solverExecutionTime"],
     init_callback=get_car_params_callback,
@@ -562,7 +562,7 @@ CONFIGS = [
   ProcessConfig(
     proc_name="modeld",
     pubs=["deviceState", "narrowRoadCameraState", "wideRoadCameraState", "extrinsicsCalibration", "lateralDelay",
-          "driverMonitoringState", "carState", "carControl", "controlsState", "selfdriveState", "equinoxCarState", "frogpilotToggles"],
+          "driverMonitoringState", "carState", "carControl", "controlsState", "selfdriveState", "equinoxCarState", "equinoxNavi", "frogpilotToggles"],
     subs=["modelV2", "drivingModelData", "cameraOdometry"],
     ignore=["logMonoTime", "modelV2.frameDropPerc", "modelV2.modelExecutionTime", "drivingModelData.frameDropPerc", "drivingModelData.modelExecutionTime"],
     should_recv_callback=ModeldCameraSyncRcvCallback(),

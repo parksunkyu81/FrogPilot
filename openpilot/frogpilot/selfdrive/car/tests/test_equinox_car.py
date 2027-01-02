@@ -1,4 +1,6 @@
 """Equinox custom: what makes the 2020 Equinox with a comma pedal different from OPGM's pedal cars, which are all electric."""
+import json
+
 from unittest import mock
 
 import openpilot.cereal.messaging as messaging
@@ -134,6 +136,11 @@ class TestEquinoxPedal(OpenpilotTestCase):
     assert max(pedal(equinox(v_ego=35.), 1500, accel=2.)) <= 0.65 * 255. + 1.
 
 
+def auto_notices(frame, selfdrived):
+  names = [FROGPILOT_EVENT_NAME[e] for e in selfdrived.frogpilot_events.names]
+  return [(frame, name) for name in names if "Places" in name or "Memory" in name]
+
+
 class TestEquinoxEngagement(OpenpilotTestCase):
   def events(self, brake_pauses, CS, CS_prev):
     CP = gm_params(CAR.CHEVROLET_EQUINOX_CC, pedal=True)
@@ -152,10 +159,10 @@ class TestEquinoxEngagement(OpenpilotTestCase):
     assert EventName.pedalPressed not in events.names
     assert events.contains(ET.OVERRIDE_LONGITUDINAL) and not events.contains(ET.USER_DISABLE)
 
-  def test_told_once_that_the_braking_places_changed(self):
+  def test_told_once_what_auto_changed(self):
     TELL = equinox_auto_switch.TELL
     for bits, name in ((TELL["places", "on"], "equinoxBrakePlacesOn"), (TELL["places", "off"], "equinoxBrakePlacesOff"),
-                       (TELL["turns", "on"], None), (0, None)):
+                       (TELL["turns", "on"], "equinoxTurnMemoryOn"), (TELL["cameras", "off"], "equinoxCameraMemoryOff"), (0, None)):
       with mock.patch.object(equinox_auto_switch, "to_tell", return_value=bits):
         selfdrived = SelfdriveD(gm_params(CAR.CHEVROLET_EQUINOX_CC, pedal=True))
       selfdrived.initialized = True
@@ -163,8 +170,74 @@ class TestEquinoxEngagement(OpenpilotTestCase):
       for frame in (0, 790, 801, 802, 2000):
         selfdrived.sm.frame = frame
         selfdrived.update_events(car.CarState(canValid=True, gearShifter=GearShifter.drive).as_reader())
-        told += [(frame, FROGPILOT_EVENT_NAME[e]) for e in selfdrived.frogpilot_events.names if "BrakePlaces" in FROGPILOT_EVENT_NAME[e]]
+        told += auto_notices(frame, selfdrived)
       assert told == ([(801, name)] if name else []), name
+
+  def test_two_changes_are_told_one_after_the_other(self):
+    TELL = equinox_auto_switch.TELL
+    with mock.patch.object(equinox_auto_switch, "to_tell", return_value=TELL["places", "off"] | TELL["turns", "on"]):
+      selfdrived = SelfdriveD(gm_params(CAR.CHEVROLET_EQUINOX_CC, pedal=True))
+    selfdrived.initialized = True
+    told = []
+    for frame in range(780, 1700):
+      selfdrived.sm.frame = frame
+      selfdrived.update_events(car.CarState(canValid=True, gearShifter=GearShifter.drive).as_reader())
+      told += auto_notices(frame, selfdrived)
+    assert told == [(800, "equinoxBrakePlacesOff"), (1500, "equinoxTurnMemoryOn")]
+
+  def drive_with_navigation(self, model=CAR.CHEVROLET_EQUINOX_CC, seconds=1., toggles=None, plan=None, car_state=None, navi=None, silent_s=0.):
+    """What is shown, in order: (title, second line)."""
+    selfdrived = SelfdriveD(gm_params(model, pedal=True))
+    selfdrived.initialized = True
+    sm = selfdrived.sm
+    selfdrived.personality = 1
+    for service in ("carControl", "controlsState", "equinoxModel", "equinoxNavi", "equinoxPlan", "frogpilotToggles"):
+      sm.data[service] = getattr(messaging.new_message(service), service)
+      sm.alive[service] = True
+    sm["carControl"].longActive = True
+    sm["frogpilotToggles"].toggles = json.dumps({"equinox_nda": True, "equinox_atc": 2, "equinox_camera": True, **(toggles or {})})
+    for key, value in (plan or {}).items():
+      setattr(sm["equinoxPlan"], key, value)
+    for key, value in (navi or {}).items():
+      setattr(sm["equinoxNavi"], key, value)
+    CS = car.CarState(**{"canValid": True, "gearShifter": GearShifter.drive, "vEgo": 14., "vEgoCluster": 14., **(car_state or {})}).as_reader()
+    shown = []
+    with mock.patch.object(selfdrived.AM, "add_many", side_effect=lambda frame, alerts: shown.extend(
+        (a.alert_text_1, a.alert_text_2) for a in alerts if (a.alert_text_1, a.alert_text_2) not in shown)):
+      for frame in range(round(seconds * 100)):
+        sm.frame, now = frame, 1000. + frame / 100.
+        sm.updated["frogpilotToggles"] = frame == 0
+        sm.recv_time["equinoxNavi"] = now
+        sm["equinoxNavi"].lastPacketAgeS = max(0., now - 1000. - silent_s) if silent_s else 0.
+        with mock.patch("openpilot.selfdrive.selfdrived.selfdrived.time.monotonic", return_value=now):
+          selfdrived.update_events(CS)
+          selfdrived.state_machine.current_alert_types = [ET.PERMANENT, ET.WARNING]
+          selfdrived.update_alerts(CS)
+    return shown
+
+  def test_the_navigation_is_told(self):
+    prompt = {"equinoxAtcPrompt": 1, "equinoxAtcPromptLine2": "Navigation: move over yourself"}
+    for plan, signal, want in (
+        (prompt, False, ("Move to the Left Lane", "Navigation: move over yourself")),
+        ({"equinoxAtcPrompt": 2, "equinoxAtcPromptKind": 2}, False, ("Get Ready to Turn Right", "Put on your turn signal")),
+        ({"equinoxAtcPrompt": 1, "equinoxAtcPromptKind": 3}, False, ("Remembered Left Turn", "Put on your turn signal")),
+        ({"equinoxAtcPrompt": 1, "equinoxAtcPromptKind": 3}, True, ("Remembered Left Turn", "Get ready to turn")),
+        ({"equinoxAtcTurnSlowdownKph": 20}, False, ("Slowing for the Turn", "Target 20 km/h")),
+        ({"equinoxAtcVoiceInfo": 4, "equinoxAtcVoiceKph": 60}, False, ("Slowing for the Fork", "Target 60 km/h"))):
+      assert want in self.drive_with_navigation(seconds=.1, plan=plan, car_state={"leftBlinker": signal}), plan
+
+  def test_told_that_the_phone_was_lost(self):
+    shown = self.drive_with_navigation(seconds=60., silent_s=2.)
+    assert ("Phone Navigation Lost", "No slowing for turns and cameras") in shown
+    assert not [s for s in self.drive_with_navigation(seconds=60., silent_s=2., toggles={"equinox_nda": False}) if "Phone" in s[0]]
+    assert not [s for s in self.drive_with_navigation(CAR.CHEVROLET_BOLT_CC, seconds=60., silent_s=2.) if "Phone" in s[0]]
+
+  def test_told_to_brake_for_a_camera(self):
+    plan = {"equinoxSpeedSource": 1, "equinoxSpeedLimitKph": 30, "equinoxSpeedLeftDist": 60.}
+    brake = ("Brake for the Camera", "Lifting the pedal is not enough for 30 km/h")
+    assert brake in self.drive_with_navigation(seconds=2., plan=plan)
+    assert brake not in self.drive_with_navigation(seconds=2., plan=plan, toggles={"equinox_camera": False})
+    assert brake not in self.drive_with_navigation(seconds=2., plan=plan, car_state={"brakePressed": True})
 
   def steering_events(self, model, seconds=.1, car_state=None, torque=0., planned=0., held=0., desire=0):
     selfdrived = SelfdriveD(gm_params(model, pedal=True))

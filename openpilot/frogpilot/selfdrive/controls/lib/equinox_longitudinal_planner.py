@@ -8,9 +8,11 @@
   equinox_catch_up       a quicker plan while the car ahead pulls away
   equinox_soft_return    no strong pull right after the driver lets go of the brake
   equinox_free_accel     ... and less acceleration on a free road while a brake is likely
+  equinox_atc            slower before a navigation turn, and what the driver is told about it
+  equinox_speed_limiter  ... and before speed cameras, in section enforcement, and at speed bumps
 
-It lowers the plan's acceleration ceiling and sets its following time and jerk factor. The rest goes out as equinoxPlan: card hands it to the GM
-carcontroller, controlsd keeps the integrator from winding up under the engine braking ceiling.
+It lowers the plan's acceleration ceiling and cruise speed and sets its following time and jerk factor. The rest goes out as equinoxPlan: card
+hands it to the GM carcontroller, controlsd keeps the integrator from winding up under the engine braking ceiling.
 
 On equinox-custom this was spread over FrogPilot's planner process, which ran on the longitudinalPlan of the frame before. That is kept:
 the plan's target, source and collision warning read here are those of the frame before.
@@ -34,6 +36,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_brake_places
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_atc import EquinoxAtc
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_catch_up import OpeningLeadSmoothing
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_coast_learner import PARAM_KEY as COAST_PARAM, EquinoxCoastLearner
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_engine_brake import EquinoxEngineBrake
@@ -42,6 +45,7 @@ from openpilot.frogpilot.selfdrive.controls.lib.equinox_free_accel import Equino
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_launch import EquinoxLaunch, launch_tr, model_lead_accel, model_lead_prob, model_plan_speed
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_pedal_level import LEVEL_IDS, EquinoxPedalLevel
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_soft_return import IDLE, MODEL_T_S as SOFT_RETURN_T_S, EquinoxSoftReturn
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_speed_limiter import BUMP_LOG_PATH, CAM_DECEL_AUTO, EquinoxSpeedLimiter
 
 GearShifter = car.CarState.GearShifter
 
@@ -50,7 +54,8 @@ PLAN_SOURCES = {v: k for k, v in log.LongitudinalPlan.LongitudinalPlanSource.sch
 
 # until the settings arrive
 DEFAULT_TOGGLES = SimpleNamespace(equinox_pedal_level=1, equinox_launch_boost=False, equinox_standstill_launch=False, equinox_engine_brake=0,
-                                  equinox_brake_places=equinox_brake_places.OFF, equinox_soft_return=False)
+                                  equinox_brake_places=equinox_brake_places.OFF, equinox_soft_return=False, equinox_atc=0, equinox_camera=False,
+                                  equinox_cam_decel_rate=CAM_DECEL_AUTO, equinox_lane_change=False, equinox_turn_memory=0, equinox_turn_desire=False)
 
 NAVI_TIMEOUT_S = 0.5                # equinoxNavi comes at 10 Hz
 
@@ -148,11 +153,14 @@ class EquinoxLongitudinalPlanner:
     # Of no use without engine braking
     self.brake_places = equinox_brake_places.BrakePlaces().start() if log_files and self.engine_brake is not None else None
 
+    self.atc = EquinoxAtc()
+    self.speed = EquinoxSpeedLimiter(BUMP_LOG_PATH if log_files else "")
+
     self.soft_return_state = IDLE
     self.lead = (0., 0.)   # distance and relative speed, 0 with no lead
 
   def update(self, sm, toggles, plan, *, a_target, source, fcw, v_cruise):
-    """plan: this frame's FrogPilotLongitudinalPlanner, whose max_acceleration, t_follow, and jerk_factor are changed.
+    """plan: this frame's FrogPilotLongitudinalPlanner, whose max_acceleration, t_follow, jerk_factor, and v_cruise are changed.
     a_target, source (launch_source), fcw: of the plan made on the frame before."""
     toggles = SimpleNamespace(**{**vars(DEFAULT_TOGGLES), **vars(toggles)}) if toggles is not None else DEFAULT_TOGGLES
     now = time.monotonic()
@@ -160,6 +168,8 @@ class EquinoxLongitudinalPlanner:
     self.lead = (float(lead.dRel), float(lead.vRel)) if lead.present else (0., 0.)
     v_ego = max(sm["carState"].vEgo, 0.)
     lat_accel = v_ego ** 2 * sm["controlsState"].curvature if sm.all_checks(["carState", "controlsState"]) else 0.
+
+    v_cruise = plan.v_cruise = self.update_navigation(now, v_ego, sm, toggles, v_cruise)
 
     plan.max_acceleration = min(plan.max_acceleration, self.update_pedal_level(now, v_ego, lat_accel, sm, toggles, a_target))
     self.soft_return_state = IDLE
@@ -184,6 +194,25 @@ class EquinoxLongitudinalPlanner:
       except Exception:
         cloudlog.exception("equinox_engine_brake: disabled")
         self.engine_brake = None
+
+  def update_navigation(self, now, v_ego, sm, toggles, v_cruise):
+    """The cruise speed, lower where a navigation turn, a camera, a section, or a speed bump asks for it. The caps are speeds of the
+    cluster, which shows a little more than the real one. A failure ends all of them for the drive and leaves the driver's own speed."""
+    if self.atc is None:
+      return v_cruise
+    try:
+      navi = sm["equinoxNavi"]
+      v_ego_diff = max(sm["carState"].vEgoCluster, v_ego) - v_ego
+      self.atc.update(sm, now, v_ego, v_ego_diff, sm["carControl"].longActive, toggles)
+      turning = self.atc.cap_kph > 0.
+      self.speed.update(sm, now, v_ego, v_ego_diff, toggles, self.atc.cap_kph, float(navi.atcTargetSpeed) if turning else 0.,
+                        float(navi.atcTargetDist) if turning else 0., self.coast)
+      self.atc.finish_slowdown(self.speed.atc_applied)
+      return v_cruise if self.speed.target is None else min(v_cruise, self.speed.target)
+    except Exception:
+      cloudlog.exception("equinox navigation: disabled")
+      self.atc = self.speed = None
+      return v_cruise
 
   def pedal_eased(self, now):
     """openpilot holds back by itself, or did a moment ago: the driver's gas then says nothing about the pedal level or the gap."""
@@ -322,5 +351,9 @@ class EquinoxLongitudinalPlanner:
       plan.equinoxEbProb = float(self.engine_brake.prob)
       plan.equinoxEbDepth = float(self.engine_brake.depth)
       plan.equinoxEbActive = bool(self.engine_brake.active)
+
+    if self.atc is not None:
+      self.atc.fill(plan)
+      self.speed.fill(plan)
 
     pm.send("equinoxPlan", msg)

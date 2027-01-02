@@ -1,4 +1,5 @@
 """Equinox custom: what the car adds to openpilot's steering, in the whole of controlsd's state_control (equinox_lateral.py)."""
+import time
 from types import SimpleNamespace as N
 from unittest import mock
 
@@ -11,6 +12,7 @@ from openpilot.frogpilot.common.tests import equinox_cases as pytest
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_lane_centre as lc
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_lateral as el
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_desire import EquinoxDesireHelper, lateral_engaged
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_turn_help import TURN_FAR_LAT_ACCEL
 from openpilot.selfdrive.controls import controlsd
 
 EQUINOX, OTHER = "CHEVROLET_EQUINOX_CC", "CHEVROLET_EQUINOX"
@@ -209,6 +211,43 @@ def test_lateral_engaged_follows_openpilot_or_always_on_lateral():
   assert not lateral_engaged(sm, plain) and not lateral_engaged(sm, always)
   sm["equinoxCarState"].equinoxLateralActive = True
   assert lateral_engaged(sm, always)
+
+
+@pytest.mark.parametrize("desire", [LEFT, RIGHT])
+def test_far_from_a_turn_the_car_may_still_follow_its_lane(desire):
+  """The lane bends the other way: until the turn is near, by the navigation or by where the car turned here before, it may, a little."""
+  own, away = (1, 1.) if desire == LEFT else (2, -1.)
+
+  def bent(start=0, left=0., atc_type="none", dist=0., fresh=True):
+    loop = Loop()
+    navi = loop.sm["equinoxNavi"]
+    navi.turnMemoryStart, navi.turnMemoryDist, navi.atcType, navi.xDistToTurn = start, left, atc_type, dist
+    loop.sm.recv_time["equinoxNavi"] = time.monotonic() + (60. if fresh else -60.)
+    with mock.patch.object(el.time, "monotonic", lambda: loop.sm.recv_time["equinoxNavi"] + (0. if fresh else 60.)):
+      loop.turn(desire)
+      return loop.drive(2., SLOW, .03 * away).actuators.curvature * away * SLOW ** 2
+
+  far = pytest.approx(TURN_FAR_LAT_ACCEL, rel=.02)
+  none = pytest.approx(0., abs=1e-6)
+  assert bent(own + 4, 25.) == far                                         # on the way to the place
+  assert bent(own + 4, 25., fresh=False) == none                           # the receiver has stopped
+  assert bent(own + 4, 5.) == none                                         # at the place
+  for start in (0, own + 6, 3 - own + 4):                                  # no corner, only told, the other side's
+    assert bent(start, 25.) == none
+  kind = "turn left" if desire == LEFT else "turn right"
+  assert bent(own, 25., kind, 60.) == far and bent(own, 5., kind, 60.) == none
+  assert bent(0, 0., kind, 60.) == far and bent(0, 0., kind, 5.) == none
+
+
+@pytest.mark.parametrize("ready, dist, helped", [(True, 30., True), (False, 30., False), (True, 400., False)])
+def test_never_against_a_push_into_the_announced_turn(ready, dist, helped):
+  """The plan goes right, the driver pushes left before the turn desire is there."""
+  loop = Loop()
+  loop.sm["equinoxModel"].equinoxTurnAutoReady = ready
+  loop.sm["equinoxNavi"].atcType, loop.sm["equinoxNavi"].xDistToTurn = "turn left", dist
+  loop.sm.recv_time["equinoxNavi"] = 1.
+  with mock.patch.object(el.time, "monotonic", lambda: 1.1):
+    assert (loop.drive(1., SLOW, .02, steeringTorque=2.).actuators.torque >= 0.) == helped
 
 
 TestEquinoxLateral = pytest.collect(globals())

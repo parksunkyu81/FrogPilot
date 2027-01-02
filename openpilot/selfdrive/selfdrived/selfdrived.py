@@ -29,11 +29,14 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware import HARDWARE
 
-from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.common import frogpilot_toggles_reader, frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.selfdrive.car.frogpilot_car_events import FrogPilotCarEvents
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_auto_switch
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_camera_brake import EquinoxCameraBrake
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_corner import EquinoxCornerWarning, EquinoxSteerLimit
-from openpilot.frogpilot.selfdrive.selfdrived.frogpilot_events import EventName as FrogPilotEventName, FrogPilotCombinedEvents, FrogPilotEvents
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_navi_link import LINKED_S, EquinoxNaviCameras, EquinoxNaviLink
+from openpilot.frogpilot.selfdrive.selfdrived.frogpilot_events import EQUINOX_SWITCHED, EventName as FrogPilotEventName, FrogPilotCombinedEvents, \
+                                                                          FrogPilotEvents, equinox_camera_brake_alert, equinox_navi_link_alert
 
 EQUINOX_TURN_SLOW_SPEED = 10. / 3.6    # m/s
 EQUINOX_TURN_MOVING_SPEED = 2. / 3.6
@@ -96,7 +99,7 @@ class SelfdriveD:
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
     ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'frogpilotCarState', 'lateralManeuverPlan', 'opgmCarState', 'realfastCarState',
-                                                       'equinoxCarState', 'equinoxModel']
+                                                       'equinoxCarState', 'equinoxModel', 'equinoxNavi', 'equinoxPlan', 'frogpilotToggles']
     if SIMULATION:
       ignore += ['cabinCameraState', 'managerState']
     if REPLAY:
@@ -107,7 +110,7 @@ class SelfdriveD:
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
                                    'lateralManeuverPlan', 'frogpilotCarState', 'opgmCarState', 'realfastCarState',
-                                   'equinoxCarState', 'equinoxModel'] + \
+                                   'equinoxCarState', 'equinoxModel', 'equinoxNavi', 'equinoxPlan', 'frogpilotToggles'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
@@ -141,11 +144,18 @@ class SelfdriveD:
     self.events_prev = []
     self.logged_comm_issue = None
     self.not_running_prev = None
-    self.equinox_notice = equinox_auto_switch.to_tell() & equinox_auto_switch.TELL_PLACES  # Equinox custom
+    # Equinox custom: what the setting Auto changed since the last drive
+    told = equinox_auto_switch.to_tell()
+    self.equinox_switched = [event for what, event in EQUINOX_SWITCHED.items() if told & equinox_auto_switch.TELL[what]]
+    self.equinox_switched_at = equinox_auto_switch.TELL_AT_S
     self.personality = self._personality_param = self.params.get("LongitudinalPersonality", return_default=True)
     self.equinox_steering = frogpilot_variables.is_pedal_equinox(self.CP)
     self.equinox_corner_warning = EquinoxCornerWarning()
     self.equinox_steer_limit = EquinoxSteerLimit()
+    self.equinox_navi_link = EquinoxNaviLink()
+    self.equinox_navi_cameras = EquinoxNaviCameras()
+    self.equinox_camera_brake = EquinoxCameraBrake()
+    self.equinox_toggles_reader = frogpilot_toggles_reader.FrogPilotTogglesReader(self.sm)
     self.recalibrating_seen = False
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
@@ -226,6 +236,45 @@ class SelfdriveD:
       wheel = CS.steeringAngleDeg if left else -CS.steeringAngleDeg
       if CS.vEgo >= EQUINOX_TURN_SLOW_SPEED or (CS.vEgo > EQUINOX_TURN_MOVING_SPEED and wheel > EQUINOX_TURN_SHOW_WHEEL_DEG):
         self.frogpilot_events.add(FrogPilotEventName.equinoxTurningLeft if left else FrogPilotEventName.equinoxTurningRight)
+
+  def update_equinox_navigation_events(self):
+    plan = self.sm["equinoxPlan"]
+    if not self.sm.alive["equinoxPlan"]:
+      return
+    if plan.equinoxAtcPrompt != 0:
+      self.frogpilot_events.add(FrogPilotEventName.equinoxAtcPromptLeft if plan.equinoxAtcPrompt == 1 else FrogPilotEventName.equinoxAtcPromptRight)
+    if plan.equinoxAtcTurnSlowdownKph > 0:
+      self.frogpilot_events.add(FrogPilotEventName.equinoxAtcTurnSlowdown)
+    if plan.equinoxAtcVoiceInfo > 0:
+      self.frogpilot_events.add(FrogPilotEventName.equinoxAtcSlowVoice)
+
+  def equinox_navigation_alerts(self, CS):
+    """At 10 Hz: the phone was lost or is back, its camera data is missing, or the driver has to brake for a camera."""
+    toggles = self.equinox_toggles_reader.update()
+    if not self.equinox_steering or toggles is None or self.sm.frame % 10 != 0:
+      return []
+
+    alerts = []
+    now, navi, received = time.monotonic(), self.sm["equinoxNavi"], self.sm.recv_time["equinoxNavi"]
+    turns, cameras = getattr(toggles, "equinox_atc", 0) > 0, bool(getattr(toggles, "equinox_camera", False))
+    if getattr(toggles, "equinox_nda", False):
+      state = self.equinox_navi_link.update(now, received, navi.lastPacketAgeS, CS.vEgo, navi.linkRetry)
+      # a drive that never had the phone only matters to what needs it
+      if state in ("lost", "back") or (state is not None and (turns or cameras)):
+        alerts.append(equinox_navi_link_alert(state, turns, cameras))
+      linked = 0. <= navi.lastPacketAgeS < LINKED_S and now - received < LINKED_S
+      state = self.equinox_navi_cameras.update(now, linked, CS.vEgo, 0 if navi.camFromMemory else navi.camType, navi.sectionLeftDist, navi.bumpLeftDist,
+                                               navi.phoneRoadLimit, navi.phoneFrozen)
+      if state is not None:
+        alerts.append(equinox_navi_link_alert(state, turns, cameras))
+
+    plan = self.sm["equinoxPlan"]
+    if cameras and self.sm.alive["equinoxPlan"] and \
+       self.equinox_camera_brake.update(10 * DT_CTRL, self.sm["carControl"].longActive, CS.brakePressed, CS.gasPressed,
+                                        CS.vEgoCluster if CS.vEgoCluster > 0. else CS.vEgo, CS.aEgo, plan.equinoxSpeedSource,
+                                        plan.equinoxSpeedLimitKph, plan.equinoxSpeedLeftDist):
+      alerts.append(equinox_camera_brake_alert(plan.equinoxSpeedLimitKph))
+    return alerts
 
   def update_events(self, CS):
     """Compute onroadEvents from carState"""
@@ -378,11 +427,11 @@ class SelfdriveD:
         self.frogpilot_events.add(FrogPilotEventName.equinoxLateralWaiting)
       if self.equinox_steering:
         self.update_equinox_steering_events(CS)
+        self.update_equinox_navigation_events()
       # ... and once, when the start-up alert is over, what changed since the last drive
-      if self.equinox_notice and self.sm.frame * DT_CTRL >= equinox_auto_switch.TELL_AT_S:
-        places_on = self.equinox_notice & equinox_auto_switch.TELL["places", "on"]
-        self.frogpilot_events.add(FrogPilotEventName.equinoxBrakePlacesOn if places_on else FrogPilotEventName.equinoxBrakePlacesOff)
-        self.equinox_notice = 0
+      if self.equinox_switched and self.sm.frame * DT_CTRL >= self.equinox_switched_at:
+        self.frogpilot_events.add(self.equinox_switched.pop(0))
+        self.equinox_switched_at += equinox_auto_switch.TELL_GAP_S
 
     # Create events for temperature, disk space, and memory
     if self.sm['deviceState'].thermalStatus >= ThermalStatus.overheated:
@@ -683,7 +732,7 @@ class SelfdriveD:
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
     alerts = self.combined_events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
                                                                                          self.state_machine.soft_disable_timer, pers])
-    self.AM.add_many(self.sm.frame, alerts)
+    self.AM.add_many(self.sm.frame, alerts + self.equinox_navigation_alerts(CS))
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
   def publish_selfdriveState(self, CS):

@@ -22,7 +22,7 @@ def main():
   ldw = LaneDepartureWarning()
   longitudinal_planner = LongitudinalPlanner(CP)
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'frogpilotLongitudinalPlan', 'equinoxPlan'])
-  ignore = ['frogpilotToggles', 'carOutput', 'equinoxCarState', 'equinoxNavi', get_gps_location_service(params)]
+  ignore = ['frogpilotToggles', 'carOutput', 'equinoxCarState', 'equinoxModel', 'equinoxNavi', get_gps_location_service(params)]
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'frogpilotToggles', 'radarState', 'modelV2', 'selfdriveState', 'vehicleParameters',
                             *ignore[1:]],
                            poll='modelV2', ignore_alive=ignore, ignore_avg_freq=ignore[1:], ignore_valid=ignore)

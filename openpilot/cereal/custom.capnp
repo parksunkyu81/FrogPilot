@@ -66,6 +66,14 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
       equinoxSteerLimit @15;
       equinoxTurningLeft @16;
       equinoxTurningRight @17;
+      equinoxAtcPromptLeft @18;
+      equinoxAtcPromptRight @19;
+      equinoxAtcTurnSlowdown @20;
+      equinoxAtcSlowVoice @21;
+      equinoxTurnMemoryOn @22;
+      equinoxTurnMemoryOff @23;
+      equinoxCameraMemoryOn @24;
+      equinoxCameraMemoryOff @25;
     }
   }
 }
@@ -135,7 +143,55 @@ struct EquinoxNavi @0xa30662f84033036c {
   isHighway @1 :Bool;
   lastPacketAgeS @2 :Float32;  # -1 none since start
   linkRetry @3 :UInt8;  # 0 linked or car off, 1 trying to get the phone back, 2 tried, still not linked
-  phoneFrozen @4 :Bool;  # it keeps sending one old packet while the car moves, or packets that cannot be read
+  phoneFrozen @4 :Bool;  # it keeps sending one old packet while the car moves, or packets that cannot be read; no camera, section or bump then
+
+  camType @5 :Int16;
+  camLimitSpeedLeftDist @6 :Int16;
+  camLimitSpeed @7 :Int16;
+  sectionLimitSpeed @8 :Int16;
+  sectionLeftDist @9 :Int16;
+  camSpeedFactor @10 :Float32;
+  bumpLeftDist @11 :Int16;  # nearest speed bump from either SDI slot, 0 none
+
+  # Turn guidance: xTurnInfo 1 L turn, 2 R turn, 3 L fork, 4 R fork, 5 rotary, 6 toll gate,
+  # 7 U-turn, 8 arrive, -1 none; xDistToTurn metres to it.
+  xTurnInfo @12 :Int16;
+  xDistToTurn @13 :Float32;
+  tbtMainText @14 :Text;
+  goPosDist @15 :Int32;  # metres to the destination, 0 no route
+  goPosTime @16 :Int32;  # seconds to the destination
+  sdiDescr @17 :Text;
+  posRoadName @18 :Text;
+
+  # Route map: routeMapVersion changes when /dev/shm/route_map.bin is replaced;
+  # routeMapProgress is metres along it, -1 until the car is placed on it.
+  miniMapValid @19 :Bool;
+  routeMapVersion @20 :UInt32;
+  routeMapLength @21 :Float32;
+  routeMapProgress @22 :Float32;
+  carLat @23 :Float64;
+  carLon @24 :Float64;
+  carHeading @25 :Float32;  # degrees from north, clockwise
+
+  # Auto turn control (0.8.14 AutoTurnControl, EquinoxAtc): atcType "none" in modes 0 and 3,
+  # atcDesiredSpeed the slowdown cap [km/h] in modes 2 and 3 (0 none).
+  atcType @26 :Text;
+  atcDesiredSpeed @27 :Float32;
+  atcTargetSpeed @28 :Float32;
+  atcTargetDist @29 :Float32;
+  atcTargetTurnInfo @30 :Int16;
+
+  # Where the car began to turn at this corner before (equinox_turn_memory.py)
+  turnMemoryStart @31 :UInt8;  # close enough to it now to start the turn desire: 0 no, 1 left, 2 right, +2 wait, +4 without a navigation turn, +6 that one still ahead (shown and said only)
+  turnMemoryDist @32 :Float32;  # metres to it, 0 unknown corner
+
+  # The road limit as the phone sent it, 30 while it sends none. Only tells whether its TMAP part works
+  # (equinox_navi_link.EquinoxNaviCameras), never a speed to drive: it can stay at one value for kilometres.
+  phoneRoadLimit @33 :Int16;
+
+  # The phone gives no camera data, and camType, camLimitSpeed and camLimitSpeedLeftDist are of a camera passed on an earlier
+  # drive (equinox_camera_memory.py)
+  camFromMemory @34 :Bool;
 }
 
 struct EquinoxPlan @0xc86a3d38d13eb3ef {
@@ -160,6 +216,23 @@ struct EquinoxPlan @0xc86a3d38d13eb3ef {
   equinoxFollowPhase @18 :UInt8;  # 0 no lead, 1 stable, 2 closing, 3 opening
   equinoxSoftReturn @19 :UInt8;  # the acceleration is held back: 0 no, 1 after a brake, 2 coming back, 3 a brake is likely on a free road
   equinoxBrakePlace @20 :UInt8;  # remembered place: 0 none, 1 just kept, 2 ahead, 3 easing the pedal for it
+
+  # Navigation turns (equinox_atc.py)
+  equinoxAtcCapKph @21 :Float32;  # the slowdown cap after its 15/20 km/h floor, 0 none
+  equinoxAtcTurnSlowdownKph @22 :UInt8;  # the turn's speed while the car slows for it, 0 not shown
+  equinoxAtcVoiceInfo @23 :UInt8;  # the slowdown for this xTurnInfo begins on this frame, 0 none
+  equinoxAtcVoiceKph @24 :UInt8;
+  equinoxAtcPrompt @25 :UInt8;  # lane / turn prompt up: 0 none, 1 left, 2 right
+  equinoxAtcPromptKind @26 :UInt8;  # 0 manual, 1 auto (a tap moves the car), 2 turn, 3 turn at a remembered corner, 4 the same without a navigation turn
+  equinoxAtcPromptVoice @27 :Bool;  # the prompt is heard
+  equinoxAtcPromptLine2 @28 :Text;
+  equinoxAtcPromptLine2Changed @29 :Bool;
+
+  # The lowest cap of cameras, sections, speed bumps and turns (equinox_speed_limiter.py)
+  equinoxSpeedCapKph @30 :Float32;  # cluster speed, 0 none
+  equinoxSpeedSource @31 :UInt8;  # 0 none, 1 camera, 2 section, 3 speed bump, 4 navigation turn
+  equinoxSpeedLimitKph @32 :Int16;
+  equinoxSpeedLeftDist @33 :Float32;
 }
 
 struct EquinoxCarState @0xa4f1eb3323f5f582 {

@@ -95,11 +95,87 @@ def cruise_still_on_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.Sub
     priority, VisualAlert.steerRequired, AudibleAlert.prompt, .1)
 
 
+KNOWN_CORNER, KNOWN_ALONE = 3, 4   # equinoxPlan.equinoxAtcPromptKind: a corner the car remembers, and the same without a navigation turn
+
+# equinoxNavi.xTurnInfo
+EQUINOX_SLOW_FOR = {1: "the Left Turn", 2: "the Right Turn", 3: "the Fork", 4: "the Fork", 5: "the Roundabout", 6: "the Toll Gate", 7: "the U-Turn",
+                    8: "the Destination"}
+
+
+def equinox_atc_prompt_alert(left: bool) -> AlertCallbackType:
+  """Once before each navigation turn or fork (equinox_atc.AtcLaneGuide)."""
+  side = "Left" if left else "Right"
+
+  def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+    plan = sm["equinoxPlan"]
+    kind = plan.equinoxAtcPromptKind
+    signal = CS.leftBlinker if left else CS.rightBlinker
+    if kind in (KNOWN_CORNER, KNOWN_ALONE):
+      text1, text2 = f"Remembered {side} Turn", "Get ready to turn" if signal or kind == KNOWN_ALONE else "Put on your turn signal"
+    elif kind == 2:
+      text1, text2 = f"Get Ready to Turn {side}", "Put on your turn signal"
+    else:
+      text1, text2 = f"Move to the {side} Lane", plan.equinoxAtcPromptLine2
+    return Alert(
+      text1,
+      text2,
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt if plan.equinoxAtcPromptVoice else AudibleAlert.none, .1)
+  return func
+
+
+def equinox_atc_slowdown_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  return Alert(
+    "Slowing for the Turn",
+    f"Target {sm['equinoxPlan'].equinoxAtcTurnSlowdownKph} km/h",
+    AlertStatus.normal, AlertSize.mid,
+    Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)
+
+
+def equinox_atc_slow_voice_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  plan = sm["equinoxPlan"]
+  return Alert(
+    f"Slowing for {EQUINOX_SLOW_FOR.get(plan.equinoxAtcVoiceInfo, 'the Turn')}",
+    f"Target {plan.equinoxAtcVoiceKph} km/h",
+    AlertStatus.normal, AlertSize.mid,
+    Priority.MID, VisualAlert.none, AudibleAlert.prompt, 2.)
+
+
+def equinox_notice(name: str, *args) -> Alert:
+  """Not an event: selfdrived hands it to its alert manager. Of one name only the last one shows."""
+  alert = Alert(*args)
+  alert.alert_type = f"{name}/{ET.PERMANENT}"
+  alert.event_type = ET.PERMANENT
+  return alert
+
+
+def equinox_navi_link_alert(state: str, turns: bool, cameras: bool) -> Alert:
+  """state: what EquinoxNaviLink and EquinoxNaviCameras say (equinox_navi_link.py)."""
+  if state in ("lost", "none"):
+    stopped = " and ".join(what for what, on in (("turns", turns), ("cameras", cameras)) if on)
+    return equinox_notice("equinoxNaviLink", "Phone Navigation Lost" if state == "lost" else "Phone Navigation Not Connected",
+                          f"No slowing for {stopped}" if stopped else "", AlertStatus.userPrompt, AlertSize.mid if stopped else AlertSize.small,
+                          Priority.LOW, VisualAlert.none, AudibleAlert.none, 5.)
+  if state in ("no_cameras", "frozen"):
+    return equinox_notice("equinoxNaviLink", "No Camera Data From the Phone" if state == "no_cameras" else "Phone Navigation Is Stuck",
+                          "Once parked, restart the navigation app", AlertStatus.userPrompt, AlertSize.mid,
+                          Priority.LOW, VisualAlert.none, AudibleAlert.none, 5.)
+  text = {"back": "Phone Navigation Is Back", "linked": "Phone Navigation Connected", "cameras": "Camera Data Is Coming In"}[state]
+  return equinox_notice("equinoxNaviLink", text, "", AlertStatus.normal, AlertSize.small, Priority.LOW, VisualAlert.none, AudibleAlert.none, 2.5)
+
+
+def equinox_camera_brake_alert(limit_kph: int) -> Alert:
+  """Lifting the pedal is not enough for the camera ahead (equinox_camera_brake.py)."""
+  return equinox_notice("equinoxCameraBrake", "Brake for the Camera", f"Lifting the pedal is not enough for {limit_kph} km/h",
+                        AlertStatus.userPrompt, AlertSize.mid, Priority.MID, VisualAlert.none, AudibleAlert.prompt, 3.)
+
+
 def equinox_turning_alert(title: str) -> AlertCallbackType:
   def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+    remembered = sm["equinoxPlan"].equinoxAtcPromptKind in (KNOWN_CORNER, KNOWN_ALONE)
     return Alert(
       title,
-      "Turn the wheel yourself" if CS.vEgo < CP.minSteerSpeed else "",
+      "Turn the wheel yourself" if CS.vEgo < CP.minSteerSpeed else "Remembered corner" if remembered else "",
       AlertStatus.normal, AlertSize.mid,
       Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)
   return func
@@ -115,6 +191,13 @@ def openpilot_crashed_alert(permanent: bool = False) -> AlertCallbackType:
   return func
 
 
+# Equinox custom: equinox_auto_switch.TELL -> the event
+EQUINOX_SWITCHED = {
+  ("places", "on"): EventName.equinoxBrakePlacesOn, ("places", "off"): EventName.equinoxBrakePlacesOff,
+  ("turns", "on"): EventName.equinoxTurnMemoryOn, ("turns", "off"): EventName.equinoxTurnMemoryOff,
+  ("cameras", "on"): EventName.equinoxCameraMemoryOn, ("cameras", "off"): EventName.equinoxCameraMemoryOff,
+}
+
 FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   EventName.bookmarkNotSaved: {
     ET.PERMANENT: NormalPermanentAlert("Bookmark Not Saved", '"Pause Drive Recording" is on', duration=3.),
@@ -126,6 +209,23 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.dashcamCruiseOn: {
     ET.PERMANENT: NoEntryAlert("The car's cruise is on. You steer and brake.", alert_text_1="openpilot does not steer this car yet", keep_title=True),
+  },
+
+  # Equinox custom: navigation turns (equinox_atc.py)
+  EventName.equinoxAtcPromptLeft: {
+    ET.WARNING: equinox_atc_prompt_alert(True),
+  },
+
+  EventName.equinoxAtcPromptRight: {
+    ET.WARNING: equinox_atc_prompt_alert(False),
+  },
+
+  EventName.equinoxAtcSlowVoice: {
+    ET.WARNING: equinox_atc_slow_voice_alert,
+  },
+
+  EventName.equinoxAtcTurnSlowdown: {
+    ET.WARNING: equinox_atc_slowdown_alert,
   },
 
   # Equinox custom: the setting Auto turned the remembered braking places on or back since the last drive (equinox_auto_switch.py)
@@ -141,6 +241,39 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.PERMANENT: Alert(
       "From Now On It Eases Off Early",
       "Where you often brake",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 6.),
+  },
+
+  # Equinox custom: ... and the remembered cameras and turns
+  EventName.equinoxCameraMemoryOff: {
+    ET.PERMANENT: Alert(
+      "No Longer Using Remembered Cameras",
+      "They did not match your navigation well",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 6.),
+  },
+
+  EventName.equinoxCameraMemoryOn: {
+    ET.PERMANENT: Alert(
+      "Slowing for Cameras Without the Phone",
+      "Only for cameras you passed before",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 6.),
+  },
+
+  EventName.equinoxTurnMemoryOff: {
+    ET.PERMANENT: Alert(
+      "Turns Start as Before Again",
+      "The remembered corners did not fit well",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 6.),
+  },
+
+  EventName.equinoxTurnMemoryOn: {
+    ET.PERMANENT: Alert(
+      "Turns Now Start Where You Turn",
+      "At corners you often turn at",
       AlertStatus.userPrompt, AlertSize.mid,
       Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 6.),
   },

@@ -192,7 +192,14 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // Equinox custom
     {"AlwaysOnLateral", {PERSISTENT, BOOL, "1"}},
+    {"EquinoxAtc", {PERSISTENT, INT, "0"}},  // navigation turns: 0 off, 1 lanes and turns, 2 and slow down, 3 only slow down
+    {"EquinoxAtcDecelRate", {PERSISTENT, INT, "10"}},  // 0.01 m/s^2, 15 to 35; 10 auto
+    {"EquinoxAtcTurnEnd", {PERSISTENT, INT, "3"}},  // s, at the turn's speed this long before it
+    {"EquinoxAtcTurnSpeed", {PERSISTENT, INT, "15"}},  // km/h
     {"EquinoxBrakePlaces", {PERSISTENT, INT, "3"}},  // 0 off, 1 log only, 2 on, 3 auto
+    {"EquinoxCamDecelRate", {PERSISTENT, INT, "16"}},  // 0.01 m/s^2, 17 to 20; 16 auto
+    {"EquinoxCamera", {PERSISTENT, BOOL, "1"}},
+    {"EquinoxCameraMemory", {PERSISTENT, INT, "3"}},  // 0 off, 1 log only, 2 on, 3 auto
     {"EquinoxCoastLearn", {PERSISTENT, STRING}},  // learned coast decel per speed
     {"EquinoxEngineBrakeLevel", {PERSISTENT, INT, "0"}},  // 0 off (logged only), 1 relaxed, 2 balanced, 3 active
     {"EquinoxFollowLearn", {PERSISTENT, STRING}},  // learned width of the following band
@@ -206,6 +213,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxSoftReturn", {PERSISTENT, BOOL, "1"}},
     {"EquinoxStandstillLaunch", {PERSISTENT, BOOL, "0"}},
     {"EquinoxTurnDesire", {PERSISTENT, BOOL, "0"}},
+    {"EquinoxTurnMemory", {PERSISTENT, INT, "3"}},  // 0 off, 1 log only, 2 on, 3 auto
     {"NudgelessLaneChange", {PERSISTENT, BOOL, "0"}},
     {"PauseAOLOnBrake", {PERSISTENT, INT, "0"}},  // km/h or mph as shown, 0 never
 };

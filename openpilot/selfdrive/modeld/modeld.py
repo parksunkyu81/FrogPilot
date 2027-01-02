@@ -47,6 +47,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 
 from openpilot.frogpilot.common import frogpilot_toggles_reader
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_atc import navi_fresh
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_desire import EquinoxDesireHelper, lateral_engaged
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
@@ -323,7 +324,7 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "equinoxModel"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "selfdriveState", "equinoxCarState", "frogpilotToggles"])
+                  "carControl", "controlsState", "lateralDelay", "selfdriveState", "equinoxCarState", "equinoxNavi", "frogpilotToggles"])
 
   publish_state = PublishState()
   params = Params()
@@ -480,8 +481,12 @@ def main(demo=False):
       desire_helper = DH
       if equinox_desire is not None and getattr(frogpilot_toggles, "equinox_lane_change", False):
         try:
+          navi_turn = {}
+          if getattr(frogpilot_toggles, "equinox_atc", 0) in (1, 2) and navi_fresh(sm, time.monotonic()):
+            navi = sm['equinoxNavi']
+            navi_turn = {"atc_type": str(navi.atcType), "atc_dist": float(navi.xDistToTurn), "turn_memory": int(navi.turnMemoryStart)}
           equinox_desire.update_frogpilot(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, frogpilot_toggles,
-                                          lat_engaged=lateral_engaged(sm, CP))
+                                          lat_engaged=lateral_engaged(sm, CP), **navi_turn)
           desire_helper = equinox_desire
         except Exception:
           cloudlog.exception("equinox_desire failed, back to openpilot's DesireHelper for this drive")

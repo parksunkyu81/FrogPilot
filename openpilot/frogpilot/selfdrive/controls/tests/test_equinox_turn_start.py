@@ -704,4 +704,11 @@ def test_without_the_navigation_a_lane_change_under_way_goes_on(side):
   assert car.dh.lane_change_state == LaneChangeState.laneChangeStarting and car.dh.turn_latched == ed.TURN_NONE
 
 
+def test_the_wait_is_what_the_memory_sends():
+  from openpilot.frogpilot.selfdrive.controls.lib import equinox_turn_memory as tm
+  assert (wait_of(1.), wait_of(-1.)) == (tm.WAIT[tm.LEFT], tm.WAIT[tm.RIGHT]) and (side_of(1.), side_of(-1.)) == (tm.START[tm.LEFT], tm.START[tm.RIGHT])
+  for side in (1., -1.):
+    assert side_of(side) + ed.TURN_MEMORY_ALONE == tm.ALONE[tm.LEFT if side > 0 else tm.RIGHT]
+
+
 TestEquinoxTurnStart = pytest.collect(globals())

@@ -74,9 +74,51 @@ SETTINGS: dict[str, dict] = {
     "stock_value": False,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
+  "EquinoxAtc": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxNda",
+    "stock_value": 0,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxAtcDecelRate": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxNda",
+    "stock_value": 10,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxAtcTurnEnd": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxNda",
+    "stock_value": 3,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxAtcTurnSpeed": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxNda",
+    "stock_value": 15,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
   "EquinoxBrakePlaces": {
     "cars": is_pedal_equinox,
     "parent": None,
+    "stock_value": 0,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxCamDecelRate": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxNda",
+    "stock_value": 16,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxCamera": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxNda",
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxCameraMemory": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxNda",
     "stock_value": 0,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
@@ -144,6 +186,12 @@ SETTINGS: dict[str, dict] = {
     "cars": is_pedal_equinox,
     "parent": "EquinoxLaneChange",
     "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxTurnMemory": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxNda",
+    "stock_value": 0,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
   "LockDoors": {
@@ -292,18 +340,23 @@ def compute_toggles(params):
   # Equinox custom
   toggles["always_on_lateral"] = settings.get_value("AlwaysOnLateral")
   toggles["always_on_lateral_pause_on_brake_speed"] = settings.get_value("PauseAOLOnBrake")
+  toggles["equinox_atc"] = settings.get_value("EquinoxAtc")
   # Auto comes to Log Only or On here, by what was decided with the ignition off
   toggles["equinox_brake_places"] = equinox_auto_switch.effective("places", settings.get_value("EquinoxBrakePlaces"))
+  toggles["equinox_cam_decel_rate"] = settings.get_value("EquinoxCamDecelRate")
+  toggles["equinox_camera"] = settings.get_value("EquinoxCamera")
   toggles["equinox_engine_brake"] = settings.get_value("EquinoxEngineBrakeLevel")
   toggles["equinox_lane_centre"] = settings.get_value("EquinoxLaneCentre")
   toggles["equinox_lane_change"] = settings.get_value("EquinoxLaneChange")
   toggles["equinox_lane_change_low_speed"] = settings.get_value("EquinoxLaneChangeLowSpeed")
   toggles["equinox_launch_boost"] = settings.get_value("EquinoxLaunchBoost")
   toggles["equinox_lens_offset"] = settings.get_value("EquinoxLensOffset")
+  toggles["equinox_nda"] = settings.get_value("EquinoxNda")
   toggles["equinox_pedal_level"] = settings.get_value("EquinoxPedalLevel")
   toggles["equinox_soft_return"] = settings.get_value("EquinoxSoftReturn")
   toggles["equinox_standstill_launch"] = settings.get_value("EquinoxStandstillLaunch")
   toggles["equinox_turn_desire"] = settings.get_value("EquinoxTurnDesire")
+  toggles["equinox_turn_memory"] = equinox_auto_switch.effective("turns", settings.get_value("EquinoxTurnMemory"))
   toggles["nudgeless"] = settings.get_value("NudgelessLaneChange")
 
   toggles["applies"] = {key: settings.applies(key) for key in SETTINGS}
