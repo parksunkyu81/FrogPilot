@@ -26,11 +26,11 @@ GREEN, RED, AMBER, ORANGE = (120, 255, 120, 200), (255, 80, 40), (255, 200, 0), 
 LEVELS = GREEN, AMBER, RED
 CARD, PANEL, BAND = (0, 0, 0, 166), (0, 0, 0, 200), (25, 75, 165, 250)
 
-# the three cards at the bottom left: speed, limit board, wheel
+# the three cards at the bottom left: speed, wheel, limit board (empty most of the time, so it is the last)
 CARD_TOP, CARD_BOTTOM, CARD_R = 766, 1020, 27
 SPEED_X, SPEED_W = 15, 197.5
-BOARD_X, BOARD_W = 227, 179
-WHEEL_X, WHEEL_D = 420.5, 152
+BOARD_X, BOARD_W = 420.5, 179
+WHEEL_X, WHEEL_D = 227, 152
 NDA_TOP, NDA_H = 673, 83
 GAP = 15
 PIN_X, PIN_W = 615, 162
