@@ -1,6 +1,6 @@
 import openpilot.cereal.messaging as messaging
 
-from opendbc.car.gm.values import GMFlags
+from opendbc.car.gm.values import CAR as GM, GMFlags
 from opendbc.car.honda.values import HondaFlags
 from opendbc.car.hyundai.values import TACO_TORQUE_HACK_CARS
 from opendbc.car.structs import car
@@ -42,6 +42,11 @@ TUNING_LEVELS = {
   "DEVELOPER": 3,
 }
 
+
+def is_pedal_equinox(CP):
+  return CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and bool(CP.flags & GMFlags.PEDAL_LONG)
+
+
 SETTINGS: dict[str, dict] = {
   "CustomThemes": {
     "cars": None,
@@ -58,6 +63,30 @@ SETTINGS: dict[str, dict] = {
   "DisableOnroadUploads": {
     "cars": None,
     "parent": "NoUploads",
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxEngineBrakeLevel": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": 0,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxLaunchBoost": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxPedalLevel": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": 1,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxStandstillLaunch": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxLaunchBoost",
     "stock_value": False,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
@@ -191,6 +220,12 @@ def compute_toggles(params):
   toggles["tuning_level"] = settings.tuning_level
 
   toggles["lock_doors_timer"] = settings.get_value("LockDoorsTimer")
+
+  # Equinox custom
+  toggles["equinox_engine_brake"] = settings.get_value("EquinoxEngineBrakeLevel")
+  toggles["equinox_launch_boost"] = settings.get_value("EquinoxLaunchBoost")
+  toggles["equinox_pedal_level"] = settings.get_value("EquinoxPedalLevel")
+  toggles["equinox_standstill_launch"] = settings.get_value("EquinoxStandstillLaunch")
 
   toggles["applies"] = {key: settings.applies(key) for key in SETTINGS}
 

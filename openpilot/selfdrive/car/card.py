@@ -71,7 +71,7 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'frogpilotToggles'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'frogpilotToggles', 'equinoxPlan'])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'opgmCarState', 'realfastCarState', 'equinoxCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
@@ -196,6 +196,9 @@ class Car:
     # OPGM variables
     self.pedal_long = self.CP.carFingerprint in CC_ONLY_CAR - PEDAL_NO_REGEN_CAR and self.CP.flags & GMFlags.PEDAL_LONG
 
+    # Equinox custom
+    self.equinox_pedal = getattr(self.CI.CC, "equinox_pedal", None)
+
     # RealFast variables
     self.newer_eps = self.CP.brand == "chrysler" and self.CP.flags & ChryslerFlags.RAM_1500_NEWER_EPS
 
@@ -279,6 +282,9 @@ class Car:
       equinox_send = messaging.new_message("equinoxCarState")
       equinox_send.valid = CS.canValid
       equinox_send.equinoxCarState = self.CI.CS.equinox_ret
+      if self.equinox_pedal is not None:
+        equinox_send.equinoxCarState.equinoxEbHolding = self.equinox_pedal.equinox_eb_holding
+        equinox_send.equinoxCarState.equinoxStandstillLaunchFailed = self.equinox_pedal.equinox_ss_gave_up
       self.pm.send("equinoxCarState", equinox_send)
 
     # FrogPilot variables
@@ -315,6 +321,15 @@ class Car:
     if self.sm.all_alive(['carControl']):
       # send car controls over can
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)
+
+      # Equinox custom: a stale plan never keeps a launch alive or the pedal down
+      if self.equinox_pedal is not None:
+        plan, alive = self.sm['equinoxPlan'], self.sm.alive['equinoxPlan']
+        self.equinox_pedal.set_equinox_plan(plan.equinoxPedalRiseScale, plan.equinoxLeadDistance, plan.equinoxLeadVRel)
+        self.equinox_pedal.set_equinox_launch(plan.equinoxLaunchActive and alive, plan.equinoxLaunchFloor, plan.equinoxLaunchBoostFactor,
+                                              plan.equinoxLaunchCap, plan.equinoxStandstillGo and alive)
+        self.equinox_pedal.set_equinox_engine_brake(plan.equinoxEbStrength if plan.equinoxEbActive and alive else 0., plan.equinoxEbDepth)
+
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos, self.frogpilot_toggles)
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 

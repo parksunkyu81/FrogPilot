@@ -20,9 +20,11 @@ def main():
 
   ldw = LaneDepartureWarning()
   longitudinal_planner = LongitudinalPlanner(CP)
-  pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'frogpilotLongitudinalPlan'])
-  sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'frogpilotToggles', 'radarState', 'modelV2', 'selfdriveState', 'vehicleParameters'],
-                           poll='modelV2', ignore_alive=['frogpilotToggles'], ignore_valid=['frogpilotToggles'])
+  pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'frogpilotLongitudinalPlan', 'equinoxPlan'])
+  ignore = ['frogpilotToggles', 'carOutput', 'equinoxCarState']
+  sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'frogpilotToggles', 'radarState', 'modelV2', 'selfdriveState', 'vehicleParameters',
+                            'carOutput', 'equinoxCarState'],
+                           poll='modelV2', ignore_alive=ignore, ignore_avg_freq=ignore[1:], ignore_valid=ignore)
 
   # FrogPilot variables
   toggles_reader = frogpilot_toggles_reader.FrogPilotTogglesReader(sm)
@@ -46,6 +48,10 @@ def main():
 
       # FrogPilot variables
       longitudinal_planner.frogpilot_longitudinal_planner.publish(sm, pm)
+
+      # Equinox custom
+      if longitudinal_planner.equinox_planner is not None:
+        longitudinal_planner.equinox_planner.publish(sm, pm)
 
 
 if __name__ == "__main__":

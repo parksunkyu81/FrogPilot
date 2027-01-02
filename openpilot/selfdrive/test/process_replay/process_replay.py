@@ -460,7 +460,7 @@ CONFIGS = [
     proc_name="controlsd",
     pubs=["vehicleParameters", "lateralTorqueParameters", "modelV2", "selfdriveState",
           "extrinsicsCalibration", "deviceMotion", "longitudinalPlan", "carState", "carOutput",
-          "driverMonitoringState", "onroadEvents", "driverAssistance", "frogpilotCarState", "realfastCarState", "equinoxCarState"],
+          "driverMonitoringState", "onroadEvents", "driverAssistance", "frogpilotCarState", "realfastCarState", "equinoxCarState", "equinoxPlan"],
     subs=["carControl", "controlsState"],
     ignore=["logMonoTime", ],
     init_callback=get_car_params_callback,
@@ -469,7 +469,7 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="card",
-    pubs=["pandaStates", "carControl", "onroadEvents", "can", "frogpilotToggles"],
+    pubs=["pandaStates", "carControl", "onroadEvents", "can", "frogpilotToggles", "equinoxPlan"],
     subs=["sendcan", "carState", "carParams", "carOutput", "radarTracks"],
     ignore=["logMonoTime", "carState.cumLagMs"],
     init_callback=card_fingerprint_callback,
@@ -489,7 +489,8 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="plannerd",
-    pubs=["modelV2", "carControl", "carState", "controlsState", "frogpilotToggles", "radarState", "selfdriveState", "vehicleParameters"],
+    pubs=["modelV2", "carControl", "carState", "controlsState", "frogpilotToggles", "radarState", "selfdriveState", "vehicleParameters",
+          "carOutput", "equinoxCarState"],
     subs=["longitudinalPlan", "driverAssistance"],
     ignore=["logMonoTime", "longitudinalPlan.processingDelay", "longitudinalPlan.solverExecutionTime"],
     init_callback=get_car_params_callback,

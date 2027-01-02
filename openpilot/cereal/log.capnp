@@ -2672,7 +2672,7 @@ struct Event {
     opgmCarState @141 :Custom.OPGMCarState;
     realfastCarState @142 :Custom.RealFastCarState;
     customReserved17 @143 :Custom.CustomReserved17;
-    customReserved18 @144 :Custom.CustomReserved18;
+    equinoxPlan @144 :Custom.EquinoxPlan;
     equinoxCarState @145 :Custom.EquinoxCarState;
 
     # *********** legacy + deprecated ***********

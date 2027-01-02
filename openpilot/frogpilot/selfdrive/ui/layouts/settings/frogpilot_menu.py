@@ -142,6 +142,64 @@ SECTIONS: list[dict] = [
             ],
             "title": tr_noop("Quality of Life"),
           },
+          # Equinox custom
+          {
+            "description": tr_noop(
+              "<b>How hard the comma pedal accelerates, tuned for this Equinox.</b><br><br>" +
+              '"LOW" is gentle, "MID" is the everyday setting, and "HIGH" is firmer. ' +
+              '"AUTO" starts at MID and steps up when you press the gas while openpilot accelerates, or down when you tap the brake.<br><br>' +
+              "Default: MID."
+            ),
+            "key": "EquinoxPedalLevel",
+            "kind": "number",
+            "maximum": 3,
+            "minimum": 0,
+            "names": ["LOW", "MID", "HIGH", "AUTO"],
+            "step": 1,
+            "title": tr_noop("Comma Pedal Level"),
+          },
+          {
+            "description": tr_noop(
+              "<b>Pull away briskly when the car ahead starts moving in stop-and-go traffic.</b><br><br>" +
+              "From 1 to 25 km/h the pedal gets a push sized by how fast the car ahead is pulling away, and the gap shortens for the launch. " +
+              "It stops at once when you brake, the car ahead stops again, or you close in on it. " +
+              'openpilot only starts the car from a standstill with "From a Stop" on, in "MANAGE".'
+            ),
+            "key": "EquinoxLaunchBoost",
+            "kind": "toggle",
+            "rows": [
+              {
+                "description": tr_noop(
+                  "<b>Start the car from a stop when the car ahead pulls away.</b><br><br>" +
+                  "It only does so when the car that stopped in front of you pulls away and the driving model agrees. " +
+                  "It is made not to start at the front of a queue, when the driving model plans to stop, or with your foot on a pedal. " +
+                  "The driving model can be wrong about a red light or someone crossing, so be ready to brake.<br><br>" +
+                  "If the car has not moved 3 seconds after the pedal goes out, it lets go and you start with the gas as before."
+                ),
+                "key": "EquinoxStandstillLaunch",
+                "kind": "toggle",
+                "title": tr_noop("From a Stop"),
+              },
+            ],
+            "title": tr_noop("Comma Pedal Launch Assist"),
+          },
+          {
+            "description": tr_noop(
+              "<b>Ease off the comma pedal early when you are likely to brake, so engine braking does part of the work.</b><br><br>" +
+              "It works in D from 25 km/h, when the driving model and the car ahead suggest that you will brake within about 3 seconds. " +
+              '"Relaxed" only stops adding speed, "Balanced" also eases the pedal by up to 35%, and "Active" by up to 50%. ' +
+              "It never takes the pedal fully off, and lets go when you press a pedal or the car ahead pulls away.<br><br>" +
+              "The brake lights do not come on, and braking is still yours. When off, it only keeps a log.<br><br>" +
+              "Default: Off."
+            ),
+            "key": "EquinoxEngineBrakeLevel",
+            "kind": "number",
+            "maximum": 3,
+            "minimum": 0,
+            "names": [tr_noop("Off"), tr_noop("Relaxed"), tr_noop("Balanced"), tr_noop("Active")],
+            "step": 1,
+            "title": tr_noop("Comma Pedal Engine Braking"),
+          },
         ],
       },
     ],

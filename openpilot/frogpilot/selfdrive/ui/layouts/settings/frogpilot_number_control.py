@@ -34,7 +34,8 @@ class FrogPilotNumberControl(ItemAction):
     self._next_step_time = math.inf
 
     self._key = row["key"]
-    self._unit = tr(row["unit"])
+    self._names = [tr(name) for name in row.get("names", [])]  # Equinox custom: shown in place of the numbers from 0
+    self._unit = tr(row.get("unit", ""))
     self._warning = tr(row.get("warning", ""))
     self._zero_text = tr(row.get("zero_text", ""))
 
@@ -51,11 +52,13 @@ class FrogPilotNumberControl(ItemAction):
     self._move(0)
 
     text_width = max(measure_text_cached(gui_app.font(FontWeight.NORMAL), self._get_text(value), VALUE_FONT_SIZE).x
-                     for value in (self._maximum, self._minimum))
+                     for value in (range(len(self._names)) if self._names else (self._maximum, self._minimum)))
     self.set_rect(rl.Rectangle(0, 0, text_width + 2 * (RIGHT_ITEM_PADDING + STEP_BUTTON_WIDTH), 0))
 
   def _get_text(self, value):
-    if value == 0 and self._zero_text:
+    if self._names:
+      return self._names[int(value)]
+    elif value == 0 and self._zero_text:
       return self._zero_text
     else:
       return f"{value:.{self._decimals}f}{self._unit}"

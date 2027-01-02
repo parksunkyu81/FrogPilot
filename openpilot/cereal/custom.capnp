@@ -58,6 +58,7 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
       pedalMissing @7;
       regenLimited @8;
       steeringOnly @9;
+      equinoxStandstillLaunchFailed @10;
     }
   }
 }
@@ -108,7 +109,24 @@ struct RealFastCarState @0xfc6241ed8877b611 {
 struct CustomReserved17 @0xa30662f84033036c {
 }
 
-struct CustomReserved18 @0xc86a3d38d13eb3ef {
+struct EquinoxPlan @0xc86a3d38d13eb3ef {
+  equinoxPedalLevel @0 :UInt8;  # 0 LOW, 1 MID, 2 HIGH
+  equinoxPedalAuto @1 :Bool;  # AUTO picks the level
+  equinoxPedalRiseScale @2 :Float32;
+  equinoxLeadDistance @3 :Float32;  # 0 with no lead
+  equinoxLeadVRel @4 :Float32;
+  equinoxLaunchActive @5 :Bool;
+  equinoxLaunchFloor @6 :Float32;
+  equinoxLaunchBoostFactor @7 :Float32;
+  equinoxLaunchCap @8 :Float32;
+  equinoxLaunchState @9 :UInt8;  # lead-launch detector: 0 idle, 1 armed, 2 active, 3 releasing
+  equinoxStandstillGoRaw @10 :Bool;  # the 0.8.14 rules would start the car now
+  equinoxStandstillGo @11 :Bool;  # ... nothing refuses it, and the setting is on
+  equinoxRedLight @12 :Bool;
+  equinoxEbStrength @13 :Float32;  # 0..1, worked out at Off too; only equinoxEbActive lets the pedal ceiling in
+  equinoxEbProb @14 :Float32;  # chance that the driver brakes within 3 s
+  equinoxEbDepth @15 :Float32;  # share of the hold pedal taken away at strength 1
+  equinoxEbActive @16 :Bool;
 }
 
 struct EquinoxCarState @0xa4f1eb3323f5f582 {
@@ -126,4 +144,6 @@ struct EquinoxCarState @0xa4f1eb3323f5f582 {
   equinoxFuelCut @11 :Bool;
   equinoxDpfRegen @12 :UInt8;  # 0 not seen, 1 off, 2 regenerating
   equinoxDpfSoot @13 :UInt8;  # %, 0 none
+  equinoxEbHolding @14 :Bool;  # engine braking holds the comma pedal under the request, not just switched on
+  equinoxStandstillLaunchFailed @15 :Bool;  # the start from a stop gave up: the car did not move in 3 s
 }

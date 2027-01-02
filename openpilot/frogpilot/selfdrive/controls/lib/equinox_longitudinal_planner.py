@@ -1,0 +1,224 @@
+"""Equinox custom: what the comma-pedal Equinox adds to openpilot's plan, once per planner frame (20 Hz).
+
+  equinox_pedal_level    the acceleration ceiling (LOW / MID / HIGH / AUTO) and how fast the pedal may rise
+  equinox_launch         the launch assist: a shorter gap and a pedal floor while the car ahead pulls away, the start from a stop
+  equinox_engine_brake   the pedal eased when the driver is likely to brake soon
+
+It lowers the plan's acceleration ceiling and following time. The rest goes out as equinoxPlan: card hands it to the GM
+carcontroller, controlsd keeps the integrator from winding up under the engine braking ceiling.
+
+On equinox-custom this was spread over FrogPilot's planner process, which ran on the longitudinalPlan of the frame before. That is kept:
+the plan's target, source and collision warning read here are those of the frame before.
+"""
+import math
+import time
+from types import SimpleNamespace
+
+import numpy as np
+
+import openpilot.cereal.messaging as messaging
+from opendbc.car.gm.values import CAR as GM, GMFlags
+from opendbc.car.structs import car
+from openpilot.cereal import log
+from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_MDL
+from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.modeld.constants import ModelConstants
+
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_coast_learner import PARAM_KEY as COAST_PARAM, EquinoxCoastLearner
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_engine_brake import EquinoxEngineBrake
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_launch import EquinoxLaunch, launch_tr, model_lead_accel, model_lead_prob, model_plan_speed
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_pedal_level import LEVEL_IDS, EquinoxPedalLevel
+
+GearShifter = car.CarState.GearShifter
+
+NON_DRIVING_GEARS = (GearShifter.neutral, GearShifter.park, GearShifter.reverse, GearShifter.unknown)
+PLAN_SOURCES = {v: k for k, v in log.LongitudinalPlan.LongitudinalPlanSource.schema.enumerants.items()}
+
+# until the settings arrive
+DEFAULT_TOGGLES = SimpleNamespace(equinox_pedal_level=1, equinox_launch_boost=False, equinox_standstill_launch=False, equinox_engine_brake=0)
+
+# ---- the red light veto (FrogPilot 0.9.7's conditional experimental mode) ----
+STOP_TIME = 8.0
+STOPPING_TIMES = [0.5, 1.5]
+STOPPING_SPEED = 1.0                # m/s, planned speeds below this count as the model coming to a stop
+SLOWDOWN_PERCENTAGE = 0.70
+SLOWDOWN_RELEASE_PERCENTAGE = 0.75
+THRESHOLD = 1 - 1 / math.e          # the condition has to hold for about the filter's time
+CRUISING_SPEED = 5.                 # m/s
+LEAD_STOP_MARGIN = 4.               # m past the planned stopping point where a lead still counts
+MAX_T_FOLLOW = 3.0
+STOP_DISTANCE = 6.0                 # long_mpc.py
+
+
+def is_lead_relevant(lead, standstill, v_ego, model_length):
+  following_speed = max(v_ego, CRUISING_SPEED)
+  lead_speed = lead.vLead + min(lead.aLeadK, 0.) * ModelConstants.T_IDXS[-1] / 2
+
+  relevant = lead.present
+  relevant &= lead.dRel < (0. if standstill else model_length) + STOP_DISTANCE + LEAD_STOP_MARGIN
+  relevant &= lead.dRel < STOP_DISTANCE + following_speed * MAX_T_FOLLOW + max(following_speed - lead_speed, 0.) * ModelConstants.T_IDXS[-1]
+  return relevant
+
+
+class StopLight:
+  def __init__(self):
+    self.filter = FirstOrderFilter(0., 1.5, DT_MDL)
+    self.detected = False
+    self.prev_standstill = False
+
+  def update(self, v_ego, standstill, model_v2, lead):
+    if self.prev_standstill and not standstill:
+      self.filter.x = 0.
+    self.prev_standstill = standstill
+
+    times, speeds = np.array(model_v2.velocity.t), np.array(model_v2.velocity.x)
+    if len(times) == 0 or len(times) != len(speeds) or len(model_v2.position.x) == 0:
+      return self.detected
+
+    upcoming = np.append(speeds[times < STOP_TIME], np.interp(STOP_TIME, times, speeds))
+    slowing = upcoming.min() <= (SLOWDOWN_RELEASE_PERCENTAGE if self.detected else SLOWDOWN_PERCENTAGE) * v_ego
+    stopping = np.interp(STOPPING_TIMES, times, speeds).max() < STOPPING_SPEED
+
+    self.filter.update(bool((slowing or stopping) and not is_lead_relevant(lead, standstill, v_ego, model_v2.position.x[-1])))
+    self.detected = self.filter.x >= THRESHOLD
+    return self.detected
+
+
+class EquinoxLongitudinalPlanner:
+  @staticmethod
+  def is_for(CP):
+    return CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and bool(CP.flags & GMFlags.PEDAL_LONG)
+
+  @staticmethod
+  def launch_source(candidates):
+    """The plan the launch assist goes by. candidates: (acceleration, source, should stop) of each.
+
+    openpilot 1.0 always takes the lowest of the lead, cruise, and driving model (e2e) plans; on equinox-custom the model's only counted in
+    experimental mode. The model often speeds up a little less than the lead plan: taken as it is, that refused the launch floor in about
+    half of the frames that had it on the drives of 2027-01-01. So the model's plan only counts here when it does not want to speed up."""
+    if any(source == log.LongitudinalPlan.LongitudinalPlanSource.e2e and (accel <= 0. or should_stop) for accel, source, should_stop in candidates):
+      return log.LongitudinalPlan.LongitudinalPlanSource.e2e
+    return min((c for c in candidates if c[1] != log.LongitudinalPlan.LongitudinalPlanSource.e2e), key=lambda c: c[0])[1]
+
+  def __init__(self, log_files=True):
+    params = Params()
+
+    self.pedal_level = EquinoxPedalLevel(log=log_files)
+    self.coast = EquinoxCoastLearner(params.get(COAST_PARAM), params.put, log=log_files)
+    self.launch = EquinoxLaunch()
+    self.launch.shadow.log_enabled = log_files
+    self.stop_light = StopLight()
+    # A failure turns engine braking off for the drive (no pedal ceiling)
+    try:
+      self.engine_brake = EquinoxEngineBrake(log=log_files)
+    except Exception:
+      cloudlog.exception("equinox_engine_brake: not loaded")
+      self.engine_brake = None
+
+    self.lead = (0., 0.)   # distance and relative speed, 0 with no lead
+
+  def update(self, sm, toggles, plan, *, a_target, source, fcw, v_cruise):
+    """plan: this frame's FrogPilotLongitudinalPlanner, whose max_acceleration and t_follow are changed.
+    a_target, source (launch_source), fcw: of the plan made on the frame before."""
+    toggles = SimpleNamespace(**{**vars(DEFAULT_TOGGLES), **vars(toggles)}) if toggles is not None else DEFAULT_TOGGLES
+    now = time.monotonic()
+    lead = sm["radarState"].leadOne
+    self.lead = (float(lead.dRel), float(lead.vRel)) if lead.present else (0., 0.)
+    v_ego = max(sm["carState"].vEgo, 0.)
+    lat_accel = v_ego ** 2 * sm["controlsState"].curvature if sm.all_checks(["carState", "controlsState"]) else 0.
+
+    plan.max_acceleration = min(plan.max_acceleration, self.update_pedal_level(now, v_ego, lat_accel, sm, toggles, a_target))
+
+    red_light = self.stop_light.update(v_ego, sm["carState"].standstill, sm["modelV2"], lead)
+    plan.t_follow = launch_tr(plan.t_follow, self.update_launch(v_ego, sm, toggles, PLAN_SOURCES.get(int(source), ""), fcw, v_cruise, red_light))
+
+    self.update_coast(now, v_ego, lat_accel, sm)
+    if self.engine_brake is not None:
+      try:
+        self.update_engine_brake(now, v_ego, sm, toggles, a_target)
+      except Exception:
+        cloudlog.exception("equinox_engine_brake: disabled")
+        self.engine_brake = None
+
+  def update_pedal_level(self, now, v_ego, lat_accel, sm, toggles, a_target):
+    CS, CC, lead = sm["carState"], sm["carControl"], sm["radarState"].leadOne
+    # under engine braking openpilot is not really accelerating: a pedal press says nothing about the level (AUTO)
+    eased = self.engine_brake is not None and self.engine_brake.eased_recently(now)
+    return self.pedal_level.update(DT_MDL, toggles.equinox_pedal_level, v_ego, CS.gasPressed, CS.brakePressed, CC.enabled, CC.longActive,
+                                   0. if eased else a_target, lead.present, lead.vRel, lat_accel,
+                                   sm["modelV2"].meta.laneChangeState != log.LaneChangeState.off)
+
+  def update_launch(self, v_ego, sm, toggles, source, fcw, v_cruise, red_light):
+    """Returns how far the following time goes toward the launch's."""
+    CS, CC, lead, model = sm["carState"], sm["carControl"], sm["radarState"].leadOne, sm["modelV2"]
+    radar_errors = sm["radarState"].radarErrors
+    model_valid = sm.valid["modelV2"]
+    return self.launch.update(
+      DT_MDL, bool(toggles.equinox_launch_boost), cruise_enabled=CC.enabled, long_active=CC.longActive, v_ego=v_ego, a_ego=CS.aEgo,
+      gas_pressed=CS.gasPressed, brake_pressed=CS.brakePressed, lead_status=lead.present, lead_distance=lead.dRel, lead_v_lead=lead.vLead,
+      model_lead_accel=model_lead_accel(model) if model_valid else 0., can_valid=CS.canValid, radar_valid=sm.valid["radarState"],
+      radar_error=bool(radar_errors.canError or radar_errors.radarUnavailableTemporary), fcw=bool(fcw), plan_valid=sm.all_checks(),
+      plan_source=source, curve_active=False, curve_target=float("inf"),  # 1.0 slows for curves in the e2e plan, which the source rules out
+      speed_limit_target=v_cruise if v_cruise > 0. else float("inf"), standstill_mode=bool(toggles.equinox_standstill_launch),
+      model_plan_speed=model_plan_speed(model, ModelConstants.T_IDXS) if model_valid else float("nan"),
+      lead_prob=model_lead_prob(model) if model_valid else 0.,
+      vetoes={
+        "red_light": red_light,
+        "model_stop": model.action.shouldStop,
+        "parking_brake": CS.parkingBrake,
+        "gear": CS.gearShifter in NON_DRIVING_GEARS,
+        "main_paused": sm["equinoxCarState"].equinoxMainPaused,
+      })
+
+  def update_coast(self, now, v_ego, lat_accel, sm):
+    """How hard the car coasts with the pedal at zero, one cue of engine braking. No grade known: nothing learned."""
+    orientation = sm["carControl"].orientationNED
+    if sm.alive["carOutput"] and sm.valid["carOutput"] and len(orientation) == 3:
+      CS = sm["carState"]
+      self.coast.update(now, DT_MDL, v_ego, CS.aEgo, sm["carOutput"].actuatorsOutput.gas, CS.gasPressed, CS.brakePressed,
+                        sm["carControl"].longActive, lat_accel, orientation[1])
+
+  def update_engine_brake(self, now, v_ego, sm, toggles, a_target):
+    CS, CC, model, radar = sm["carState"], sm["carControl"], sm["modelV2"], sm["radarState"]
+    predictions, orientation, leads = model.meta.disengagePredictions, CC.orientationNED, model.leadsV3
+    # modelV2 paces this process; the others must not be left over from a stalled process
+    fresh = all(sm.alive[s] and sm.valid[s] for s in ("carState", "carControl", "radarState"))
+    leads_v3 = None
+    if len(leads) > 1 and len(leads[0].v) > 2 and len(leads[0].a) > 0:
+      leads_v3 = (leads[0].prob, leads[0].v[0], leads[0].a[0], leads[0].v[1], leads[0].v[2])
+    lead_one, lead_two = ((lead.present, lead.dRel, lead.vRel, lead.aLeadK) for lead in (radar.leadOne, radar.leadTwo))
+    self.engine_brake.update(
+      now, DT_MDL, toggles.equinox_engine_brake, CC.longActive and fresh and CS.gearShifter == GearShifter.drive,
+      v_ego, CS.aEgo, CS.gasPressed, CS.brakePressed, orientation[1] if len(orientation) == 3 else None, a_target, lead_one, lead_two,
+      leads_v3, list(model.velocity.t), list(model.velocity.x), model.action.desiredAcceleration, list(predictions.brakeDisengageProbs),
+      list(predictions.gasDisengageProbs), list(predictions.brake3MetersPerSecondSquaredProbs), sm["carOutput"].actuatorsOutput.gas,
+      self.coast.coast_decel, held=sm["equinoxCarState"].equinoxEbHolding)
+
+  def publish(self, sm, pm):
+    msg = messaging.new_message("equinoxPlan")
+    msg.valid = sm.all_checks()
+    plan = msg.equinoxPlan
+
+    plan.equinoxPedalLevel = LEVEL_IDS[self.pedal_level.level]
+    plan.equinoxPedalAuto = self.pedal_level.is_auto
+    plan.equinoxPedalRiseScale = float(self.pedal_level.rise_scale)
+    plan.equinoxLeadDistance, plan.equinoxLeadVRel = self.lead
+
+    plan.equinoxLaunchActive = bool(self.launch.active)
+    plan.equinoxLaunchFloor = float(self.launch.floor_accel)
+    plan.equinoxLaunchBoostFactor = float(self.launch.boost_factor)
+    plan.equinoxLaunchCap = float(self.launch.accel_cap)
+    plan.equinoxLaunchState = self.launch.detector.state
+    plan.equinoxStandstillGoRaw = bool(self.launch.shadow.would_go_raw)
+    plan.equinoxStandstillGo = bool(self.launch.standstill_go)
+    plan.equinoxRedLight = bool(self.stop_light.detected)
+
+    if self.engine_brake is not None:
+      plan.equinoxEbStrength = float(self.engine_brake.strength)
+      plan.equinoxEbProb = float(self.engine_brake.prob)
+      plan.equinoxEbDepth = float(self.engine_brake.depth)
+      plan.equinoxEbActive = bool(self.engine_brake.active)
+
+    pm.send("equinoxPlan", msg)

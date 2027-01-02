@@ -18,6 +18,7 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_longitudinal_planner import EquinoxLongitudinalPlanner
 from openpilot.frogpilot.selfdrive.controls.lib.frogpilot_longitudinal_planner import FrogPilotLongitudinalPlanner
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -71,6 +72,10 @@ class LongitudinalPlanner:
     # FrogPilot variables
     self.frogpilot_longitudinal_planner = FrogPilotLongitudinalPlanner()
 
+    # Equinox custom
+    self.equinox_planner = EquinoxLongitudinalPlanner() if EquinoxLongitudinalPlanner.is_for(CP) else None
+    self.equinox_launch_source = self.mpc.source
+
   def update(self, sm, frogpilot_toggles=None):
     v_ego = sm['carState'].vEgo
     personality = sm['selfdriveState'].personality
@@ -81,6 +86,11 @@ class LongitudinalPlanner:
     # FrogPilot variables
     self.frogpilot_longitudinal_planner.update(get_jerk_factor(personality), ACCEL_MAX, a_cruise_min, sm, get_T_FOLLOW(personality), v_cruise,
                                                frogpilot_toggles)
+
+    # Equinox custom: the pedal level, launch assist, and engine braking
+    if self.equinox_planner is not None:
+      self.equinox_planner.update(sm, frogpilot_toggles, self.frogpilot_longitudinal_planner, a_target=float(self.output_a_target),
+                                  source=self.equinox_launch_source, fcw=self.fcw, v_cruise=v_cruise)
 
     a_cruise_min = self.frogpilot_longitudinal_planner.min_acceleration
     v_cruise = self.frogpilot_longitudinal_planner.v_cruise
@@ -154,6 +164,8 @@ class LongitudinalPlanner:
                   (output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e)]
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
+    if self.equinox_planner is not None:
+      self.equinox_launch_source = EquinoxLongitudinalPlanner.launch_source(candidates)
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, self.mpc.accel_min, ACCEL_MAX)
 

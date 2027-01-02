@@ -189,4 +189,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"TuningLevelConfirmed", {PERSISTENT, BOOL, "0"}},
     {"UnlockDoors", {PERSISTENT, BOOL, "1"}},
     {"WeatherToken", {PERSISTENT | DONT_LOG, STRING}},
+
+    // Equinox custom
+    {"EquinoxCoastLearn", {PERSISTENT, STRING}},  // learned coast decel per speed
+    {"EquinoxEngineBrakeLevel", {PERSISTENT, INT, "0"}},  // 0 off (logged only), 1 relaxed, 2 balanced, 3 active
+    {"EquinoxLaunchBoost", {PERSISTENT, BOOL, "1"}},
+    {"EquinoxPedalLevel", {PERSISTENT, INT, "1"}},  // 0 LOW, 1 MID, 2 HIGH, 3 AUTO
+    {"EquinoxStandstillLaunch", {PERSISTENT, BOOL, "0"}},
 };

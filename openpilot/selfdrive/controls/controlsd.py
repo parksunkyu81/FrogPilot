@@ -25,7 +25,8 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.frogpilot.car.tunes.equinox_gm_tune import EquinoxPedalController
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_catch_up import BASE_FEEDFORWARD, PedalFeedforward
-from openpilot.frogpilot.selfdrive.controls.lib.equinox_pedal_resume import EquinoxPedalResume, EquinoxResponseWait, pedal_is_empty
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_pedal_resume import EquinoxCeilingRelease, EquinoxPedalResume, EquinoxResponseWait, \
+                                                                                pedal_is_empty
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -46,7 +47,7 @@ class Controls:
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
                                    'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'frogpilotCarState', 'realfastCarState',
-                                   'equinoxCarState'], poll='selfdriveState')
+                                   'equinoxCarState', 'equinoxPlan'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.steer_limited_by_safety = False
@@ -62,6 +63,7 @@ class Controls:
     self.equinox_pedal_resume = None
     if self.CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.CP.flags & GMFlags.PEDAL_LONG:
       self.equinox_pedal_resume = EquinoxPedalResume()
+      self.equinox_ceiling_release = EquinoxCeilingRelease()
       self.LoC.equinox_feedforward = PedalFeedforward()
       self.LoC.equinox_response = EquinoxResponseWait()
 
@@ -144,7 +146,15 @@ class Controls:
     if self.equinox_pedal_resume is not None:
       pitch = float(self.calibrated_pose.orientation.xyz[1]) if self.calibrated_pose is not None else 0.
       pedal_request = EquinoxPedalController.calc_pedal_command(self.LoC.last_output_accel, CS.vEgo)
-      equinox_no_windup = self.equinox_pedal_resume.update(CC.longActive, CS.vEgo, self.sm['carOutput'].actuatorsOutput.gas, pedal_request, DT_CTRL)
+      pedal_sent = self.sm['carOutput'].actuatorsOutput.gas
+      equinox_no_windup = self.equinox_pedal_resume.update(CC.longActive, CS.vEgo, pedal_sent, pedal_request, DT_CTRL)
+      # engine braking (equinox_engine_brake.py): the pedal ceiling is not the controller's doing, so nothing builds up under it
+      # or while the pedal comes back afterwards
+      plan = self.sm['equinoxPlan']
+      ceiling_holds = plan.equinoxEbActive and self.sm.alive['equinoxPlan'] and CC.longActive and \
+                      EquinoxPedalController.equinox_engine_brake_holds(self.LoC.last_output_accel, CS.vEgo, pitch, plan.equinoxEbStrength,
+                                                                        plan.equinoxEbDepth)
+      equinox_no_windup |= self.equinox_ceiling_release.update(CC.longActive, ceiling_holds, pedal_sent, pedal_request, DT_CTRL)
       # with the pedal already empty the integrator has nothing left to take off
       equinox_pedal_empty = pedal_is_empty(lambda accel: EquinoxPedalController.equinox_slope_pedal(accel, CS.vEgo, pitch), self.LoC.pid.i,
                                            long_plan.aTarget, BASE_FEEDFORWARD, CS.vEgo)

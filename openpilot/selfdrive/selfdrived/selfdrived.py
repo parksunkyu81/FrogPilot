@@ -89,7 +89,8 @@ class SelfdriveD:
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'frogpilotCarState', 'lateralManeuverPlan', 'opgmCarState', 'realfastCarState']
+    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'frogpilotCarState', 'lateralManeuverPlan', 'opgmCarState', 'realfastCarState',
+              'equinoxCarState']
     if SIMULATION:
       ignore += ['cabinCameraState', 'managerState']
     if REPLAY:
@@ -99,7 +100,8 @@ class SelfdriveD:
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
-                                   'lateralManeuverPlan', 'frogpilotCarState', 'opgmCarState', 'realfastCarState'] + \
+                                   'lateralManeuverPlan', 'frogpilotCarState', 'opgmCarState', 'realfastCarState',
+                                   'equinoxCarState'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
@@ -338,6 +340,10 @@ class SelfdriveD:
       frogpilot_car_events = self.frogpilot_car_events.update(self.sm["frogpilotCarState"], CS, self.enabled, self.sm["carControl"].longActive,
                                                               self.sm).to_msg()
       self.frogpilot_events.add_from_msg(frogpilot_car_events)
+
+      # Equinox custom: the start from a stop gave up; ask for the gas until the driver presses it, brakes, or the car moves
+      if self.enabled and self.sm["equinoxCarState"].equinoxStandstillLaunchFailed and not CS.gasPressed:
+        self.frogpilot_events.add(FrogPilotEventName.equinoxStandstillLaunchFailed)
 
     # Create events for temperature, disk space, and memory
     if self.sm['deviceState'].thermalStatus >= ThermalStatus.overheated:
