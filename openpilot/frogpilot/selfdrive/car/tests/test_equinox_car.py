@@ -185,19 +185,21 @@ class TestEquinoxEngagement(OpenpilotTestCase):
       told += auto_notices(frame, selfdrived)
     assert told == [(800, "equinoxBrakePlacesOff"), (1500, "equinoxTurnMemoryOn")]
 
-  def drive_with_navigation(self, model=CAR.CHEVROLET_EQUINOX_CC, seconds=1., toggles=None, plan=None, car_state=None, navi=None, silent_s=0.):
+  def drive_with_navigation(self, model=CAR.CHEVROLET_EQUINOX_CC, seconds=1., toggles=None, plan=None, car_state=None, navi=None, silent_s=0., equinox=None):
     """What is shown, in order: (title, second line)."""
     selfdrived = SelfdriveD(gm_params(model, pedal=True))
     selfdrived.initialized = True
     sm = selfdrived.sm
     selfdrived.personality = 1
-    for service in ("carControl", "controlsState", "equinoxModel", "equinoxNavi", "equinoxPlan", "frogpilotToggles"):
+    for service in ("carControl", "controlsState", "equinoxCarState", "equinoxModel", "equinoxNavi", "equinoxPlan", "frogpilotToggles"):
       sm.data[service] = getattr(messaging.new_message(service), service)
       sm.alive[service] = True
     sm["carControl"].longActive = True
     sm["frogpilotToggles"].toggles = json.dumps({"equinox_nda": True, "equinox_atc": 2, "equinox_camera": True, **(toggles or {})})
     for key, value in (plan or {}).items():
       setattr(sm["equinoxPlan"], key, value)
+    for key, value in (equinox or {}).items():
+      setattr(sm["equinoxCarState"], key, value)
     for key, value in (navi or {}).items():
       setattr(sm["equinoxNavi"], key, value)
     CS = car.CarState(**{"canValid": True, "gearShifter": GearShifter.drive, "vEgo": 14., "vEgoCluster": 14., **(car_state or {})}).as_reader()
@@ -219,16 +221,33 @@ class TestEquinoxEngagement(OpenpilotTestCase):
     prompt = {"equinoxAtcPrompt": 1, "equinoxAtcPromptLine2": "Navigation: move over yourself"}
     for plan, signal, want in (
         (prompt, False, ("Move to the Left Lane", "Navigation: move over yourself")),
-        ({"equinoxAtcPrompt": 2, "equinoxAtcPromptKind": 2}, False, ("Get Ready to Turn Right", "Put on your turn signal")),
+        ({"equinoxAtcPrompt": 2, "equinoxAtcPromptKind": 2}, False, ("Get Ready to Turn Right", "Navigation: put on your turn signal")),
         ({"equinoxAtcPrompt": 1, "equinoxAtcPromptKind": 3}, False, ("Remembered Left Turn", "Put on your turn signal")),
         ({"equinoxAtcPrompt": 1, "equinoxAtcPromptKind": 3}, True, ("Remembered Left Turn", "Get ready to turn")),
         ({"equinoxAtcTurnSlowdownKph": 20}, False, ("Slowing for the Turn", "Target 20 km/h")),
         ({"equinoxAtcVoiceInfo": 4, "equinoxAtcVoiceKph": 60}, False, ("Slowing for the Fork", "Target 60 km/h"))):
       assert want in self.drive_with_navigation(seconds=.1, plan=plan, car_state={"leftBlinker": signal}), plan
 
+  def test_told_at_a_standstill_and_about_the_filter(self):
+    for plan, want in (({"equinoxGreenLight": True}, "Light Turned Green"), ({"equinoxLeadDeparted": True}, "Lead Departed")):
+      assert want in [title for title, _ in self.drive_with_navigation(seconds=.1, plan=plan)]
+      assert want not in [title for title, _ in self.drive_with_navigation(CAR.CHEVROLET_BOLT_CC, seconds=.1, plan=plan)]
+    full = {"equinoxDpfRegen": 1, "equinoxDpfSoot": 95}
+    assert "Exhaust Filter Cleaning Is Near" in [title for title, _ in self.drive_with_navigation(seconds=9., equinox=full)]
+
+  def test_the_quiet_steering_warning_is_spoken(self):
+    for model, voice in ((CAR.CHEVROLET_EQUINOX_CC, True), (CAR.CHEVROLET_BOLT_CC, False)):
+      selfdrived = SelfdriveD(gm_params(model, pedal=True))
+      selfdrived.initialized = True
+      selfdrived.car_events = mock.Mock()
+      selfdrived.car_events.update.return_value.to_msg.return_value = [log.OnroadEvent(name=EventName.steerTempUnavailableSilent)]
+      selfdrived.update_events(car.CarState(canValid=True, gearShifter=GearShifter.drive).as_reader())
+      spoken = "equinoxSteerRequired" in [FROGPILOT_EVENT_NAME[e] for e in selfdrived.frogpilot_events.names]
+      assert (spoken, EventName.steerTempUnavailableSilent in selfdrived.events.names) == (voice, not voice)
+
   def test_told_that_the_phone_was_lost(self):
     shown = self.drive_with_navigation(seconds=60., silent_s=2.)
-    assert ("Phone Navigation Lost", "No slowing for turns and cameras") in shown
+    assert ("Phone Navigation Lost", "Slowing for turns and cameras has stopped") in shown
     assert not [s for s in self.drive_with_navigation(seconds=60., silent_s=2., toggles={"equinox_nda": False}) if "Phone" in s[0]]
     assert not [s for s in self.drive_with_navigation(CAR.CHEVROLET_BOLT_CC, seconds=60., silent_s=2.) if "Phone" in s[0]]
 

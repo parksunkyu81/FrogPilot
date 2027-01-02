@@ -359,6 +359,21 @@ SECTIONS: list[dict] = [
             ],
             "title": tr_noop("TmapNDA Phone Link"),
           },
+          {
+            "description": tr_noop(
+              "<b>Say so when the light you stopped for turns green.</b><br><br>" +
+              "It goes by the driving model, which can be wrong, so look at the light yourself. With your turn signal on it stays quiet."
+            ),
+            "key": "GreenLightAlert",
+            "kind": "toggle",
+            "title": tr_noop("Green Light Voice"),
+          },
+          {
+            "description": tr_noop("<b>Say so when the car ahead left 2 seconds ago and you still stand.</b>"),
+            "key": "LeadDepartingAlert",
+            "kind": "toggle",
+            "title": tr_noop("Car Ahead Left Voice"),
+          },
         ],
       },
       # Equinox custom

@@ -58,6 +58,32 @@ sound_list: dict[int, tuple[str, int | None, float]] = {
   DM_CRITICAL_MAX: ("dm_critical_max.wav", None, MAX_VOLUME),
 }
 
+# Equinox custom: the Korean voices. The auto volume alone is too quiet for speech in a quiet car
+EQUINOX_VOICE_MIN_VOLUME = 0.8
+EQUINOX_VOICES = {
+  AudibleAlert.equinoxSteerRequired: "equinox_steer_required_ko.wav",
+  AudibleAlert.equinoxAtcTurnLeft: "equinox_atc_turn_left_ko.wav",
+  AudibleAlert.equinoxAtcTurnRight: "equinox_atc_turn_right_ko.wav",
+  AudibleAlert.equinoxAtcSlowLeft: "equinox_atc_slow_left_ko.wav",
+  AudibleAlert.equinoxAtcSlowRight: "equinox_atc_slow_right_ko.wav",
+  AudibleAlert.equinoxAtcSlowRotary: "equinox_atc_slow_rotary_ko.wav",
+  AudibleAlert.equinoxAtcSlowFork: "equinox_atc_slow_fork_ko.wav",
+  AudibleAlert.equinoxAtcSlowToll: "equinox_atc_slow_toll_ko.wav",
+  AudibleAlert.equinoxAtcSlowUturn: "equinox_atc_slow_uturn_ko.wav",
+  AudibleAlert.equinoxAtcSlowArrive: "equinox_atc_slow_arrive_ko.wav",
+  AudibleAlert.equinoxAtcLaneLeft: "equinox_atc_lane_left_ko.wav",
+  AudibleAlert.equinoxAtcLaneRight: "equinox_atc_lane_right_ko.wav",
+  AudibleAlert.equinoxAtcKnownLeft: "equinox_atc_known_left_ko.wav",
+  AudibleAlert.equinoxAtcKnownRight: "equinox_atc_known_right_ko.wav",
+  AudibleAlert.equinoxAtcKnownLeftShort: "equinox_atc_known_short_left_ko.wav",
+  AudibleAlert.equinoxAtcKnownRightShort: "equinox_atc_known_short_right_ko.wav",
+  AudibleAlert.equinoxLeadDeparted: "equinox_lead_departed_ko.wav",
+  AudibleAlert.equinoxGreenLight: "equinox_green_light_ko.wav",
+  AudibleAlert.equinoxDpfStart: "equinox_dpf_start_ko.wav",
+  AudibleAlert.equinoxDpfEnd: "equinox_dpf_end_ko.wav",
+}
+sound_list.update({voice: (filename, 1, MAX_VOLUME) for voice, filename in EQUINOX_VOICES.items()})
+
 # critical alerts ramp up in volume, then switch to their max sound
 critical_max_sounds = {
   AudibleAlert.warningSoft: CRITICAL_MAX,
@@ -115,6 +141,7 @@ class Soundd:
   def get_sound_data(self, frames): # get "frames" worth of data from the current alert sound, looping when required
 
     ret = np.zeros(frames, dtype=np.float32)
+    volume = max(self.current_volume, EQUINOX_VOICE_MIN_VOLUME) if self.current_alert in EQUINOX_VOICES else self.current_volume  # Equinox custom
 
     if self.current_alert != AudibleAlert.none:
       num_loops = sound_list[self.current_alert][1]
@@ -137,7 +164,7 @@ class Soundd:
           self.pending_stop = False
           break
 
-    return ret * self.current_volume
+    return ret * volume
 
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
     if status:

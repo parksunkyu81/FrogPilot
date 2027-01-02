@@ -677,6 +677,10 @@ class GuiApplication:
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
       if language == "th":
         chars.update(map(chr, RAISED_THAI_MARKS.values()))
+      # Equinox custom
+      if language == "ko":
+        from openpilot.frogpilot.selfdrive.ui.equinox_alert_ko import LETTERS
+        chars.update(LETTERS)
       codepoints = sorted(map(ord, chars))
       with as_file(FONT_DIR) as fspath:
         font = rl.load_font_ex((fspath / NOTO_FONTS[language]).as_posix(), 48,

@@ -9,6 +9,7 @@ from openpilot.selfdrive.selfdrived.events import ET, Alert, AlertCallbackType, 
                                                   process_not_running_alert, soft_disable_alert
 
 from openpilot.frogpilot.common import frogpilot_variables
+from openpilot.frogpilot.selfdrive.controls.lib import equinox_dpf
 
 EventName = custom.FrogPilotOnroadEvent.OnroadEvent.EventName
 
@@ -95,16 +96,27 @@ def cruise_still_on_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.Sub
     priority, VisualAlert.steerRequired, AudibleAlert.prompt, .1)
 
 
+# Equinox custom: in English here, shown in Korean by selfdrive/ui/equinox_alert_ko.py. The voices are Korean
 KNOWN_CORNER, KNOWN_ALONE = 3, 4   # equinoxPlan.equinoxAtcPromptKind: a corner the car remembers, and the same without a navigation turn
 
 # equinoxNavi.xTurnInfo
-EQUINOX_SLOW_FOR = {1: "the Left Turn", 2: "the Right Turn", 3: "the Fork", 4: "the Fork", 5: "the Roundabout", 6: "the Toll Gate", 7: "the U-Turn",
-                    8: "the Destination"}
+EQUINOX_SLOW_FOR = {
+  1: ("the Left Turn", AudibleAlert.equinoxAtcSlowLeft),
+  2: ("the Right Turn", AudibleAlert.equinoxAtcSlowRight),
+  3: ("the Fork", AudibleAlert.equinoxAtcSlowFork),
+  4: ("the Fork", AudibleAlert.equinoxAtcSlowFork),
+  5: ("the Roundabout", AudibleAlert.equinoxAtcSlowRotary),
+  6: ("the Toll Gate", AudibleAlert.equinoxAtcSlowToll),
+  7: ("the U-Turn", AudibleAlert.equinoxAtcSlowUturn),
+  8: ("the Destination", AudibleAlert.equinoxAtcSlowArrive),
+}
 
 
 def equinox_atc_prompt_alert(left: bool) -> AlertCallbackType:
   """Once before each navigation turn or fork (equinox_atc.AtcLaneGuide)."""
   side = "Left" if left else "Right"
+  lane_voice, turn_voice, known_voice, known_short_voice = [getattr(AudibleAlert, f"equinoxAtc{name}") for name in (
+    f"Lane{side}", f"Turn{side}", f"Known{side}", f"Known{side}Short")]
 
   def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
     plan = sm["equinoxPlan"]
@@ -112,15 +124,16 @@ def equinox_atc_prompt_alert(left: bool) -> AlertCallbackType:
     signal = CS.leftBlinker if left else CS.rightBlinker
     if kind in (KNOWN_CORNER, KNOWN_ALONE):
       text1, text2 = f"Remembered {side} Turn", "Get ready to turn" if signal or kind == KNOWN_ALONE else "Put on your turn signal"
+      voice = known_short_voice if kind == KNOWN_ALONE else known_voice
     elif kind == 2:
-      text1, text2 = f"Get Ready to Turn {side}", "Put on your turn signal"
+      text1, text2, voice = f"Get Ready to Turn {side}", "Navigation: put on your turn signal", turn_voice
     else:
-      text1, text2 = f"Move to the {side} Lane", plan.equinoxAtcPromptLine2
+      text1, text2, voice = f"Move to the {side} Lane", plan.equinoxAtcPromptLine2, lane_voice
     return Alert(
       text1,
       text2,
       AlertStatus.userPrompt, AlertSize.mid,
-      Priority.MID, VisualAlert.none, AudibleAlert.prompt if plan.equinoxAtcPromptVoice else AudibleAlert.none, .1)
+      Priority.MID, VisualAlert.none, voice if plan.equinoxAtcPromptVoice else AudibleAlert.none, .1)
   return func
 
 
@@ -134,11 +147,12 @@ def equinox_atc_slowdown_alert(CP: car.CarParams, CS: car.CarState, sm: messagin
 
 def equinox_atc_slow_voice_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   plan = sm["equinoxPlan"]
+  name, voice = EQUINOX_SLOW_FOR.get(plan.equinoxAtcVoiceInfo, ("the Turn", AudibleAlert.none))
   return Alert(
-    f"Slowing for {EQUINOX_SLOW_FOR.get(plan.equinoxAtcVoiceInfo, 'the Turn')}",
+    f"Slowing for {name}",
     f"Target {plan.equinoxAtcVoiceKph} km/h",
     AlertStatus.normal, AlertSize.mid,
-    Priority.MID, VisualAlert.none, AudibleAlert.prompt, 2.)
+    Priority.MID, VisualAlert.none, voice, 2.)
 
 
 def equinox_notice(name: str, *args) -> Alert:
@@ -154,7 +168,8 @@ def equinox_navi_link_alert(state: str, turns: bool, cameras: bool) -> Alert:
   if state in ("lost", "none"):
     stopped = " and ".join(what for what, on in (("turns", turns), ("cameras", cameras)) if on)
     return equinox_notice("equinoxNaviLink", "Phone Navigation Lost" if state == "lost" else "Phone Navigation Not Connected",
-                          f"No slowing for {stopped}" if stopped else "", AlertStatus.userPrompt, AlertSize.mid if stopped else AlertSize.small,
+                          f"Slowing for {stopped} has stopped" if stopped and state == "lost" else f"No slowing for {stopped}" if stopped else "",
+                          AlertStatus.userPrompt, AlertSize.mid if stopped else AlertSize.small,
                           Priority.LOW, VisualAlert.none, AudibleAlert.none, 5.)
   if state in ("no_cameras", "frozen"):
     return equinox_notice("equinoxNaviLink", "No Camera Data From the Phone" if state == "no_cameras" else "Phone Navigation Is Stuck",
@@ -197,6 +212,9 @@ EQUINOX_SWITCHED = {
   ("turns", "on"): EventName.equinoxTurnMemoryOn, ("turns", "off"): EventName.equinoxTurnMemoryOff,
   ("cameras", "on"): EventName.equinoxCameraMemoryOn, ("cameras", "off"): EventName.equinoxCameraMemoryOff,
 }
+
+# Equinox custom: equinox_dpf.EquinoxDpfNotices -> the event
+EQUINOX_DPF_EVENTS = {"start": EventName.equinoxDpfStart, "end": EventName.equinoxDpfEnd, "near": EventName.equinoxDpfNear}
 
 FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   EventName.bookmarkNotSaved: {
@@ -287,6 +305,48 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 1.8),
   },
 
+  # Equinox custom: the diesel particulate filter (equinox_dpf.py)
+  EventName.equinoxDpfEnd: {
+    ET.PERMANENT: Alert(
+      "Exhaust Filter Cleaning Is Over",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.equinoxDpfEnd, 3.),
+  },
+
+  EventName.equinoxDpfNear: {
+    ET.PERMANENT: Alert(
+      "Exhaust Filter Cleaning Is Near",
+      "Once it starts, keep the engine on until it ends",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, 5.),
+  },
+
+  EventName.equinoxDpfStart: {
+    ET.PERMANENT: Alert(
+      f"Exhaust Filter Cleaning: About {equinox_dpf.minutes_left(0.)} Min",
+      "Keep the engine on until it ends",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.equinoxDpfStart, 3.),
+  },
+
+  # Equinox custom: for a car that stands (equinox_longitudinal_planner.update_standing)
+  EventName.equinoxGreenLight: {
+    ET.PERMANENT: Alert(
+      "Light Turned Green",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.MID, VisualAlert.none, AudibleAlert.equinoxGreenLight, 3.),
+  },
+
+  EventName.equinoxLeadDeparted: {
+    ET.PERMANENT: Alert(
+      "Lead Departed",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.equinoxLeadDeparted, 2.),
+  },
+
   # Equinox custom
   EventName.equinoxLateralWaiting: {
     ET.PERMANENT: NormalPermanentAlert("Always On Lateral Isn't Active Yet", "Engage to start steering", priority=Priority.LOWEST),
@@ -307,7 +367,16 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Take the Wheel",
       "Steering is at its limit",
       AlertStatus.userPrompt, AlertSize.mid,
-      Priority.MID, VisualAlert.steerRequired, AudibleAlert.promptRepeat, 1.8),
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.equinoxSteerRequired, 1.8),
+  },
+
+  # Equinox custom: stands in for comma's steerTempUnavailableSilent, spoken
+  EventName.equinoxSteerRequired: {
+    ET.WARNING: Alert(
+      "Steering Assist Temporarily Unavailable",
+      "",
+      AlertStatus.userPrompt, AlertSize.small,
+      Priority.LOW, VisualAlert.steerRequired, AudibleAlert.equinoxSteerRequired, 1.8),
   },
 
   # Equinox custom

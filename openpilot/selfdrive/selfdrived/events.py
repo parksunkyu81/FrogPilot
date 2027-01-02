@@ -6,7 +6,7 @@ from enum import IntEnum
 from collections.abc import Callable
 
 from openpilot.cereal import log
-from opendbc.car.gm.values import CC_ONLY_CAR
+from opendbc.car.gm.values import CAR as GM, CC_ONLY_CAR
 from opendbc.car.structs import car
 import openpilot.cereal.messaging as messaging
 from openpilot.common.constants import CV
@@ -414,6 +414,13 @@ def invalid_lkas_setting_alert(CP: car.CarParams, CS: car.CarState, sm: messagin
 
 
 
+# Equinox custom: with the turn signal on this car changes lanes by itself
+def equinox_lane_change_alert(equinox: Alert, stock: Alert) -> AlertCallbackType:
+  def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+    return equinox if CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC else stock
+  return func
+
+
 # OPGM variables
 # Stock only raises this event outside D, and OPGM only in D. The comma four shows alerts in lowercase, where an L looks like an I
 def wrong_gear_no_entry_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
@@ -645,35 +652,51 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.preLaneChangeLeft: {
-    ET.WARNING: Alert(
+    ET.WARNING: equinox_lane_change_alert(Alert(
+      "To the Left Lane",
+      "The car is changing lanes",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1), Alert(
       "Steer Left to Start Lane Change Once Safe",
       "",
       AlertStatus.normal, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)),
   },
 
   EventName.preLaneChangeRight: {
-    ET.WARNING: Alert(
+    ET.WARNING: equinox_lane_change_alert(Alert(
+      "To the Right Lane",
+      "The car is changing lanes",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1), Alert(
       "Steer Right to Start Lane Change Once Safe",
       "",
       AlertStatus.normal, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)),
   },
 
   EventName.laneChangeBlocked: {
-    ET.WARNING: Alert(
+    ET.WARNING: equinox_lane_change_alert(Alert(
+      "Waiting for the Car Beside You",
+      "",
+      AlertStatus.userPrompt, AlertSize.small,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, .1), Alert(
       "Car Detected in Blindspot",
       "",
       AlertStatus.userPrompt, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .1),
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .1)),
   },
 
   EventName.laneChange: {
-    ET.WARNING: Alert(
+    ET.WARNING: equinox_lane_change_alert(Alert(
+      "The Car Is Changing Lanes",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1), Alert(
       "Changing Lanes",
       "",
       AlertStatus.normal, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)),
   },
 
   EventName.steerSaturated: {

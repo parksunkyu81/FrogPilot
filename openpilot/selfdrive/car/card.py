@@ -28,6 +28,7 @@ from openpilot.selfdrive.car.cruise import VCruiseHelper
 
 from openpilot.frogpilot.common import frogpilot_toggles_reader, frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.selfdrive.car.equinox_always_on_lateral import EquinoxAlwaysOnLateral
+from openpilot.frogpilot.selfdrive.controls.lib import equinox_dpf
 
 REPLAY = "REPLAY" in os.environ
 
@@ -94,6 +95,8 @@ class Car:
     # FrogPilot variables
     picked_car = self.params.get("PickedCar") or {}
 
+    equinox_dpf_soot = 0  # Equinox custom
+
     if CI is None:
       # wait for one pandaState and one CAN packet
       print("Waiting for CAN messages...")
@@ -114,6 +117,12 @@ class Car:
                         dsu_harness=frogpilot_variables.FrogPilotSettings(self.params).get_value("ToyotaDSUBypass"), picked_platform=picked_car.get("platform"))
       self.RI = interfaces[self.CI.CP.carFingerprint].RadarInterface(self.CI.CP)
       self.CP = self.CI.CP
+
+      # Equinox custom: how full the particulate filter is. Only here the panda lets an OBD question through; after a restart
+      # of this process on the road FirmwareQueryDone is already set, and nothing is asked
+      if self.CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and not REPLAY and not self.params.get_bool("FirmwareQueryDone"):
+        equinox_dpf_soot = equinox_dpf.query_soot(*self.can_callbacks)
+        cloudlog.warning(f"Equinox DPF at start-up: {equinox_dpf_soot} %")
 
       # continue onto next fingerprinting step in pandad
       self.params.put_bool("FirmwareQueryDone", True, block=True)
@@ -206,6 +215,8 @@ class Car:
     self.equinox_pedal = getattr(self.CI.CC, "equinox_pedal", None)
     always_on_lateral = self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALWAYS_ON_LATERAL
     self.equinox_lateral = EquinoxAlwaysOnLateral() if always_on_lateral else None
+    self.equinox_dpf = equinox_dpf.EquinoxDpf()
+    self.equinox_dpf.soot = equinox_dpf_soot
 
     # RealFast variables
     self.newer_eps = self.CP.brand == "chrysler" and self.CP.flags & ChryslerFlags.RAM_1500_NEWER_EPS
@@ -293,6 +304,13 @@ class Car:
       if self.equinox_pedal is not None:
         equinox_send.equinoxCarState.equinoxEbHolding = self.equinox_pedal.equinox_eb_holding
         equinox_send.equinoxCarState.equinoxStandstillLaunchFailed = self.equinox_pedal.equinox_ss_gave_up
+      dpf = self.equinox_dpf
+      dpf.update(time.monotonic(), equinox_send.equinoxCarState.equinoxDpfRegen, equinox_send.equinoxCarState.equinoxDpfSoot)
+      equinox_send.equinoxCarState.equinoxDpfRegen = dpf.state
+      equinox_send.equinoxCarState.equinoxDpfSoot = dpf.soot
+      equinox_send.equinoxCarState.equinoxDpfRegenTime = dpf.regen_time
+      equinox_send.equinoxCarState.equinoxDpfRegenLeft = dpf.regen_left
+      equinox_send.equinoxCarState.equinoxTripDpfTime = dpf.trip_time
       if self.equinox_lateral is not None:
         toggles = self.frogpilot_toggles
         pause_speed = getattr(toggles, "always_on_lateral_pause_on_brake_speed", 0) * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS)

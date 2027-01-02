@@ -214,6 +214,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EquinoxStandstillLaunch", {PERSISTENT, BOOL, "0"}},
     {"EquinoxTurnDesire", {PERSISTENT, BOOL, "0"}},
     {"EquinoxTurnMemory", {PERSISTENT, INT, "3"}},  // 0 off, 1 log only, 2 on, 3 auto
+    {"GreenLightAlert", {PERSISTENT, BOOL, "0"}},
+    {"LeadDepartingAlert", {PERSISTENT, BOOL, "0"}},
     {"NudgelessLaneChange", {PERSISTENT, BOOL, "0"}},
     {"PauseAOLOnBrake", {PERSISTENT, INT, "0"}},  // km/h or mph as shown, 0 never
 };

@@ -194,6 +194,18 @@ SETTINGS: dict[str, dict] = {
     "stock_value": 0,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
+  "GreenLightAlert": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "LeadDepartingAlert": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
   "LockDoors": {
     "cars": None,
     "parent": "ToyotaDoors",
@@ -357,6 +369,8 @@ def compute_toggles(params):
   toggles["equinox_standstill_launch"] = settings.get_value("EquinoxStandstillLaunch")
   toggles["equinox_turn_desire"] = settings.get_value("EquinoxTurnDesire")
   toggles["equinox_turn_memory"] = equinox_auto_switch.effective("turns", settings.get_value("EquinoxTurnMemory"))
+  toggles["green_light_alert"] = settings.get_value("GreenLightAlert")
+  toggles["lead_departing_alert"] = settings.get_value("LeadDepartingAlert")
   toggles["nudgeless"] = settings.get_value("NudgelessLaneChange")
 
   toggles["applies"] = {key: settings.applies(key) for key in SETTINGS}

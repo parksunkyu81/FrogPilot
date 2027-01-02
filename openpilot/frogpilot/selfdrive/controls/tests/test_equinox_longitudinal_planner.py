@@ -261,6 +261,31 @@ def test_slower_for_cameras_and_turns(navi, toggles, source, cap_kph):
   assert drive.plan.v_cruise == 20. and drive.message(sm).equinoxSpeedSource == 0
 
 
+def test_the_voices_at_a_standstill():
+  on = {**ON, "green_light_alert": True, "lead_departing_alert": True}
+
+  def frames(toggles, signal=False, car_ahead=None):
+    drive, sm, heard = Drive(), scene(lead_one=car_ahead), []
+    sm["carState"].leftBlinker = signal
+    for speed in (0., 8.):
+      sm["modelV2"].velocity.x = [speed] * len(T)
+      for _ in range(60):
+        drive.step(sm, toggles=toggles)
+        heard.append(drive.message(sm).equinoxGreenLight)
+    return sum(heard[:60]), sum(heard[60:])
+  assert frames(on)[0] == 0 and frames(on)[1] > 40
+  assert frames(ON) == (0, 0) and frames(on, signal=True) == (0, 0) and frames(on, car_ahead=lead(5., 0.)) == (0, 0)
+
+  def departed(toggles):
+    drive, heard = Drive(), 0
+    drive.step(scene(lead_one=lead(5., 0.), accel=0., should_stop=True), 3., toggles=toggles)
+    for i in range(80):
+      sm = scene(lead_one=lead(5. + i * .15, 3.), accel=0., should_stop=True)
+      heard += drive.step(sm, toggles=toggles).message(sm).equinoxLeadDeparted
+    return heard
+  assert departed(on) == 1 and departed(ON) == 0
+
+
 def test_broken_navigation_leaves_the_drivers_speed():
   drive, sm = Drive(), with_navi(60., **CAMERA)
   drive.planner.speed.update = mock.Mock(side_effect=ValueError)

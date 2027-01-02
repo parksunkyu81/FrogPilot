@@ -42,7 +42,9 @@ from openpilot.frogpilot.selfdrive.controls.lib.equinox_coast_learner import PAR
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_engine_brake import EquinoxEngineBrake
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_follow_gap import PARAM_KEY as FOLLOW_PARAM, EquinoxFollowGap
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_free_accel import EquinoxFreeAccel, STATE as FREE_ACCEL
-from openpilot.frogpilot.selfdrive.controls.lib.equinox_launch import EquinoxLaunch, launch_tr, model_lead_accel, model_lead_prob, model_plan_speed
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_green_light import LOOKAHEAD_S, EquinoxGreenLight
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_launch import EquinoxLaunch, EquinoxLeadDepart, launch_tr, model_lead_accel, model_lead_prob, \
+                                                                          model_plan_speed
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_pedal_level import LEVEL_IDS, EquinoxPedalLevel
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_soft_return import IDLE, MODEL_T_S as SOFT_RETURN_T_S, EquinoxSoftReturn
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_speed_limiter import BUMP_LOG_PATH, CAM_DECEL_AUTO, EquinoxSpeedLimiter
@@ -55,7 +57,8 @@ PLAN_SOURCES = {v: k for k, v in log.LongitudinalPlan.LongitudinalPlanSource.sch
 # until the settings arrive
 DEFAULT_TOGGLES = SimpleNamespace(equinox_pedal_level=1, equinox_launch_boost=False, equinox_standstill_launch=False, equinox_engine_brake=0,
                                   equinox_brake_places=equinox_brake_places.OFF, equinox_soft_return=False, equinox_atc=0, equinox_camera=False,
-                                  equinox_cam_decel_rate=CAM_DECEL_AUTO, equinox_lane_change=False, equinox_turn_memory=0, equinox_turn_desire=False)
+                                  equinox_cam_decel_rate=CAM_DECEL_AUTO, equinox_lane_change=False, equinox_turn_memory=0, equinox_turn_desire=False,
+                                  green_light_alert=False, lead_departing_alert=False)
 
 NAVI_TIMEOUT_S = 0.5                # equinoxNavi comes at 10 Hz
 
@@ -158,6 +161,8 @@ class EquinoxLongitudinalPlanner:
 
     self.soft_return_state = IDLE
     self.lead = (0., 0.)   # distance and relative speed, 0 with no lead
+    self.green_light, self.lead_depart = EquinoxGreenLight(), EquinoxLeadDepart()
+    self.told_green, self.told_departed = False, False
 
   def update(self, sm, toggles, plan, *, a_target, source, fcw, v_cruise):
     """plan: this frame's FrogPilotLongitudinalPlanner, whose max_acceleration, t_follow, jerk_factor, and v_cruise are changed.
@@ -178,6 +183,7 @@ class EquinoxLongitudinalPlanner:
 
     red_light = self.stop_light.update(v_ego, sm["carState"].standstill, sm["modelV2"], lead)
     launch = self.update_launch(v_ego, sm, toggles, PLAN_SOURCES.get(int(source), ""), fcw, v_cruise, red_light)
+    self.update_standing(v_ego, sm, toggles, red_light)
     plan.t_follow = launch_tr(self.update_follow(now, v_ego, lat_accel, sm), launch)
     plan.jerk_factor *= self.update_opening_lead(v_ego, sm, plan.t_follow)
 
@@ -290,6 +296,20 @@ class EquinoxLongitudinalPlanner:
         "main_paused": sm["equinoxCarState"].equinoxMainPaused,
       })
 
+  def update_standing(self, v_ego, sm, toggles, red_light):
+    """The voices for a car that stands: the light is green, the car ahead has left."""
+    CS, lead, model = sm["carState"], sm["radarState"].leadOne, sm["modelV2"]
+    driving_gear = CS.gearShifter not in NON_DRIVING_GEARS
+    times, speeds = model.velocity.t, model.velocity.x
+    valid = len(times) > 0 and len(times) == len(speeds) and len(model.position.x) > 0
+    planned = float(np.interp(LOOKAHEAD_S, times, speeds)) if valid else 0.
+    waiting = CS.standstill and driving_gear and not (valid and is_lead_relevant(lead, CS.standstill, v_ego, model.position.x[-1]))
+    green = self.green_light.update(DT_MDL, waiting, planned, CS.leftBlinker or CS.rightBlinker, red_light)
+    departed = self.lead_depart.update(DT_MDL, v_ego, lead.present, lead.modelProb, lead.dRel, lead.vLead, CS.gasPressed,
+                                       self.launch.standstill_go or self.launch.shadow.would_go)
+    self.told_green = green and toggles.green_light_alert
+    self.told_departed = departed and toggles.lead_departing_alert and driving_gear
+
   def update_coast(self, now, v_ego, lat_accel, sm):
     """How hard the car coasts with the pedal at zero, one cue of engine braking. No grade known: nothing learned."""
     orientation = sm["carControl"].orientationNED
@@ -345,6 +365,8 @@ class EquinoxLongitudinalPlanner:
     plan.equinoxStandstillGoRaw = bool(self.launch.shadow.would_go_raw)
     plan.equinoxStandstillGo = bool(self.launch.standstill_go)
     plan.equinoxRedLight = bool(self.stop_light.detected)
+    plan.equinoxGreenLight = bool(self.told_green)
+    plan.equinoxLeadDeparted = bool(self.told_departed)
 
     if self.engine_brake is not None:
       plan.equinoxEbStrength = float(self.engine_brake.strength)

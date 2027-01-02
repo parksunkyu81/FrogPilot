@@ -74,6 +74,12 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
       equinoxTurnMemoryOff @23;
       equinoxCameraMemoryOn @24;
       equinoxCameraMemoryOff @25;
+      equinoxSteerRequired @26;
+      equinoxLeadDeparted @27;
+      equinoxGreenLight @28;
+      equinoxDpfStart @29;
+      equinoxDpfEnd @30;
+      equinoxDpfNear @31;
     }
   }
 }
@@ -233,6 +239,10 @@ struct EquinoxPlan @0xc86a3d38d13eb3ef {
   equinoxSpeedSource @31 :UInt8;  # 0 none, 1 camera, 2 section, 3 speed bump, 4 navigation turn
   equinoxSpeedLimitKph @32 :Int16;
   equinoxSpeedLeftDist @33 :Float32;
+
+  # Voices for a car that stands (the settings GreenLightAlert, LeadDepartingAlert)
+  equinoxGreenLight @34 :Bool;  # the light it stopped for has turned green
+  equinoxLeadDeparted @35 :Bool;  # on one frame: the car ahead left 2 s ago
 }
 
 struct EquinoxCarState @0xa4f1eb3323f5f582 {
@@ -248,11 +258,14 @@ struct EquinoxCarState @0xa4f1eb3323f5f582 {
   equinoxFuelCounter @9 :UInt32;
   equinoxFuelLevel @10 :Float32;  # %
   equinoxFuelCut @11 :Bool;
-  equinoxDpfRegen @12 :UInt8;  # 0 not seen, 1 off, 2 regenerating
-  equinoxDpfSoot @13 :UInt8;  # %, 0 none
+  equinoxDpfRegen @12 :UInt8;  # 0 not seen, 1 off, 2 regenerating (equinox_dpf.py)
+  equinoxDpfSoot @13 :UInt8;  # %, 0 unknown
   equinoxEbHolding @14 :Bool;  # engine braking holds the comma pedal under the request, not just switched on
   equinoxStandstillLaunchFailed @15 :Bool;  # the start from a stop gave up: the car did not move in 3 s
   equinoxLateralAllowed @16 :Bool;  # always on lateral may steer, even if something pauses it now
   equinoxLateralActive @17 :Bool;  # ... and nothing pauses it
   equinoxLateralWaiting @18 :Bool;  # after CAN was lost: steering waits for the driver to engage
+  equinoxDpfRegenTime @19 :Float32;  # s
+  equinoxDpfRegenLeft @20 :Int8;  # about so many more min, 0 any moment now, -1 unknown
+  equinoxTripDpfTime @21 :Float32;  # s of regeneration in this drive
 }

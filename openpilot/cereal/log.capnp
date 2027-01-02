@@ -847,6 +847,28 @@ struct SelfdriveState {
 
     preAlert @9;
     complete @10;
+
+    # Equinox custom: spoken in Korean, once each (selfdrive/assets/sounds/equinox_*_ko.wav)
+    equinoxSteerRequired @12;  # 핸들을 잡아주세요
+    equinoxAtcTurnLeft @13;  # 좌회전 깜빡이 변경
+    equinoxAtcTurnRight @14;  # 우회전 깜빡이 변경
+    equinoxAtcSlowLeft @15;  # 좌회전 감속
+    equinoxAtcSlowRight @16;  # 우회전 감속
+    equinoxAtcSlowRotary @17;  # 회전교차로 감속
+    equinoxAtcSlowFork @18;  # 갈림길 감속
+    equinoxAtcSlowToll @19;  # 톨게이트 감속
+    equinoxAtcSlowUturn @20;  # 유턴 감속
+    equinoxAtcSlowArrive @21;  # 목적지 도착 감속
+    equinoxAtcLaneLeft @22;  # 좌측 차선으로 이동, 깜빡이를 켜 주세요
+    equinoxAtcLaneRight @23;  # 우측 차선으로 이동, 깜빡이를 켜 주세요
+    equinoxAtcKnownLeft @24;  # 저장된 좌회전, 깜빡이를 켜 주세요
+    equinoxAtcKnownRight @25;  # 저장된 우회전, 깜빡이를 켜 주세요
+    equinoxAtcKnownLeftShort @26;  # 저장된 좌회전
+    equinoxAtcKnownRightShort @27;  # 저장된 우회전
+    equinoxLeadDeparted @28;  # 앞차가 출발했습니다
+    equinoxGreenLight @29;  # 출발하세요
+    equinoxDpfStart @30;  # DPF 재생 시작
+    equinoxDpfEnd @31;  # DPF 재생 종료
   }
 
   enum OpenpilotState @0xdbe58b96d2d1ac61 {

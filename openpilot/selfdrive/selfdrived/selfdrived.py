@@ -34,8 +34,10 @@ from openpilot.frogpilot.selfdrive.car.frogpilot_car_events import FrogPilotCarE
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_auto_switch
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_camera_brake import EquinoxCameraBrake
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_corner import EquinoxCornerWarning, EquinoxSteerLimit
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_dpf import EquinoxDpfNotices
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_navi_link import LINKED_S, EquinoxNaviCameras, EquinoxNaviLink
-from openpilot.frogpilot.selfdrive.selfdrived.frogpilot_events import EQUINOX_SWITCHED, EventName as FrogPilotEventName, FrogPilotCombinedEvents, \
+from openpilot.frogpilot.selfdrive.selfdrived.frogpilot_events import EQUINOX_DPF_EVENTS, EQUINOX_SWITCHED, EventName as FrogPilotEventName, \
+                                                                          FrogPilotCombinedEvents, \
                                                                           FrogPilotEvents, equinox_camera_brake_alert, equinox_navi_link_alert
 
 EQUINOX_TURN_SLOW_SPEED = 10. / 3.6    # m/s
@@ -149,6 +151,8 @@ class SelfdriveD:
     self.equinox_switched = [event for what, event in EQUINOX_SWITCHED.items() if told & equinox_auto_switch.TELL[what]]
     self.equinox_switched_at = equinox_auto_switch.TELL_AT_S
     self.personality = self._personality_param = self.params.get("LongitudinalPersonality", return_default=True)
+    self.equinox_dpf_notices = EquinoxDpfNotices(len(self.equinox_switched))
+
     self.equinox_steering = frogpilot_variables.is_pedal_equinox(self.CP)
     self.equinox_corner_warning = EquinoxCornerWarning()
     self.equinox_steer_limit = EquinoxSteerLimit()
@@ -236,6 +240,22 @@ class SelfdriveD:
       wheel = CS.steeringAngleDeg if left else -CS.steeringAngleDeg
       if CS.vEgo >= EQUINOX_TURN_SLOW_SPEED or (CS.vEgo > EQUINOX_TURN_MOVING_SPEED and wheel > EQUINOX_TURN_SHOW_WHEEL_DEG):
         self.frogpilot_events.add(FrogPilotEventName.equinoxTurningLeft if left else FrogPilotEventName.equinoxTurningRight)
+
+  def update_equinox_voice_events(self):
+    plan, car_state = self.sm["equinoxPlan"], self.sm["equinoxCarState"]
+    if self.sm.alive["equinoxPlan"]:
+      if plan.equinoxGreenLight:
+        self.frogpilot_events.add(FrogPilotEventName.equinoxGreenLight)
+      if plan.equinoxLeadDeparted:
+        self.frogpilot_events.add(FrogPilotEventName.equinoxLeadDeparted)
+    told = self.equinox_dpf_notices.update(self.sm.frame * DT_CTRL, car_state.equinoxDpfRegen, car_state.equinoxDpfSoot, car_state.equinoxEngineRpm)
+    if told is not None:
+      self.frogpilot_events.add(EQUINOX_DPF_EVENTS[told])
+
+    # the quiet steering warning is spoken. steerTempUnavailable, which disengages, stays
+    if EventName.steerTempUnavailableSilent in self.events.events:
+      self.events.events.remove(EventName.steerTempUnavailableSilent)
+      self.frogpilot_events.add(FrogPilotEventName.equinoxSteerRequired)
 
   def update_equinox_navigation_events(self):
     plan = self.sm["equinoxPlan"]
@@ -428,6 +448,7 @@ class SelfdriveD:
       if self.equinox_steering:
         self.update_equinox_steering_events(CS)
         self.update_equinox_navigation_events()
+        self.update_equinox_voice_events()
       # ... and once, when the start-up alert is over, what changed since the last drive
       if self.equinox_switched and self.sm.frame * DT_CTRL >= self.equinox_switched_at:
         self.frogpilot_events.add(self.equinox_switched.pop(0))
