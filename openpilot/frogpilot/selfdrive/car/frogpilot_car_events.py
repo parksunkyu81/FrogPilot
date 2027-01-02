@@ -1,7 +1,7 @@
 import openpilot.cereal.messaging as messaging
 
 from opendbc.car import DT_CTRL, structs
-from opendbc.car.gm.values import GMFlags
+from opendbc.car.gm.values import PEDAL_NO_REGEN_CAR, GMFlags
 from opendbc.car.honda.values import HondaFlags
 from opendbc.car.structs import car
 from openpilot.cereal import custom
@@ -19,7 +19,7 @@ class FrogPilotCarEvents:
     self.pedal_fault_frames = 0
 
     self.has_honda_pedal = CP.brand == "honda" and CP.flags & HondaFlags.HAS_PEDAL
-    self.has_pedal_long = CP.brand == "gm" and CP.flags & GMFlags.PEDAL_LONG
+    self.has_pedal_long = CP.brand == "gm" and CP.flags & GMFlags.PEDAL_LONG and CP.carFingerprint not in PEDAL_NO_REGEN_CAR
 
     self.is_psa = CP.brand == "psa"
 

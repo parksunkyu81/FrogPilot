@@ -2,7 +2,8 @@
 import numpy as np
 
 import openpilot.cereal.messaging as messaging
-from opendbc.car.gm.values import CC_ONLY_CAR, CRUISE_ACCEL_MIN, GAS_CRUISE_ACCEL_MIN, GENTLE_CRUISE_CAR, PEDAL_ACCEL_MIN, GMFlags
+from opendbc.car.gm.values import CC_ONLY_CAR, CRUISE_ACCEL_MIN, GAS_CRUISE_ACCEL_MIN, GENTLE_CRUISE_CAR, PEDAL_ACCEL_MIN, \
+                                  PEDAL_NO_REGEN_CAR, GMFlags
 from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
@@ -53,7 +54,7 @@ class LongitudinalPlanner:
     self.j_desired_trajectory = np.zeros(CONTROL_N)
 
     # OPGM variables
-    self.pedal_long = CP.carFingerprint in CC_ONLY_CAR and CP.flags & GMFlags.PEDAL_LONG
+    self.pedal_long = CP.carFingerprint in CC_ONLY_CAR - PEDAL_NO_REGEN_CAR and CP.flags & GMFlags.PEDAL_LONG
     self.plain_cruise = CP.carFingerprint in CC_ONLY_CAR and CP.pcmCruise
 
     # Stock treats a close lead as farther away, which hides a crash that openpilot can't brake hard enough to avoid on these cars

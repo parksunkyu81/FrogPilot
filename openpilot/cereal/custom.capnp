@@ -111,5 +111,19 @@ struct CustomReserved17 @0xa30662f84033036c {
 struct CustomReserved18 @0xc86a3d38d13eb3ef {
 }
 
-struct CustomReserved19 @0xa4f1eb3323f5f582 {
+struct EquinoxCarState @0xa4f1eb3323f5f582 {
+  equinoxMainPaused @0 :Bool;  # MAIN is on, which only pauses the pedal
+  equinoxGear @1 :UInt8;
+  equinoxGearTarget @2 :UInt8;
+  equinoxEngineRpm @3 :Float32;
+  equinoxParkBrake @4 :Bool;
+  equinoxTirePressureLF @5 :Float32;  # kPa, 0 unknown
+  equinoxTirePressureRF @6 :Float32;
+  equinoxTirePressureLR @7 :Float32;
+  equinoxTirePressureRR @8 :Float32;
+  equinoxFuelCounter @9 :UInt32;
+  equinoxFuelLevel @10 :Float32;  # %
+  equinoxFuelCut @11 :Bool;
+  equinoxDpfRegen @12 :UInt8;  # 0 not seen, 1 off, 2 regenerating
+  equinoxDpfSoot @13 :UInt8;  # %, 0 none
 }

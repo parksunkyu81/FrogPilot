@@ -368,6 +368,12 @@ static safety_config gm_init(uint16_t param) {
     GAS_INTERCEPTOR_RX_CHECK
   };
 
+  // Equinox custom: a car without a regen paddle, so there is no 0xBD
+  static const RxCheck gm_no_acc_interceptor_rx_checks[] = {
+    OPGM_GM_COMMON_RX_CHECKS
+    GAS_INTERCEPTOR_RX_CHECK
+  };
+
   static const RxCheck gm_no_acc_rx_checks[] = {
     OPGM_GM_COMMON_RX_CHECKS
   };
@@ -385,9 +391,9 @@ static safety_config gm_init(uint16_t param) {
   safety_setup.gm_no_acc = GET_FLAG(param, GM_PARAM_NO_ACC) && (safety_setup.gm_hw == GM_CAM);
   safety_setup.gm_no_acc_pcm_cruise = GET_FLAG(param, GM_PARAM_NO_ACC_PCM_CRUISE) && safety_setup.gm_no_acc;
 
-  // The pedal drives electric cars without ACC. On cars with ACC, openpilot has to be sending their ACC commands, and it only taps the pedal
+  // The pedal drives cars without ACC. On cars with ACC, openpilot has to be sending their ACC commands, and it only taps the pedal
   const bool gm_acc_long = (safety_setup.gm_hw == GM_CAM) && !safety_setup.gm_no_acc && !safety_setup.gm_pcm_cruise;
-  safety_setup.gm_gas_interceptor = GET_FLAG(param, GM_PARAM_GAS_INTERCEPTOR) && (gm_acc_long || (gm_ev && safety_setup.gm_no_acc));
+  safety_setup.gm_gas_interceptor = GET_FLAG(param, GM_PARAM_GAS_INTERCEPTOR) && (gm_acc_long || safety_setup.gm_no_acc);
 
   // The Volt with a pedal, whose ACC commands openpilot sends through the camera harness under the ASCM Volt's limits
   safety_setup.gm_hw_ascm_long = GET_FLAG(param, GM_PARAM_HW_ASCM_LONG) && gm_acc_long && gm_ev && safety_setup.gm_gas_interceptor;
@@ -402,6 +408,11 @@ static safety_config gm_init(uint16_t param) {
     safety_setup.gm_pcm_cruise = false;
 
     ret = BUILD_SAFETY_CFG(gm_no_acc_interceptor_ev_rx_checks, GM_NO_ACC_INTERCEPTOR_TX_MSGS);
+
+    // Equinox custom
+    if (!gm_ev) {
+      SET_RX_CHECKS(gm_no_acc_interceptor_rx_checks, ret);
+    }
   } else if (gm_ev && safety_setup.gm_no_acc) {
     ret = BUILD_SAFETY_CFG(gm_no_acc_ev_rx_checks, GM_NO_ACC_TX_MSGS);
   } else if (safety_setup.gm_no_acc) {

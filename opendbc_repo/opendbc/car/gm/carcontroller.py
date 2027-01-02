@@ -4,10 +4,10 @@ from opendbc.car import Bus, create_gas_interceptor_command, DT_CTRL, structs
 from opendbc.car.lateral import apply_driver_steer_torque_limits
 from opendbc.car.gm import gmcan
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.car.gm.values import CC_ONLY_CAR, DBC, GENTLE_CRUISE_CAR, CanBus, CarControllerParams, CruiseButtons, GMFlags
+from opendbc.car.gm.values import CAR, CC_ONLY_CAR, DBC, GENTLE_CRUISE_CAR, CanBus, CarControllerParams, CruiseButtons, GMFlags
 from opendbc.car.interfaces import CarControllerBase
 
-from openpilot.frogpilot.car.tunes import frogpilot_gm_tune, frogpilot_tune_utilities
+from openpilot.frogpilot.car.tunes import equinox_gm_tune, frogpilot_gm_tune, frogpilot_tune_utilities
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 NetworkLocation = structs.CarParams.NetworkLocation
@@ -17,6 +17,15 @@ LongCtrlState = structs.CarControl.Actuators.LongControlState
 CAMERA_CANCEL_DELAY_FRAMES = 10
 # Enforce a minimum interval between steering messages to avoid a fault
 MIN_STEER_MSG_INTERVAL_MS = 15
+
+# Equinox custom: after steering switches off, keep sending at the active rate for this long. At the inactive rate
+# the release could reach the EPS 100 ms after the last torque, which faulted it under 10 km/h (2026-12-24)
+EQUINOX_RELEASE_FRAMES = 50
+
+# Equinox custom: no steering torque until the panda lets it through (equinox_steer_ready). When the comma 3 comes up in a moving car,
+# the torque was ramped up before the panda was in its GM mode. It refused those messages and went back to 0 for its rate limit, so every
+# later one was more than STEER_DELTA_UP away and refused, too. The EPS got no steering message for 0.44-0.55 s and faulted for 1 s:
+# 5 of the 7 moving starts in the 12-24..01-01 drives, in the other two it was 0.04-0.08 s. The panda's limits are as they were.
 
 # OPGM variables
 CANCEL_ACCEL = -CV.MPH_TO_MS  # m/s^2, OPGM's. Wanting to brake harder once cruise can't slow the car any more hands it back to the driver
@@ -59,6 +68,27 @@ class CarController(CarControllerBase):
 
     self.pedal_controller = frogpilot_gm_tune.FrogPilotPedalController(self.CP.longitudinalActuatorDelay)
 
+    # Equinox custom
+    self.equinox_release_until = 0  # frame, see EQUINOX_RELEASE_FRAMES
+    self.equinox_steer_started = False   # the panda has let steering torque through, see equinox_steer_ready
+    self.equinox_steer_loopback_ts = 0   # the newest steering message that had come back when the last one was sent
+
+    self.equinox_pedal = None
+    if self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC and self.CP.flags & GMFlags.PEDAL_LONG:
+      self.equinox_pedal = equinox_gm_tune.EquinoxPedalController()
+
+  def equinox_steer_ready(self, loopback_ts: int) -> bool:
+    """May the steering message that is about to be sent carry torque? loopback_ts: when the newest one came back, 0 before the first.
+    Until one with torque has come back, each one without an answer is followed by one with no torque, and the ramp starts again from 0:
+    the panda can let that one through and still refuse torque, as long as it has not heard all the messages it checks."""
+    if not self.equinox_steer_started:
+      passed = loopback_ts != self.equinox_steer_loopback_ts
+      self.equinox_steer_loopback_ts = loopback_ts
+      if not passed:
+        return False
+      self.equinox_steer_started = self.apply_torque_last != 0
+    return True
+
   def update(self, CC, CS, now_nanos, frogpilot_toggles):
     actuators = CC.actuators
     hud_control = CC.hudControl
@@ -72,6 +102,13 @@ class CarController(CarControllerBase):
 
     # Steering (Active: 50Hz, inactive: 10Hz)
     steer_step = self.params.STEER_STEP if CC.latActive else self.params.INACTIVE_STEER_STEP
+
+    # Equinox custom
+    if self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC:
+      if CC.latActive:
+        self.equinox_release_until = self.frame + EQUINOX_RELEASE_FRAMES
+      elif self.frame <= self.equinox_release_until:
+        steer_step = self.params.STEER_STEP
 
     if self.CP.networkLocation == NetworkLocation.fwdCamera:
       # Also send at 50Hz:
@@ -92,7 +129,12 @@ class CarController(CarControllerBase):
       if CS.loopback_lka_steering_cmd_ts_nanos == 0:
         self.lka_steering_cmd_counter = CS.pt_lka_steering_cmd_counter + 1
 
-      if CC.latActive:
+      # Equinox custom
+      lat_active = CC.latActive
+      if self.CP.carFingerprint == CAR.CHEVROLET_EQUINOX_CC:
+        lat_active = lat_active and self.equinox_steer_ready(CS.loopback_lka_steering_cmd_ts_nanos)
+
+      if lat_active:
         new_torque = int(round(actuators.torque * self.params.STEER_MAX))
         apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, self.params)
       else:
@@ -101,7 +143,7 @@ class CarController(CarControllerBase):
       self.last_steer_frame = self.frame
       self.apply_torque_last = apply_torque
       idx = self.lka_steering_cmd_counter % 4
-      can_sends.append(gmcan.create_steering_control(self.packer_pt, CanBus.POWERTRAIN, apply_torque, idx, CC.latActive))
+      can_sends.append(gmcan.create_steering_control(self.packer_pt, CanBus.POWERTRAIN, apply_torque, idx, lat_active))
 
     if self.CP.openpilotLongitudinalControl:
       # Gas/regen, brakes, and UI commands - all at 25Hz
@@ -180,7 +222,7 @@ class CarController(CarControllerBase):
                                                             hud_v_cruise * CV.MS_TO_KPH, hud_control, send_fcw))
 
       # FrogPilot variables
-      if self.frame % 4 == 0 and self.CP.flags & GMFlags.PEDAL_LONG:
+      if self.frame % 4 == 0 and self.CP.flags & GMFlags.PEDAL_LONG and self.equinox_pedal is None:
         self.pedal_controller.update_load(CC, CS)
 
       # OPGM variables
@@ -190,7 +232,10 @@ class CarController(CarControllerBase):
 
           # openpilot can be on at a stop with the brake held, and lets go a moment after the regen paddle is pressed.
           # The panda blocks gas in both, and a pedal that gets no commands holds its last one, then faults
-          if CC.longActive and not CS.fp_ret.pedalFaulted and not CS.out.brakePressed and not CS.out.regenBraking and self.CP.flags & GMFlags.PEDAL_LONG:
+          # Equinox custom: always updated, so that it knows how long the brake is off
+          if self.equinox_pedal is not None:
+            pedal_gas = self.equinox_pedal.update(CC, CS)
+          elif CC.longActive and not CS.fp_ret.pedalFaulted and not CS.out.brakePressed and not CS.out.regenBraking and self.CP.flags & GMFlags.PEDAL_LONG:
             # FrogPilot variables
             pedal_gas = self.pedal_controller.update(CC, CS)
           elif not CS.fp_ret.pedalFaulted and taps_pedal_at_stop(self.CP, CC, CS.out):

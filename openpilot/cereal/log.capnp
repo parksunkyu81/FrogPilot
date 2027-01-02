@@ -2673,7 +2673,7 @@ struct Event {
     realfastCarState @142 :Custom.RealFastCarState;
     customReserved17 @143 :Custom.CustomReserved17;
     customReserved18 @144 :Custom.CustomReserved18;
-    customReserved19 @145 :Custom.CustomReserved19;
+    equinoxCarState @145 :Custom.EquinoxCarState;
 
     # *********** legacy + deprecated ***********
     model @9 :Deprecated.ModelData; # TODO: rename modelV2 and mark this as deprecated

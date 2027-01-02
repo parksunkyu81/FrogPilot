@@ -11,6 +11,7 @@ from openpilot.common.realtime import config_realtime_process, DT_CTRL, Priority
 from openpilot.common.swaglog import cloudlog
 
 from opendbc.car.car_helpers import interfaces
+from opendbc.car.gm.values import CAR as GM, GMFlags
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
@@ -21,6 +22,10 @@ from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
+
+from openpilot.frogpilot.car.tunes.equinox_gm_tune import EquinoxPedalController
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_catch_up import BASE_FEEDFORWARD, PedalFeedforward
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_pedal_resume import EquinoxPedalResume, EquinoxResponseWait, pedal_is_empty
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -40,7 +45,8 @@ class Controls:
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'frogpilotCarState', 'realfastCarState'], poll='selfdriveState')
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'frogpilotCarState', 'realfastCarState',
+                                   'equinoxCarState'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.steer_limited_by_safety = False
@@ -51,6 +57,14 @@ class Controls:
     self.calibrated_pose: Pose | None = None
 
     self.LoC = LongControl(self.CP)
+
+    # Equinox custom: no integrator windup while the comma pedal comes back after a driver press
+    self.equinox_pedal_resume = None
+    if self.CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.CP.flags & GMFlags.PEDAL_LONG:
+      self.equinox_pedal_resume = EquinoxPedalResume()
+      self.LoC.equinox_feedforward = PedalFeedforward()
+      self.LoC.equinox_response = EquinoxResponseWait()
+
     self.VM = VehicleModel(self.CP)
     self.LaC: LatControl
     if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
@@ -101,6 +115,9 @@ class Controls:
                    self.sm['realfastCarState'].steeringAvailable and (not standstill or self.CP.steerAtStandstill)
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 
+    # Equinox custom: MAIN only pauses the pedal
+    CC.longActive = CC.longActive and not self.sm['equinoxCarState'].equinoxMainPaused
+
     actuators = CC.actuators
     actuators.longControlState = self.LoC.long_control_state
 
@@ -121,7 +138,19 @@ class Controls:
     if self.sm["frogpilotCarState"].pedalFaulted:
       pid_accel_limits = (pid_accel_limits[0], 0.0)
 
-    actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits))
+    # Equinox custom
+    equinox_no_windup = False
+    equinox_pedal_empty = False
+    if self.equinox_pedal_resume is not None:
+      pitch = float(self.calibrated_pose.orientation.xyz[1]) if self.calibrated_pose is not None else 0.
+      pedal_request = EquinoxPedalController.calc_pedal_command(self.LoC.last_output_accel, CS.vEgo)
+      equinox_no_windup = self.equinox_pedal_resume.update(CC.longActive, CS.vEgo, self.sm['carOutput'].actuatorsOutput.gas, pedal_request, DT_CTRL)
+      # with the pedal already empty the integrator has nothing left to take off
+      equinox_pedal_empty = pedal_is_empty(lambda accel: EquinoxPedalController.equinox_slope_pedal(accel, CS.vEgo, pitch), self.LoC.pid.i,
+                                           long_plan.aTarget, BASE_FEEDFORWARD, CS.vEgo)
+
+    actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits,
+                                            equinox_no_windup, equinox_pedal_empty))
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage

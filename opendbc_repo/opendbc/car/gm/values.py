@@ -468,5 +468,9 @@ PEDAL_HELD_CAR.add(CAR.CHEVROLET_TRAX)
 STOCK_CARS[CAR.CADILLAC_XT4_MODIFIED] = CAR.CADILLAC_XT4
 STOCK_CARS[CAR.CHEVROLET_TRAX_MODIFIED] = CAR.CHEVROLET_TRAX
 
+# Equinox custom: a comma pedal on a car without regen. It only coasts when the pedal is let go
+PEDAL_CAR.add(CAR.CHEVROLET_EQUINOX_CC)
+PEDAL_NO_REGEN_CAR = {CAR.CHEVROLET_EQUINOX_CC}
+
 # No drive shows how hard a Volt's own cruise slows it, so openpilot counts on no more than from a gas car's
 GENTLE_CRUISE_CAR = (CC_ONLY_CAR - EV_CAR) | {CAR.CHEVROLET_VOLT_CC}

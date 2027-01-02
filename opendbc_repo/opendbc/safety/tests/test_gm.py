@@ -10,6 +10,7 @@ from opendbc.car.gm.interface import CarInterface
 from opendbc.car.gm.tests.test_gm import VOLT_ASCM_MESSAGES
 from opendbc.car.gm.values import CAR, CC_ONLY_CAR, PEDAL_MAX, GMSafetyFlags
 from opendbc.car.structs import CarParams
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 import opendbc.safety.tests.common as common
 from opendbc.safety.tests.common import CANPackerSafety
 from opendbc.safety.tests.libsafety import libsafety_py
@@ -407,7 +408,7 @@ class TestGmCameraCcLongEVSafety(TestGmCameraCcLongSafety, TestGmEVSafetyBase):
   pass
 
 
-class TestGmCameraNoAccInterceptorSafety(GmInterceptorEVBase, TestGmCameraSafetyBase, TestGmEVSafetyBase):
+class TestGmCameraNoAccInterceptorSafetyBase(GmInterceptorBase, TestGmCameraSafetyBase):
   # 66% of the pedal in each command's own units
   MAX_GAS_COMMAND = 1943
   MAX_GAS_COMMAND2 = 972
@@ -419,7 +420,7 @@ class TestGmCameraNoAccInterceptorSafety(GmInterceptorEVBase, TestGmCameraSafety
 
   MAX_PEDAL = PEDAL_MAX
 
-  SAFETY_PARAM = GMSafetyFlags.EV | GMSafetyFlags.GAS_INTERCEPTOR | GMSafetyFlags.HW_CAM | GMSafetyFlags.NO_ACC
+  SAFETY_PARAM = GMSafetyFlags.GAS_INTERCEPTOR | GMSafetyFlags.HW_CAM | GMSafetyFlags.NO_ACC
 
   def _check_cruise_state_ignored(self, controls_allowed):
     self.safety.set_controls_allowed(controls_allowed)
@@ -458,6 +459,55 @@ class TestGmCameraNoAccInterceptorSafety(GmInterceptorEVBase, TestGmCameraSafety
 
   def test_enable_control_allowed_from_cruise(self):
     self._check_cruise_state_ignored(controls_allowed=False)
+
+
+class TestGmCameraNoAccInterceptorSafety(GmInterceptorEVBase, TestGmCameraNoAccInterceptorSafetyBase, TestGmEVSafetyBase):
+  SAFETY_PARAM = GMSafetyFlags.EV | TestGmCameraNoAccInterceptorSafetyBase.SAFETY_PARAM
+
+
+# Equinox custom: a pedal on a car without regen
+class TestGmCameraNoAccInterceptorNoRegenSafety(TestGmCameraNoAccInterceptorSafetyBase):
+  pass
+
+
+# Equinox custom: the brake pauses longitudinal control and leaves openpilot engaged
+class TestGmEquinoxPedalSafety(TestGmCameraNoAccInterceptorSafetyBase):
+  def setUp(self):
+    super().setUp()
+    self.safety.set_alternative_experience(ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG)
+
+  def _pedal_allowed(self, pedal):
+    _, data, _ = create_gas_interceptor_command(self.packer, pedal, 0)
+    return self._tx(common.make_msg(0, 0x200, 6, data))
+
+  def test_allow_user_brake_at_zero_speed(self):
+    self._check_brake_pauses(speed=0)
+
+  def test_not_allow_user_brake_when_moving(self):
+    self._check_brake_pauses(speed=self.STANDSTILL_THRESHOLD + 1)
+
+  def _check_brake_pauses(self, speed):
+    self._rx(self._vehicle_moving_msg(speed))
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._pedal_allowed(0.3))
+
+    for _ in range(3):
+      self._rx(self._user_brake_msg(1))
+      self.assertTrue(self.safety.get_controls_allowed())
+      self.assertFalse(self._pedal_allowed(0.3))
+      self.assertTrue(self._pedal_allowed(0.))
+      self.assertTrue(self._tx(self._torque_cmd_msg(0)))
+
+    self._rx(self._user_brake_msg(0))
+    self.assertTrue(self.safety.get_controls_allowed())
+    self.assertTrue(self._pedal_allowed(0.3))
+
+  def test_the_brake_does_not_engage(self):
+    self.safety.set_controls_allowed(False)
+    for brake in (1, 0):
+      self._rx(self._user_brake_msg(brake))
+      self.assertFalse(self.safety.get_controls_allowed())
+      self.assertFalse(self._pedal_allowed(0.3))
 
 
 class TestGmCameraNoAccPcmCruiseSafety(TestGmCameraSafety):
@@ -530,10 +580,10 @@ class TestGmSafetyParams(common.SafetyTestBase):
     for param in (GMSafetyFlags.HW_CAM, GMSafetyFlags.EV | GMSafetyFlags.HW_CAM, camera_long, camera_long | GMSafetyFlags.EV):
       self.assertEqual(self._setup_state(param), self._setup_state(param | GMSafetyFlags.NO_ACC_PCM_CRUISE), param)
 
-    # The pedal's flag only changes electric cars without ACC, and cars with it whose ACC commands come from openpilot
+    # The pedal's flag only changes cars without ACC, and cars with it whose ACC commands come from openpilot
     no_acc = GMSafetyFlags.HW_CAM | GMSafetyFlags.NO_ACC
 
-    for param in (0, GMSafetyFlags.EV, GMSafetyFlags.HW_CAM, GMSafetyFlags.EV | GMSafetyFlags.HW_CAM, no_acc, no_acc | GMSafetyFlags.HW_CAM_LONG):
+    for param in (0, GMSafetyFlags.EV, GMSafetyFlags.HW_CAM, GMSafetyFlags.EV | GMSafetyFlags.HW_CAM):
       self.assertEqual(self._setup_state(param), self._setup_state(param | GMSafetyFlags.GAS_INTERCEPTOR), param)
 
     # The Volt's flag only changes electric cars with ACC whose ACC commands come from openpilot, with a pedal

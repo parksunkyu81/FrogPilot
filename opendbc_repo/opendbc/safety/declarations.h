@@ -253,6 +253,10 @@ void safety_heartbeat(bool engaged);
 void safety_heartbeat_check(void);
 void safety_alternative_experience(int alt_exp);
 
+// Equinox custom: a brake press pauses longitudinal control instead of exiting controls.
+// Longitudinal actuation is still refused while the brake is pressed (see get_longitudinal_allowed).
+#define ALT_EXP_BRAKE_PAUSES_LONG 128
+
 typedef enum {
   CHRYSLER_RAM_DT,
   CHRYSLER_RAM_HD,

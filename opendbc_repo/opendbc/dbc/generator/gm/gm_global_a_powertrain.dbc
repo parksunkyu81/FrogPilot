@@ -135,6 +135,7 @@ BO_ 388 PSCMStatus: 8 K43_PSCM
  SG_ PSCMStatusChecksum : 33|10@0+ (1,0) [0|1023] "" XXX
 
 BO_ 417 AcceleratorPedal: 7 XXX
+ SG_ EquinoxDpfRegen : 19|1@0+ (1,0) [0|1] ""  NEO
  SG_ AcceleratorPedal : 55|8@0+ (1,0) [0|0] ""  NEO
 
 BO_ 451 GasAndAcc: 8 XXX
@@ -183,6 +184,8 @@ BO_ 501 ECMPRDNL2: 8 K20_ECM
  SG_ TransmissionState : 48|4@1+ (1,0) [0|7] "" NEO
  SG_ PRNDL2 : 27|4@0+ (1,0) [0|255] "" NEO
  SG_ ManualMode : 41|1@0+ (1,0) [0|1] "" NEO
+ SG_ EquinoxGear : 3|4@0+ (1,0) [0|15] "" NEO
+ SG_ EquinoxGearTarget : 11|4@0+ (1,0) [0|15] "" NEO
 
 BO_ 532 BRAKE_RELATED: 6 XXX
  SG_ UserBrakePressure : 0|9@0+ (1,0) [0|511] "" XXX
@@ -262,10 +265,14 @@ BO_ 967 EVDriveMode: 4 XXX
 BO_ 977 ECMCruiseControl: 8 K20_ECM
  SG_ CruiseActive : 39|1@0+ (1,0) [0|3] "" NEO
  SG_ CruiseSetSpeed : 19|12@0+ (0.0625,0) [0|0] "km/h" NEO
+ SG_ EquinoxFuelCut : 22|1@0+ (1,0) [0|1] "" NEO
 
 BO_ 1001 ECMVehicleSpeed: 8 K20_ECM
  SG_ VehicleSpeed : 7|16@0+ (0.01,0) [0|0] "mph"  NEO
  SG_ VehicleSpeedLeft : 39|16@0+ (0.01,0) [0|0] "mph" NEO
+
+BO_ 1017 EquinoxFuelUsed: 8 K20_ECM
+ SG_ FuelCounter : 15|24@0+ (1,0) [0|16777215] ""  NEO
 
 BO_ 1033 ASCMKeepAlive: 7 NEO
  SG_ ASCMKeepAliveAllZero : 7|56@0+ (1,0) [0|0] ""  NEO
@@ -275,6 +282,9 @@ BO_ 1034 ASCM_40A: 7 K124_ASCM
 BO_ 1217 ECMEngineCoolantTemp: 8 K20_ECM
  SG_ EngineCoolantTemp : 23|8@0+ (1,-40) [0|0] "C"  NEO
 
+BO_ 1233 EquinoxFuelLevel: 8 K20_ECM
+ SG_ FuelLevel : 47|8@0+ (0.392157,0) [0|100] "%"  NEO
+
 BO_ 1249 VIN_Part2: 8 K20_ECM
  SG_ VINPart2 : 7|64@0+ (1,0) [0|0] ""  NEO
 
@@ -283,9 +293,23 @@ BO_ 1296 ASCM_510: 4 K124_ASCM
 BO_ 1300 VIN_Part1: 8 K20_ECM
  SG_ VINPart1 : 7|64@0+ (1,0) [0|0] ""  NEO
 
+BO_ 1322 EquinoxTirePressure: 6 K9_BCM
+ SG_ LFPressureInvalid : 0|1@0+ (1,0) [0|1] ""  NEO
+ SG_ RFPressureInvalid : 1|1@0+ (1,0) [0|1] ""  NEO
+ SG_ LRPressureInvalid : 8|1@0+ (1,0) [0|1] ""  NEO
+ SG_ RRPressureInvalid : 9|1@0+ (1,0) [0|1] ""  NEO
+ SG_ LFPressure : 23|8@0+ (4,0) [0|1020] "kPa"  NEO
+ SG_ LRPressure : 31|8@0+ (4,0) [0|1020] "kPa"  NEO
+ SG_ RFPressure : 39|8@0+ (4,0) [0|1020] "kPa"  NEO
+ SG_ RRPressure : 47|8@0+ (4,0) [0|1020] "kPa"  NEO
+
 BO_ 1912 PSCM_778: 8 K43_PSCM
 
 BO_ 1930 ASCM_78A: 7 K124_ASCM
+
+BO_ 2024 EquinoxEngineDiag: 8 K20_ECM
+ SG_ Header : 7|32@0+ (1,0) [0|4294967295] ""  NEO
+ SG_ Value : 39|8@0+ (1,0) [0|255] ""  NEO
 
 BO_TX_BU_ 384 : K124_ASCM,NEO;
 BO_TX_BU_ 880 : NEO,K124_ASCM;
@@ -310,11 +334,19 @@ CM_ SG_ 190 GasPedalAndAcc "ACC baseline is 62";
 CM_ SG_ 322 LeftBSM "For some cars, this can only be when the blinker is also active";
 CM_ SG_ 322 RightBSM "For some cars, this can only be when the blinker is also active";
 CM_ SG_ 352 ImmobilizerInfo "Non-zero when ignition or accessory mode";
+CM_ SG_ 417 EquinoxDpfRegen "Equinox custom: 1 while the diesel particulate filter regenerates; equals bit 0 of OBD PID 0x8B in the logs of three regenerations";
 CM_ SG_ 451 GasPedalAndAcc2 "ACC baseline is 62";
 CM_ SG_ 481 ACCAlwaysOne "Usually 1 if the car is equipped with ACC";
 CM_ SG_ 562 FrictionBrakeUnavailable "1 when ACC brake control is unavailable. Stays high if brake command messages are blocked for a period of time";
 CM_ SG_ 497 SystemPowerMode "Describes ignition";
 CM_ SG_ 497 SystemBackUpPowerMode "Describes ignition + preconditioning mode, noisy";
+CM_ SG_ 501 EquinoxGear "Equinox custom: the gear the transmission is in (1..), found from engine RPM / speed in 2026-12-15 logs";
+CM_ SG_ 977 EquinoxFuelCut "Equinox custom: no injection while coasting; found by matching FuelCounter standing still in the logs of 5 drives (98 % of the samples)";
+CM_ BO_ 1017 "Equinox custom: fuel used since some start, wraps about every 2 L; found by matching OBD PID 0x9D in the logs, see equinox_trip.py for the scale";
+CM_ BO_ 1233 "Equinox custom: tank level, found by its steady fall over the logs of 14 drives (50 % to 33 %); a full tank not yet seen";
+CM_ BO_ 1322 "Equinox custom: layout taken from Tire_Pressure_Sensors_LS in gm_global_a_lowspeed_1818125.dbc, which the logs fit; wheel order not yet compared with the cluster";
+CM_ BO_ 2024 "Equinox custom: the engine's OBD answers, only there when something asks. Header 0x0462336A: Value is the soot in the particulate filter, % of the level that starts a regeneration";
+CM_ SG_ 501 EquinoxGearTarget "Equinox custom: likely the gear being shifted to; equals EquinoxGear outside a shift";
 CM_ SG_ 501 PRNDL2 "When ManualMode is Active, Value is 13=L1 12=L2 11=L3 ... 5=Full 70kW Paddle Regen Unlocked for Gen2 Bolts 4=L10";
 CM_ SG_ 532 UserBrakePressure "can be lower than other brake position signals when the brakes are pre-filled from ACC braking and the user presses on the brakes. user-only pressure?";
 CM_ SG_ 608 ClusterSpeed "Cluster speed signal seems to match dash on newer cars, but is a lower rate and can be noisier.";

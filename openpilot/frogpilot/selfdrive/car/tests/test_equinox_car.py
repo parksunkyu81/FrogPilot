@@ -1,0 +1,154 @@
+"""Equinox custom: what makes the 2020 Equinox with a comma pedal different from OPGM's pedal cars, which are all electric."""
+from opendbc.car.gm.fingerprints import FALLBACK_FINGERPRINTS
+from opendbc.car.gm.values import CAR, GMFlags, GMSafetyFlags
+from opendbc.car.structs import car
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
+from openpilot.cereal import log
+from openpilot.common.constants import CV
+from openpilot.common.parameterized import parameterized
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.car.cruise import V_CRUISE_INITIAL, VCruiseHelper
+from openpilot.selfdrive.selfdrived.events import ET
+from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD
+
+from openpilot.opgm.selfdrive.car.tests.test_gm import PEDAL_COMMAND_ADDRESS, GMCar, decode, fingerprinted_car, sent_to
+from openpilot.opgm.selfdrive.car.tests.test_gm_cruise import gm_params
+
+EventName = log.OnroadEvent.EventName
+GearShifter = car.CarState.GearShifter
+
+DRIVING = {"accel": 1., "enabled": True, "long_active": True}
+
+
+def equinox(v_ego=15.):
+  equinox_car = GMCar(CAR.CHEVROLET_EQUINOX_CC, pedal=True)
+  equinox_car.v_ego = v_ego
+  return equinox_car
+
+
+def pedal(equinox_car, frames, **controls):
+  sent = [decode(message) for message in sent_to(equinox_car.run(frames, **{**DRIVING, **controls}), PEDAL_COMMAND_ADDRESS)]
+  return [values["GAS_COMMAND"] if values["ENABLE"] else 0. for values in sent]
+
+
+class TestEquinoxParams(OpenpilotTestCase):
+  def test_recognized(self):
+    (fingerprint,) = [f for f in FALLBACK_FINGERPRINTS[CAR.CHEVROLET_EQUINOX_CC] if 512 in f]
+    assert fingerprinted_car(fingerprint) == CAR.CHEVROLET_EQUINOX_CC
+
+  def test_params(self):
+    CP = gm_params(CAR.CHEVROLET_EQUINOX_CC, pedal=True)
+    assert CP.flags & GMFlags.PEDAL_LONG and CP.openpilotLongitudinalControl and not CP.pcmCruise and not CP.dashcamOnly
+    assert CP.safetyConfigs[0].safetyParam == GMSafetyFlags.GAS_INTERCEPTOR | GMSafetyFlags.HW_CAM | GMSafetyFlags.NO_ACC
+    assert list(CP.longitudinalTuning.kiBP) == [0., 3., 6., 35.]
+    assert abs(CP.steerActuatorDelay - 0.1) < 1e-6
+
+  @parameterized.expand([(0., 40, 20), (0., 50, 50), (35., 40, 35)])
+  def test_set_speed_when_engaging(self, kph, setting, expected):
+    helper = VCruiseHelper(gm_params(CAR.CHEVROLET_EQUINOX_CC, pedal=True))
+    helper.initialize_v_cruise(car.CarState(vEgo=kph * CV.KPH_TO_MS), setting)
+    assert helper.v_cruise_kph == expected
+
+  def test_set_speed_of_other_cars(self):
+    helper = VCruiseHelper(gm_params(CAR.CHEVROLET_BOLT_CC, pedal=True))
+    helper.initialize_v_cruise(car.CarState(), V_CRUISE_INITIAL)
+    assert helper.v_cruise_kph == V_CRUISE_INITIAL
+
+
+class TestEquinoxCarState(OpenpilotTestCase):
+  def test_main_only_pauses_the_pedal(self):
+    equinox_car = equinox()
+    for main in (0, 1, 0):
+      equinox_car.set_signals("ECMEngineStatus", CruiseMainOn=main)
+      assert equinox_car.read().cruiseState.available
+      assert equinox_car.CI.CS.equinox_ret.equinoxMainPaused == bool(main)
+
+  def test_auto_hold_is_not_the_park_brake(self):
+    equinox_car = equinox()
+    wheels = ("EBCMWheelSpdFront", ("FLWheelSpd", "FRWheelSpd")), ("EBCMWheelSpdRear", ("RLWheelSpd", "RRWheelSpd"))
+
+    def read(kph, brake):
+      for message, names in wheels:
+        equinox_car.set_signals(message, **dict.fromkeys(names, kph))
+      equinox_car.set_signals("BCMGeneralPlatformStatus", ParkBrakeSwActive=brake)
+      return equinox_car.read().parkingBrake
+
+    equinox_car.CI.CS.equinox_park_brake_prev = True            # as it is before the first message
+    assert read(0., 1)                                          # on since before the start
+    assert not read(0., 0)
+    assert not read(0., 1) and not read(20., 1)                 # came on at a stop, and the pedal lifts it
+    assert equinox_car.CI.CS.equinox_ret.equinoxParkBrake       # the HUD still sees it
+    assert not read(20., 0)
+    assert read(20., 1)                                         # pulled while driving
+
+  def test_can_valid_without_the_hud_messages(self):
+    """Only what the HUD shows may be missing, and no message of an electric car is waited for."""
+    equinox_car = equinox()
+    names = {state.name for parser in equinox_car.CI.can_parsers.values() for state in parser.message_states.values()}
+    assert not names & {"EVDriveMode", "MotorTorque", "DriverTorqueRequest", "EBCMRegenPaddle"}
+
+    hud = ("EquinoxTirePressure", "EquinoxFuelUsed", "EquinoxFuelLevel", "AcceleratorPedal", "EquinoxEngineDiag")
+    frames = equinox_car.bus_frames
+    left_out = {equinox_car.packer.make_can_msg(name, 0, {})[0] for name in hud}
+    equinox_car.bus_frames = lambda: [frame for frame in frames() if frame[0] not in left_out]
+    for _ in range(300):
+      CS = equinox_car.read()
+    assert CS.canValid
+
+  def test_hud_values(self):
+    equinox_car = equinox()
+    equinox_car.set_signals("ECMEngineStatus", EngineRPM=1500)
+    equinox_car.set_signals("ECMPRDNL2", EquinoxGear=4)
+    equinox_car.set_signals("EquinoxTirePressure", LFPressure=240)
+    for _ in range(3):
+      equinox_car.read()
+    ret = equinox_car.CI.CS.equinox_ret
+    assert ret.equinoxEngineRpm == 1500. and ret.equinoxGear == 4 and ret.equinoxTirePressureLF == 240.
+
+
+class TestEquinoxPedal(OpenpilotTestCase):
+  def test_presses_and_lets_go(self):
+    equinox_car = equinox()
+    assert pedal(equinox_car, 100)[-1] > 0.
+    assert equinox_car.actuators_output.gas > 0.                # for the HUD and controlsd
+    assert pedal(equinox_car, 8, accel=-1.)[-1] == 0.
+    assert not any(pedal(equinox(v_ego=0.), 100))
+
+  @parameterized.expand([("ECMEngineStatus", {"BrakePressed": 1}), ("ECMEngineStatus", {"CruiseMainOn": 1}), ("GAS_SENSOR", {"STATE": 1})])
+  def test_paused(self, message, signals):
+    equinox_car = equinox()
+    pedal(equinox_car, 100)
+    equinox_car.set_signals(message, **signals)
+    assert not any(pedal(equinox_car, 100))
+    equinox_car.set_signals(message, **dict.fromkeys(signals, 0))
+    back = pedal(equinox_car, 300)
+    assert 0. == back[0] < back[-1]
+
+  def test_never_over_the_pandas_limit(self):
+    assert max(pedal(equinox(v_ego=35.), 1500, accel=2.)) <= 0.65 * 255. + 1.
+
+
+class TestEquinoxEngagement(OpenpilotTestCase):
+  def events(self, brake_pauses, CS, CS_prev):
+    CP = gm_params(CAR.CHEVROLET_EQUINOX_CC, pedal=True)
+    if brake_pauses:
+      CP.alternativeExperience = ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG
+    selfdrived = SelfdriveD(CP)
+    selfdrived.CS_prev = car.CarState(**CS_prev).as_reader()
+    selfdrived.initialized = True
+    selfdrived.update_events(car.CarState(canValid=True, cruiseState={"available": True}, gearShifter=GearShifter.drive, **CS).as_reader())
+    return selfdrived.events
+
+  @parameterized.expand([(0., False), (20., False), (20., True)])
+  def test_the_brake_only_pauses(self, v_ego, held):
+    CS = {"brakePressed": True, "vEgo": v_ego, "standstill": v_ego == 0.}
+    events = self.events(True, CS, {"brakePressed": held})
+    assert EventName.pedalPressed not in events.names
+    assert events.contains(ET.OVERRIDE_LONGITUDINAL) and not events.contains(ET.USER_DISABLE)
+
+  def test_the_brake_disengages_without_the_flag(self):
+    assert EventName.pedalPressed in self.events(False, {"brakePressed": True, "vEgo": 20.}, {}).names
+
+  def test_drive_is_the_right_gear(self):
+    events = self.events(True, {"vEgo": 20.}, {})
+    assert EventName.wrongGear not in events.names and not events.contains(ET.OVERRIDE_LONGITUDINAL)

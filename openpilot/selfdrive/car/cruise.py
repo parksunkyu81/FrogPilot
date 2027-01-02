@@ -1,7 +1,7 @@
 import math
 import numpy as np
 
-from opendbc.car.gm.values import CC_ONLY_CAR, GMFlags
+from opendbc.car.gm.values import CAR as GM, CC_ONLY_CAR, GMFlags
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
 
@@ -13,6 +13,7 @@ V_CRUISE_MIN = 8
 V_CRUISE_MAX = 145
 V_CRUISE_UNSET = 255
 V_CRUISE_INITIAL = 40
+V_CRUISE_INITIAL_EQUINOX_PEDAL = 20  # Equinox custom: 0.8.14 set speed floor on engage
 IMPERIAL_INCREMENT = round(CV.MPH_TO_KPH, 1)  # round here to avoid rounding errors incrementing set speed
 
 ButtonEvent = car.CarState.ButtonEvent
@@ -41,6 +42,11 @@ class VCruiseHelper:
     self.resume_prev_button = False
 
     self.cc_long = self.CP.carFingerprint in CC_ONLY_CAR and self.CP.flags & GMFlags.CC_LONG
+
+    # Equinox custom
+    self.v_cruise_initial = V_CRUISE_INITIAL
+    if self.CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.CP.flags & GMFlags.PEDAL_LONG:
+      self.v_cruise_initial = V_CRUISE_INITIAL_EQUINOX_PEDAL
 
   @property
   def v_cruise_initialized(self):
@@ -155,6 +161,10 @@ class VCruiseHelper:
     if (self.resume_prev_button or any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents)) and self.v_cruise_initialized:
       self.v_cruise_kph = self.v_cruise_kph_last
     else:
-      self.v_cruise_kph = int(round(np.clip(max(CS.vEgo * CV.MS_TO_KPH, initial_speed), V_CRUISE_INITIAL, V_CRUISE_MAX)))
+      # Equinox custom: the setting's lowest value means no more than the car's own floor
+      if initial_speed <= V_CRUISE_INITIAL:
+        initial_speed = self.v_cruise_initial
+
+      self.v_cruise_kph = int(round(np.clip(max(CS.vEgo * CV.MS_TO_KPH, initial_speed), self.v_cruise_initial, V_CRUISE_MAX)))
 
     self.v_cruise_cluster_kph = self.v_cruise_kph

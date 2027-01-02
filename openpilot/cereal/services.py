@@ -107,6 +107,11 @@ _services.update({
   "realfastCarState": (True, 100., 10),
 })
 
+# Equinox custom
+_services.update({
+  "equinoxCarState": (True, 100., 10),
+})
+
 # FrogPilot variables
 _services.update({
   "frogpilotCarState": (True, 100., 10),

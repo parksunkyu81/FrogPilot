@@ -5,6 +5,8 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N
 from openpilot.common.pid import PIDController
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_catch_up import BASE_FEEDFORWARD
+
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 LongCtrlState = car.CarControl.Actuators.LongControlState
@@ -43,10 +45,21 @@ class LongControl:
                              rate=1 / DT_CTRL)
     self.last_output_accel = 0.0
 
+    # Equinox custom: speed-matched pedal feedforward (equinox_catch_up.py), set by controlsd on that car only
+    self.equinox_feedforward = None
+    # Equinox custom: the integrator waits for the car's answer (equinox_pedal_resume.py), as above
+    self.equinox_response = None
+
   def reset(self):
     self.pid.reset()
 
-  def update(self, active, CS, a_target, should_stop, accel_limits):
+    # Equinox custom
+    if self.equinox_feedforward is not None:
+      self.equinox_feedforward.reset()
+    if self.equinox_response is not None:
+      self.equinox_response.reset()
+
+  def update(self, active, CS, a_target, should_stop, accel_limits, equinox_no_windup=False, equinox_pedal_empty=False):
     """Update longitudinal control. This updates the state machine and runs a PID loop"""
     self.pid.neg_limit = accel_limits[0]
     self.pid.pos_limit = accel_limits[1]
@@ -67,8 +80,18 @@ class LongControl:
 
     else:  # LongCtrlState.pid
       error = a_target - CS.aEgo
+      feedforward = a_target
+
+      # Equinox custom
+      if self.equinox_feedforward is not None:
+        feedforward = a_target * BASE_FEEDFORWARD + self.equinox_feedforward.update(a_target, CS.vEgo, DT_CTRL)
+      if self.equinox_response is not None:
+        error = self.equinox_response.update(a_target, CS.aEgo, CS.vEgo, equinox_no_windup, DT_CTRL)
+
       output_accel = self.pid.update(error, speed=CS.vEgo,
-                                     feedforward=a_target)
+                                     feedforward=feedforward,
+                                     # Equinox custom: see equinox_pedal_resume.py, False elsewhere
+                                     freeze_integrator=(equinox_no_windup and error > 0.) or (equinox_pedal_empty and error < 0.))
 
     self.last_output_accel = np.clip(output_accel, accel_limits[0], accel_limits[1])
     return self.last_output_accel

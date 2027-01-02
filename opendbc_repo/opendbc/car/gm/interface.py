@@ -292,6 +292,12 @@ class CarInterface(CarInterfaceBase):
         ret.longitudinalTuning.kiBP = [0.]
         ret.longitudinalTuning.kiV = [0.]
 
+        # Equinox custom: the integrator behind equinox_gm_tune.py's pedal, whose feedforward is equinox_catch_up.py's
+        if candidate == CAR.CHEVROLET_EQUINOX_CC:
+          ret.longitudinalTuning.kiBP = [0., 3., 6., 35.]
+          ret.longitudinalTuning.kiV = [0.125, 0.175, 0.225, 0.33]
+          ret.steerActuatorDelay = 0.1
+
       if candidate == CAR.CHEVROLET_VOLT:
         # openpilot sends the Volt's own ACC commands through the camera harness, under the ASCM Volt's gas, regen, and brake limits
         ret.dashcamOnly = False

@@ -6,9 +6,10 @@ import threading
 import openpilot.cereal.messaging as messaging
 
 from openpilot.cereal import log
-from opendbc.car.gm.values import CC_ONLY_CAR, GMFlags
+from opendbc.car.gm.values import CC_ONLY_CAR, PEDAL_NO_REGEN_CAR, GMFlags
 from opendbc.car.structs import car
 from opendbc.car.toyota.values import ToyotaFlags
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient
 
@@ -161,7 +162,7 @@ class SelfdriveD:
     self.cc_long_fcw = False
 
     self.cc_long = self.CP.carFingerprint in CC_ONLY_CAR and self.CP.flags & GMFlags.CC_LONG
-    self.pedal_long = self.CP.carFingerprint in CC_ONLY_CAR and self.CP.flags & GMFlags.PEDAL_LONG
+    self.pedal_long = self.CP.carFingerprint in CC_ONLY_CAR - PEDAL_NO_REGEN_CAR and self.CP.flags & GMFlags.PEDAL_LONG
 
     set_offroad_alert("Offroad_PedalLong", not self.CP.passive and self.pedal_long and not self.params.get_bool("PedalLongNoticeDismissed"))
 
@@ -318,9 +319,12 @@ class SelfdriveD:
           # body always wants to enable
           self.events.add(EventName.pcmEnable)
 
+      # Equinox custom: with brake pause the brake overrides longitudinal instead of disengaging
+      brake_pauses_long = bool(self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG)
+
       # Disable on rising edge of accelerator or brake. Also disable on brake when speed > 0
       if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator) or \
-        (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or \
+        (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill) and not brake_pauses_long) or \
         (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill)):
         self.events.add(EventName.pedalPressed)
 

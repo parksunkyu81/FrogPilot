@@ -18,9 +18,10 @@ from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.chrysler.values import ChryslerFlags
-from opendbc.car.gm.values import CC_ONLY_CAR, GMFlags
+from opendbc.car.gm.values import CAR as GM, CC_ONLY_CAR, PEDAL_NO_REGEN_CAR, GMFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from opendbc.car.toyota.values import ToyotaFlags
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 
@@ -71,7 +72,7 @@ class Car:
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
     self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'frogpilotToggles'])
-    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'opgmCarState', 'realfastCarState'])
+    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'opgmCarState', 'realfastCarState', 'equinoxCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
 
@@ -161,6 +162,10 @@ class Car:
       safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
       self.CP.safetyConfigs = [safety_config]
 
+    # Equinox custom: on the pedal Equinox a brake press pauses longitudinal instead of disengaging
+    if not self.CP.passive and self.CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.CP.flags & GMFlags.PEDAL_LONG:
+      self.CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG
+
     # Write previous route's CarParams
     prev_cp = self.params.get("CarParamsPersistent")
     if prev_cp is not None:
@@ -189,7 +194,7 @@ class Car:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # OPGM variables
-    self.pedal_long = self.CP.carFingerprint in CC_ONLY_CAR and self.CP.flags & GMFlags.PEDAL_LONG
+    self.pedal_long = self.CP.carFingerprint in CC_ONLY_CAR - PEDAL_NO_REGEN_CAR and self.CP.flags & GMFlags.PEDAL_LONG
 
     # RealFast variables
     self.newer_eps = self.CP.brand == "chrysler" and self.CP.flags & ChryslerFlags.RAM_1500_NEWER_EPS
@@ -268,6 +273,13 @@ class Car:
       realfast_send.realfastCarState.minSteerSpeed = self.CI.CS.min_steer_speed
       realfast_send.realfastCarState.steeringAvailable = self.CI.CS.steering_available
       self.pm.send("realfastCarState", realfast_send)
+
+    # Equinox custom
+    if self.CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC:
+      equinox_send = messaging.new_message("equinoxCarState")
+      equinox_send.valid = CS.canValid
+      equinox_send.equinoxCarState = self.CI.CS.equinox_ret
+      self.pm.send("equinoxCarState", equinox_send)
 
     # FrogPilot variables
     fpcs_send = messaging.new_message("frogpilotCarState")

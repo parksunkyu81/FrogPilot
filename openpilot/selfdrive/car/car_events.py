@@ -6,6 +6,7 @@ from opendbc.car.gm.carcontroller import hands_back_to_slow, ignores_gas, taps_p
 from opendbc.car.gm.values import GMFlags
 from opendbc.car.interfaces import MAX_CTRL_SPEED
 from opendbc.car.toyota.values import ToyotaFlags
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 from openpilot.common.constants import CV
 from openpilot.selfdrive.selfdrived.events import Events
@@ -192,6 +193,9 @@ class CarEvents:
     if CS.brakePressed and CS.standstill:
       events.add(EventName.preEnableStandstill)
     if CS.gasPressed:
+      events.add(EventName.gasPressedOverride)
+    # Equinox custom: the brake pauses longitudinal, as the gas does
+    if CS.brakePressed and self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG:
       events.add(EventName.gasPressedOverride)
     if CS.vehicleSensorsInvalid:
       events.add(EventName.vehicleSensorsInvalid)
