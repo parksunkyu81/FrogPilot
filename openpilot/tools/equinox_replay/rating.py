@@ -109,7 +109,7 @@ _fetching = threading.Lock()
 
 def fetch(host):
   """Takes them from the comma 3. True: something is new. Without an answer everything stays as it is."""
-  cmd = f'[ "$(cat /data/params/d/IsOnroad 2>/dev/null)" = 1 ] || cat /data/log/equinox/{RATINGS} 2>/dev/null; true'
+  cmd = f"{device.PARKED} && cat /data/log/equinox/{RATINGS} 2>/dev/null; true"
   try:
     text = subprocess.run([*device.ssh(host), cmd], stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=True, creationflags=device.NO_WINDOW).stdout
   except (OSError, subprocess.SubprocessError, device.DeviceError):

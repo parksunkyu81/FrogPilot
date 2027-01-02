@@ -232,7 +232,7 @@ class Sync:
     if self.stopping.is_set():
       raise Stopped
     want, got = {f"{seg}/{name}": (seg, name, n) for seg, name, n in files}, set()
-    cmd = f'[ "$(cat /data/params/d/IsOnroad 2>/dev/null)" = 1 ] && exit {DRIVING}; cd {DEVICE_LOGS} && nice -n 19 tar cf - {" ".join(want)}'
+    cmd = f'{device.PARKED} || exit {DRIVING}; cd {DEVICE_LOGS} && nice -n 19 tar cf - {" ".join(want)}'
     proc = self.process = subprocess.Popen([*device.ssh(host), cmd], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                            creationflags=device.NO_WINDOW)
     try:

@@ -21,7 +21,9 @@ USER, _, HOME = DEVICE.rpartition("@")
 USER = USER or "comma"
 SAVED = os.path.join(CACHE, "device.json")
 KNOWN = CACHE.replace("\\", "/") + "/known_hosts"
-ASK = "cat /sys/firmware/devicetree/base/model 2>/dev/null | tr -d '\\0'; echo; cat /data/params/d/IsOnroad 2>/dev/null"
+# True in the comma 3's shell only when it says that the car is off. openpilot 1.0 has no IsOnroad any more; without an answer the car counts as driven.
+PARKED = '[ "$(cat /data/params/d/IsOffroad 2>/dev/null)" = 1 ]'
+ASK = f"cat /sys/firmware/devicetree/base/model 2>/dev/null | tr -d '\\0'; echo; {PARKED} && echo 0 || echo 1"
 
 
 class DeviceError(Exception):

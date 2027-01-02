@@ -505,7 +505,7 @@ def text(path):
   try:
     with open(path, encoding="utf8", errors="replace") as f: return f.read()
   except OSError: return ""
-if text(P + "/IsOnroad").strip() == "1": print(json.dumps({"driving": True})); sys.exit()
+if text(P + "/IsOffroad").strip() != "1": print(json.dumps({"driving": True})); sys.exit()
 names = {"corners": "turn_memory_corners.jsonl", "log": "turn_memory.jsonl", "log1": "turn_memory.jsonl.1", "auto": "auto_switch.json"}
 at = lambda n: [os.path.getmtime(D + "/" + n), os.path.getsize(D + "/" + n)] if os.path.exists(D + "/" + n) else None
 stamp = [*map(at, names.values()), text(P + "/EquinoxTurnMemory").strip()]
