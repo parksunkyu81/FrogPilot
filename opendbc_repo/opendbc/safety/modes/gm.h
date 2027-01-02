@@ -106,6 +106,12 @@ static void gm_rx_hook(const CANPacket_t *msg) {
     }
   }
 
+  // Equinox custom: MAIN only pauses the pedal (carstate.py), so with a pedal and no ACC always on lateral does not wait for it
+  if (msg_matches(msg, 0xC9U, 0U)) {
+    const bool main_ignored = safety_setup.gm_gas_interceptor && safety_setup.gm_no_acc;
+    safety.acc_main_on = main_ignored || GET_BIT(msg, 29U);
+  }
+
   // A loose push rod can turn the ECM's brake flag on by itself, so the Volts with a pedal or the harness at the ASCM, the only modes that list
   // 0xF1, read the brake module's pedal position, at 8 as stock reads the ECM's
   if (msg_matches(msg, 0xF1U, 0U)) {

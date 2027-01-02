@@ -202,6 +202,42 @@ SECTIONS: list[dict] = [
           },
         ],
       },
+      # Equinox custom
+      {
+        "button": tr_noop("STEERING"),
+        "rows": [
+          {
+            "description": tr_noop(
+              "<b>openpilot keeps steering even when it does not control the gas, so it still holds your lane while you work the pedals.</b><br><br>" +
+              "On this car it steers from the moment you start to drive. Steer, or use your turn signal to change lanes, as when openpilot is engaged. " +
+              "Driver monitoring stays on the whole time, and steering stops when it finds you too distracted.<br><br>" +
+              "Keep your hands on the wheel: braking does not turn the steering off."
+            ),
+            "key": "AlwaysOnLateral",
+            "kind": "toggle",
+            "needs_restart": True,
+            "rows": [
+              {
+                "description": tr_noop(
+                  '<b>Pause "Always On Lateral" while you hold the brake below the speed you set, except at a full stop.</b><br><br>' +
+                  "Steering picks back up as soon as you let go of the brake. With this off, it keeps steering while you brake.<br><br>" +
+                  "Default: Off."
+                ),
+                "key": "PauseAOLOnBrake",
+                "kind": "number",
+                "maximum": 99,
+                "metric_unit": " km/h",
+                "minimum": 0,
+                "step": 1,
+                "title": tr_noop("Pause on Brake Press Below"),
+                "unit": " mph",
+                "zero_text": tr_noop("Off"),
+              },
+            ],
+            "title": tr_noop("Always On Lateral"),
+          },
+        ],
+      },
     ],
     "title": tr_noop("Driving Controls"),
   },

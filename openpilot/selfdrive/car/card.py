@@ -8,6 +8,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
 from opendbc.car.structs import car
 
+from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
@@ -26,6 +27,7 @@ from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 
 from openpilot.frogpilot.common import frogpilot_toggles_reader, frogpilot_utilities, frogpilot_variables
+from openpilot.frogpilot.selfdrive.car.equinox_always_on_lateral import EquinoxAlwaysOnLateral
 
 REPLAY = "REPLAY" in os.environ
 
@@ -71,7 +73,8 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'frogpilotToggles', 'equinoxPlan'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'frogpilotToggles', 'equinoxPlan',
+                                   'frogpilotOnroadEvents', 'selfdriveState'])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'opgmCarState', 'realfastCarState', 'equinoxCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
@@ -166,6 +169,9 @@ class Car:
     if not self.CP.passive and self.CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC and self.CP.flags & GMFlags.PEDAL_LONG:
       self.CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG
 
+      if self.params.get("AlwaysOnLateral", return_default=True):
+        self.CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.ALWAYS_ON_LATERAL
+
     # Write previous route's CarParams
     prev_cp = self.params.get("CarParamsPersistent")
     if prev_cp is not None:
@@ -198,6 +204,8 @@ class Car:
 
     # Equinox custom
     self.equinox_pedal = getattr(self.CI.CC, "equinox_pedal", None)
+    always_on_lateral = self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALWAYS_ON_LATERAL
+    self.equinox_lateral = EquinoxAlwaysOnLateral() if always_on_lateral else None
 
     # RealFast variables
     self.newer_eps = self.CP.brand == "chrysler" and self.CP.flags & ChryslerFlags.RAM_1500_NEWER_EPS
@@ -285,6 +293,13 @@ class Car:
       if self.equinox_pedal is not None:
         equinox_send.equinoxCarState.equinoxEbHolding = self.equinox_pedal.equinox_eb_holding
         equinox_send.equinoxCarState.equinoxStandstillLaunchFailed = self.equinox_pedal.equinox_ss_gave_up
+      if self.equinox_lateral is not None:
+        toggles = self.frogpilot_toggles
+        pause_speed = getattr(toggles, "always_on_lateral_pause_on_brake_speed", 0) * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS)
+        self.equinox_lateral.update(CS, self.sm, self.CP.safetyConfigs[-1].safetyModel, getattr(toggles, "always_on_lateral", False), pause_speed)
+        equinox_send.equinoxCarState.equinoxLateralAllowed = self.equinox_lateral.allowed
+        equinox_send.equinoxCarState.equinoxLateralActive = self.equinox_lateral.active
+        equinox_send.equinoxCarState.equinoxLateralWaiting = self.equinox_lateral.waiting
       self.pm.send("equinoxCarState", equinox_send)
 
     # FrogPilot variables

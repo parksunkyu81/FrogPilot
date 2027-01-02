@@ -1132,7 +1132,7 @@ class SafetyTest(SafetyTestBase):
                                               'TestGmCameraLongitudinalInterceptorSafety', 'TestGmCameraNoAccEVSafety',
                                               'TestGmCameraNoAccInterceptorSafety', 'TestGmCameraNoAccPcmCruiseSafety', 'TestGmCameraNoAccSafety',
                                               # Equinox custom
-                                              'TestGmCameraNoAccInterceptorNoRegenSafety', 'TestGmEquinoxPedalSafety'}):
+                                              'TestGmCameraNoAccInterceptorNoRegenSafety', 'TestGmEquinoxPedalSafety', 'TestGmEquinoxAlwaysOnLateralSafety'}):
               continue
             if attr.startswith('TestFord') and current_test.startswith('TestFord'):
               continue

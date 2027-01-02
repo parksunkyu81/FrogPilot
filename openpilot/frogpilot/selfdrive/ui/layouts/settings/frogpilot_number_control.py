@@ -35,7 +35,8 @@ class FrogPilotNumberControl(ItemAction):
 
     self._key = row["key"]
     self._names = [tr(name) for name in row.get("names", [])]  # Equinox custom: shown in place of the numbers from 0
-    self._unit = tr(row.get("unit", ""))
+    unit = row["metric_unit"] if "metric_unit" in row and params.get_bool("IsMetric") else row.get("unit", "")
+    self._unit = tr(unit)
     self._warning = tr(row.get("warning", ""))
     self._zero_text = tr(row.get("zero_text", ""))
 

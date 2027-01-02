@@ -59,6 +59,7 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
       regenLimited @8;
       steeringOnly @9;
       equinoxStandstillLaunchFailed @10;
+      equinoxLateralWaiting @11;
     }
   }
 }
@@ -146,4 +147,7 @@ struct EquinoxCarState @0xa4f1eb3323f5f582 {
   equinoxDpfSoot @13 :UInt8;  # %, 0 none
   equinoxEbHolding @14 :Bool;  # engine braking holds the comma pedal under the request, not just switched on
   equinoxStandstillLaunchFailed @15 :Bool;  # the start from a stop gave up: the car did not move in 3 s
+  equinoxLateralAllowed @16 :Bool;  # always on lateral may steer, even if something pauses it now
+  equinoxLateralActive @17 :Bool;  # ... and nothing pauses it
+  equinoxLateralWaiting @18 :Bool;  # after CAN was lost: steering waits for the driver to engage
 }

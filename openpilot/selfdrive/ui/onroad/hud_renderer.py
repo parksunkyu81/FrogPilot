@@ -122,7 +122,7 @@ class HudRenderer(Widget):
       set_speed_color = COLORS.WHITE
       if ui_state.status == UIStatus.ENGAGED:
         max_color = COLORS.ENGAGED
-      elif ui_state.status == UIStatus.DISENGAGED:
+      elif ui_state.status in (UIStatus.DISENGAGED, UIStatus.EQUINOX_LATERAL):
         max_color = COLORS.DISENGAGED
       elif ui_state.status == UIStatus.OVERRIDE:
         max_color = COLORS.OVERRIDE

@@ -469,7 +469,7 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="card",
-    pubs=["pandaStates", "carControl", "onroadEvents", "can", "frogpilotToggles", "equinoxPlan"],
+    pubs=["pandaStates", "carControl", "onroadEvents", "can", "frogpilotToggles", "equinoxPlan", "frogpilotOnroadEvents", "selfdriveState"],
     subs=["sendcan", "carState", "carParams", "carOutput", "radarTracks"],
     ignore=["logMonoTime", "carState.cumLagMs"],
     init_callback=card_fingerprint_callback,
@@ -507,7 +507,7 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="dmonitoringd",
-    pubs=["driverStateV2", "extrinsicsCalibration", "carState", "modelV2", "selfdriveState"],
+    pubs=["driverStateV2", "extrinsicsCalibration", "carState", "modelV2", "selfdriveState", "equinoxCarState"],
     subs=["driverMonitoringState"],
     ignore=["logMonoTime"],
     should_recv_callback=MessageBasedRcvCallback("driverStateV2"),

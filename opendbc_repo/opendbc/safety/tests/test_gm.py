@@ -510,6 +510,71 @@ class TestGmEquinoxPedalSafety(TestGmCameraNoAccInterceptorSafetyBase):
       self.assertFalse(self._pedal_allowed(0.3))
 
 
+# Equinox custom: steering stays allowed while openpilot is not engaged
+class TestGmEquinoxAlwaysOnLateralSafety(TestGmEquinoxPedalSafety):
+  def setUp(self):
+    super().setUp()
+    self.safety.set_alternative_experience(ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG | ALTERNATIVE_EXPERIENCE.ALWAYS_ON_LATERAL)
+
+  def _main_msg(self, main):
+    return self.packer.make_can_msg_safety("ECMEngineStatus", 0, {"CruiseMainOn": main})
+
+  def _steers(self, torque=None):
+    self._set_prev_torque(0)
+    return self._tx(self._torque_cmd_msg(self.MAX_RATE_UP if torque is None else torque))
+
+  def test_steers_without_controls_whatever_main_says(self):
+    self.safety.set_controls_allowed(False)
+    self.assertFalse(self._steers())  # nothing was received yet
+    for main in (0, 1, 0):
+      self._rx(self._main_msg(main))
+      self.assertTrue(self._steers())
+      self.assertFalse(self.safety.get_controls_allowed())
+      self.assertFalse(self.safety.get_longitudinal_allowed())
+      self.assertFalse(self._pedal_allowed(0.3))
+
+  def test_steers_through_the_brake(self):
+    self._rx(self._vehicle_moving_msg(self.STANDSTILL_THRESHOLD + 1))
+    self._rx(self._main_msg(0))
+    self.safety.set_controls_allowed(False)
+    self._rx(self._user_brake_msg(1))
+    self.assertTrue(self._steers())
+    self.assertFalse(self._pedal_allowed(0.3))
+
+  def test_not_without_the_experience(self):
+    for experience in (ALTERNATIVE_EXPERIENCE.DEFAULT, ALTERNATIVE_EXPERIENCE.BRAKE_PAUSES_LONG):
+      self.safety.set_alternative_experience(experience)
+      self.safety.set_controls_allowed(False)
+      self._rx(self._main_msg(1))
+      self.assertFalse(self._steers())
+
+  def test_torque_limits_without_controls(self):
+    self._rx(self._main_msg(0))
+    self.safety.set_controls_allowed(False)
+    self.assertFalse(self._steers(self.MAX_RATE_UP + 1))
+    self._set_prev_torque(self.MAX_TORQUE_LOOKUP[1][0])
+    self.assertTrue(self._tx(self._torque_cmd_msg(self.MAX_TORQUE_LOOKUP[1][0])))
+    self._set_prev_torque(self.MAX_TORQUE_LOOKUP[1][0])
+    self.assertFalse(self._tx(self._torque_cmd_msg(self.MAX_TORQUE_LOOKUP[1][0] + 1)))
+
+  def test_not_with_lost_messages(self):
+    self._rx(self._main_msg(0))
+    self.safety.set_controls_allowed(False)
+    self.assertTrue(self._steers())
+    self.safety.set_timer(int(2e6))
+    self.safety.safety_tick()
+    self.assertFalse(self._steers())
+
+  # steering no longer depends on controls
+  def test_steer_safety_check(self):
+    self._rx(self._main_msg(0))
+    for enabled in (False, True):
+      for torque in range(-int(self.MAX_TORQUE_LOOKUP[1][0] * 1.5), int(self.MAX_TORQUE_LOOKUP[1][0] * 1.5)):
+        self.safety.set_controls_allowed(enabled)
+        self._set_prev_torque(torque)
+        self.assertEqual(abs(torque) <= self.MAX_TORQUE_LOOKUP[1][0], self._tx(self._torque_cmd_msg(torque)))
+
+
 class TestGmCameraNoAccPcmCruiseSafety(TestGmCameraSafety):
   BUTTONS_BUS = 0
 

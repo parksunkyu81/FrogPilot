@@ -152,3 +152,18 @@ class TestEquinoxEngagement(OpenpilotTestCase):
   def test_drive_is_the_right_gear(self):
     events = self.events(True, {"vEgo": 20.}, {})
     assert EventName.wrongGear not in events.names and not events.contains(ET.OVERRIDE_LONGITUDINAL)
+
+
+class TestEquinoxSteeringOnly(OpenpilotTestCase):
+  def test_steers_without_being_engaged(self):
+    equinox_car = equinox()
+    loopback, torques = [], []
+    for _ in range(300):
+      equinox_car.nanos += 10_000_000
+      equinox_car.CI.update([(equinox_car.nanos, equinox_car.bus_frames() + loopback)])
+      CC = car.CarControl.new_message(latActive=True, actuators={"torque": 0.2})
+      _, sends = equinox_car.CI.apply(CC.as_reader(), equinox_car.nanos)
+      loopback = [(address, data, 128) for address, data, bus in sends if address == 0x180 and bus == 0]
+      torques += [int.from_bytes(data[:2], "big") & 0x7FF for _, data, _ in loopback]
+      assert not any(address == PEDAL_COMMAND_ADDRESS and any(data[:4]) for address, data, _ in sends)
+    assert torques[0] == 0 and torques[-1] == round(0.2 * equinox_car.CI.CC.params.STEER_MAX)

@@ -11,6 +11,8 @@ from openpilot.common.params import Params
 from openpilot.common.stat_live import RunningStatFilter
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 
+from openpilot.frogpilot.selfdrive.car.equinox_always_on_lateral import is_monitored
+
 AlertLevel = log.DriverMonitoringState.AlertLevel
 MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 
@@ -509,6 +511,8 @@ class DriverMonitoring:
     else:
       car_speed = sm['carState'].vEgo
       enabled = sm['selfdriveState'].enabled
+      # Equinox custom
+      enabled |= is_monitored(sm['equinoxCarState'], sm['carState'].gearShifter, self.lockout_active)
       wrong_gear = sm['carState'].gearShifter not in (car.CarState.GearShifter.drive, car.CarState.GearShifter.low)
       lowspeed = car_speed < self.settings._ALERT_MIN_SPEED
       driver_engaged = sm['carState'].steeringPressed or sm['carState'].gasPressed

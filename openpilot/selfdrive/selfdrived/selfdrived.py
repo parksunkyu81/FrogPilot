@@ -90,7 +90,7 @@ class SelfdriveD:
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
     ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'frogpilotCarState', 'lateralManeuverPlan', 'opgmCarState', 'realfastCarState',
-              'equinoxCarState']
+                                                       'equinoxCarState']
     if SIMULATION:
       ignore += ['cabinCameraState', 'managerState']
     if REPLAY:
@@ -344,6 +344,8 @@ class SelfdriveD:
       # Equinox custom: the start from a stop gave up; ask for the gas until the driver presses it, brakes, or the car moves
       if self.enabled and self.sm["equinoxCarState"].equinoxStandstillLaunchFailed and not CS.gasPressed:
         self.frogpilot_events.add(FrogPilotEventName.equinoxStandstillLaunchFailed)
+      if self.sm["equinoxCarState"].equinoxLateralWaiting:
+        self.frogpilot_events.add(FrogPilotEventName.equinoxLateralWaiting)
 
     # Create events for temperature, disk space, and memory
     if self.sm['deviceState'].thermalStatus >= ThermalStatus.overheated:
@@ -689,7 +691,7 @@ class SelfdriveD:
     CS = self.data_sample()
     self.update_events(CS)
     if not self.CP.passive and self.initialized:
-      self.enabled, self.active = self.state_machine.update(self.combined_events)
+      self.enabled, self.active = self.state_machine.update(self.combined_events, self.sm["equinoxCarState"].equinoxLateralActive)
     self.update_alerts(CS)
 
     self.publish_selfdriveState(CS)

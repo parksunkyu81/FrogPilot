@@ -34,6 +34,7 @@ class UIStatus(Enum):
   DISENGAGED = "disengaged"
   ENGAGED = "engaged"
   OVERRIDE = "override"
+  EQUINOX_LATERAL = "equinox_lateral"  # Equinox custom: always on lateral steers, openpilot is not engaged
 
 
 class ChestnutState(Enum):
@@ -88,6 +89,9 @@ class UIState:
 
         # FrogPilot variables
         "frogpilotToggles",
+
+        # Equinox custom
+        "equinoxCarState",
       ]
     )
 
@@ -248,6 +252,9 @@ class UIState:
         self.status = UIStatus.OVERRIDE
       else:
         self.status = UIStatus.ENGAGED if ss.enabled else UIStatus.DISENGAGED
+        # Equinox custom: only on the big screen, the small one's colors do not know it
+        if not ss.enabled and self.sm["equinoxCarState"].equinoxLateralActive and HARDWARE.get_device_type() != "mici":
+          self.status = UIStatus.EQUINOX_LATERAL
 
     # Check for engagement state changes
     if self.engaged != self._engaged_prev:

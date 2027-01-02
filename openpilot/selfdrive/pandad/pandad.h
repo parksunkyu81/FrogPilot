@@ -7,6 +7,12 @@
 
 void pandad_main_thread(std::string serial);
 
+// Equinox custom: with always on lateral, the panda also sounds its siren when openpilot goes away while it only steers.
+// Not while the panda still has controls allowed: then it has to notice that openpilot is not engaged.
+inline bool equinox_heartbeat_engaged(bool engaged, bool always_on_lateral, bool controls_allowed) {
+  return engaged || (always_on_lateral && !controls_allowed);
+}
+
 class PandaSafety {
 public:
   PandaSafety(Panda *panda) : panda_(panda) {}

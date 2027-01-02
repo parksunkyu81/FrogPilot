@@ -357,7 +357,7 @@ void pandad_run(Panda *panda) {
   std::thread send_thread(can_send_thread, panda, fake_send);
 
   RateKeeper rk("pandad", 100);
-  SubMaster sm({"selfdriveState", "deviceState"});
+  SubMaster sm({"selfdriveState", "deviceState", "equinoxCarState", "pandaStates"});
   PubMaster pm({"can", "pandaStates", "peripheralState"});
   PandaSafety panda_safety(panda);
   bool engaged = false;
@@ -384,6 +384,15 @@ void pandad_run(Panda *panda) {
     if (rk.frame() % 10 == 0) {
       sm.update(0);
       engaged = sm.allAliveAndValid({"selfdriveState"}) && sm["selfdriveState"].getSelfdriveState().getEnabled();
+
+      // Equinox custom
+      const bool always_on_lateral = sm.allAliveAndValid({"equinoxCarState"}) && sm["equinoxCarState"].getEquinoxCarState().getEquinoxLateralActive();
+      bool controls_allowed = false;
+      for (const cereal::PandaState::Reader &panda_state : sm["pandaStates"].getPandaStates()) {
+        controls_allowed |= panda_state.getControlsAllowed();
+      }
+      engaged = equinox_heartbeat_engaged(engaged, always_on_lateral, controls_allowed);
+
       if (sm.updated("deviceState")) {
         is_onroad = sm["deviceState"].getDeviceState().getStarted();
       }

@@ -257,6 +257,9 @@ void safety_alternative_experience(int alt_exp);
 // Longitudinal actuation is still refused while the brake is pressed (see get_longitudinal_allowed).
 #define ALT_EXP_BRAKE_PAUSES_LONG 128
 
+// Equinox custom: steering torque is allowed without controls while the car's cruise main is on (see get_lateral_allowed)
+#define ALT_EXP_ALWAYS_ON_LATERAL 32
+
 typedef enum {
   CHRYSLER_RAM_DT,
   CHRYSLER_RAM_HD,

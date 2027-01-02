@@ -48,6 +48,12 @@ def is_pedal_equinox(CP):
 
 
 SETTINGS: dict[str, dict] = {
+  "AlwaysOnLateral": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
   "CustomThemes": {
     "cars": None,
     "parent": None,
@@ -113,6 +119,12 @@ SETTINGS: dict[str, dict] = {
     "parent": "DeviceManagement",
     "stock_value": False,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "PauseAOLOnBrake": {
+    "cars": is_pedal_equinox,
+    "parent": "AlwaysOnLateral",
+    "stock_value": 0,
+    "tuning_level": TUNING_LEVELS["STANDARD"],
   },
   "PickedCar": {
     "cars": lambda CP: CP.brand == "mock" or CP.fingerprintSource == car.CarParams.FingerprintSource.fixed,
@@ -222,6 +234,8 @@ def compute_toggles(params):
   toggles["lock_doors_timer"] = settings.get_value("LockDoorsTimer")
 
   # Equinox custom
+  toggles["always_on_lateral"] = settings.get_value("AlwaysOnLateral")
+  toggles["always_on_lateral_pause_on_brake_speed"] = settings.get_value("PauseAOLOnBrake")
   toggles["equinox_engine_brake"] = settings.get_value("EquinoxEngineBrakeLevel")
   toggles["equinox_launch_boost"] = settings.get_value("EquinoxLaunchBoost")
   toggles["equinox_pedal_level"] = settings.get_value("EquinoxPedalLevel")

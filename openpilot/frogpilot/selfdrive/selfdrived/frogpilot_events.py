@@ -118,6 +118,11 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.PERMANENT: NoEntryAlert("The car's cruise is on. You steer and brake.", alert_text_1="openpilot does not steer this car yet", keep_title=True),
   },
 
+  # Equinox custom
+  EventName.equinoxLateralWaiting: {
+    ET.PERMANENT: NormalPermanentAlert("Always On Lateral Isn't Active Yet", "Engage to start steering", priority=Priority.LOWEST),
+  },
+
   # Equinox custom: in the bottom band, so that it does not cover the road ahead
   EventName.equinoxStandstillLaunchFailed: {
     ET.WARNING: Alert(

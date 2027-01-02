@@ -25,6 +25,7 @@ BORDER_COLORS = {
   UIStatus.DISENGAGED: rl.Color(0x12, 0x28, 0x39, 0xFF),  # Blue for disengaged state
   UIStatus.OVERRIDE: rl.Color(0x89, 0x92, 0x8D, 0xFF),  # Gray for override state
   UIStatus.ENGAGED: rl.Color(0x16, 0x7F, 0x40, 0xFF),  # Green for engaged state
+  UIStatus.EQUINOX_LATERAL: rl.Color(0x0A, 0xBA, 0xB5, 0xFF),  # Equinox custom: turquoise while only steering
 }
 
 WIDE_CAM_MAX_SPEED = 5.0  # m/s (11 mph)
@@ -116,7 +117,7 @@ class AugmentedRoadView(CameraView):
   def _draw_border(self, rect: rl.Rectangle):
     rl.draw_rectangle_lines_ex(rect, UI_BORDER_SIZE, rl.BLACK)
     border_roundness = 0.12
-    if ui_state.status == UIStatus.ENGAGED and ui_state.too_slow_to_steer:
+    if ui_state.status in (UIStatus.ENGAGED, UIStatus.EQUINOX_LATERAL) and ui_state.too_slow_to_steer:
       border_color = BORDER_COLORS[UIStatus.OVERRIDE]
     else:
       border_color = BORDER_COLORS.get(ui_state.status, BORDER_COLORS[UIStatus.DISENGAGED])
