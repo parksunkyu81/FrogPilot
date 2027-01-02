@@ -1,10 +1,13 @@
 """The lane guide (equinox_atc.AtcLaneGuide): one lane voice for each instruction, and never over "○○ 감속"."""
 from types import SimpleNamespace
 
+from opendbc.car.structs import car
 from openpilot.frogpilot.common.tests import equinox_cases as pytest
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_atc as atc
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_turn_memory as tm
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_desire import BLINKER_LEFT, BLINKER_RIGHT
+
+GearShifter = car.CarState.GearShifter
 
 DT = .05
 LANE, TURN = atc.PROMPT_MANUAL, atc.PROMPT_TURN
@@ -58,7 +61,7 @@ def slowing(slow_from, v=25., until=60.):
   while d > until:
     sm = Messages(equinoxNavi=SimpleNamespace(atcType="fork right", atcDesiredSpeed=60. if d <= slow_from else 0., atcTargetSpeed=40., atcTargetTurnInfo=2,
                                               atcTargetDist=d, xDistToTurn=d, xTurnInfo=0, turnMemoryStart=0, turnMemoryDist=0.),
-                  carState=SimpleNamespace(leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=False), modelV2=md,
+                  carState=SimpleNamespace(gearShifter=GearShifter.drive, leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=False), modelV2=md,
                   equinoxModel=SimpleNamespace(equinoxLaneChangeHoldReason=0, equinoxAutoLaneChangePending=False, equinoxTurnLatched=0))
     sm.recv_time = {"equinoxNavi": t}
     a.update(sm, t, v, 0., True, SimpleNamespace(equinox_atc=2, equinox_lane_change=True, equinox_turn_memory=0, equinox_turn_desire=True))
@@ -112,7 +115,7 @@ def test_only_the_setting_on_says_it(mode, known):
   sm = Messages(equinoxNavi=SimpleNamespace(atcType="turn right", atcDesiredSpeed=0., atcTargetSpeed=0., atcTargetTurnInfo=2, atcTargetDist=50.,
                                             xDistToTurn=50.,
                                             xTurnInfo=2, turnMemoryStart=0, turnMemoryDist=30.),
-                carState=SimpleNamespace(leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=False), modelV2=md,
+                carState=SimpleNamespace(gearShifter=GearShifter.drive, leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=False), modelV2=md,
                 equinoxModel=SimpleNamespace(equinoxLaneChangeHoldReason=0, equinoxAutoLaneChangePending=False, equinoxTurnLatched=0))
   sm.recv_time = {"equinoxNavi": 10.}
   a, plan = atc.EquinoxAtc(), SimpleNamespace()
@@ -124,7 +127,8 @@ def test_only_the_setting_on_says_it(mode, known):
 
 # *** a remembered corner without a navigation turn ***
 
-def alone(way, v=8., side=BLINKER_LEFT, memory=2, steers=True, nav=("none", 0., 0), slow_until=-1., changing_until=-1., turned_at=None, a=None, t=10.):
+def alone(way, v=8., side=BLINKER_LEFT, memory=2, steers=True, nav=("none", 0., 0), slow_until=-1., changing_until=-1., turned_at=None, a=None, t=10.,
+          gear=GearShifter.drive):
   """way: metres to the corner, frame by frame, None without it (the blinker is off, or there is none).
   Returns [(t, prompt, plan kind, voice asked)] and the guide."""
   line = lambda y: SimpleNamespace(y=[y] * 33)
@@ -136,7 +140,8 @@ def alone(way, v=8., side=BLINKER_LEFT, memory=2, steers=True, nav=("none", 0., 
     code = 0 if left is None else (4 if left < 20. else 6) + side
     sm = Messages(equinoxNavi=SimpleNamespace(atcType=nav[0], atcDesiredSpeed=0., atcTargetSpeed=0., atcTargetTurnInfo=0, atcTargetDist=0., xDistToTurn=nav[1],
                                               xTurnInfo=nav[2], turnMemoryStart=code, turnMemoryDist=left or 0.),
-                  carState=SimpleNamespace(leftBlinker=side == BLINKER_LEFT, rightBlinker=side == BLINKER_RIGHT, leftBlindspot=False, rightBlindspot=False),
+                  carState=SimpleNamespace(gearShifter=gear, leftBlinker=side == BLINKER_LEFT, rightBlinker=side == BLINKER_RIGHT, leftBlindspot=False,
+                                           rightBlindspot=False),
                   modelV2=md, equinoxModel=SimpleNamespace(equinoxLaneChangeHoldReason=0, equinoxAutoLaneChangePending=False,
                                                            equinoxTurnLatched=side if made else 0))
     sm.recv_time = {"equinoxNavi": t}
@@ -213,6 +218,28 @@ def test_the_navigations_turn_is_not_said_again():
   run, _ = alone(down(22., 0.), side=BLINKER_RIGHT, a=a, t=first[-1][0] + DT)
   assert not begins(run)
   run, _ = alone([None] * round((a.lane_guide.REARM_S + .5) / DT) + down(40.), side=BLINKER_RIGHT, a=a, t=run[-1][0] + DT)
+  assert len(begins(run)) == 1
+
+
+@pytest.mark.parametrize("gear", [GearShifter.park, GearShifter.reverse, GearShifter.neutral])
+@pytest.mark.parametrize("way, nav, kind", [([None], ("turn left", 20., 1), 2), ([12.], ("none", 0., 0), atc.KNOWN_ALONE_ID)])
+def test_a_parked_car_keeps_the_prompt_for_the_drive(gear, way, nav, kind):
+  """Nothing is shown or heard in P: the turn just after the start was told to nobody (00000071 83 s, its turn at 113 s)."""
+  a = atc.EquinoxAtc()
+  parked, _ = alone(way * 200, v=0., nav=nav, a=a, gear=gear)
+  assert not begins(parked) and not any(voice for *_, voice in parked)
+  run, _ = alone(way * 200, v=0., nav=nav, a=a, t=parked[-1][0] + DT)
+  assert begins(run) == [run[0][0]] and run[0][2] == kind and run[0][3]
+
+
+def test_a_prompt_told_before_parking_is_not_told_again():
+  a, nav = atc.EquinoxAtc(), ("turn left", 20., 1)
+  first, _ = alone([None] * 20, v=0., nav=nav, a=a)
+  parked, _ = alone([None] * 200, v=0., nav=nav, a=a, t=first[-1][0] + DT, gear=GearShifter.park)
+  run, _ = alone([None] * 200, v=0., nav=nav, a=a, t=parked[-1][0] + DT)
+  assert first[0][3] and not begins(run)
+  gone, _ = alone([None] * round((a.lane_guide.REARM_S + .5) / DT), v=0., a=a, t=run[-1][0] + DT, gear=GearShifter.park)
+  run, _ = alone([None] * 20, v=0., nav=nav, a=a, t=gone[-1][0] + DT)
   assert len(begins(run)) == 1
 
 

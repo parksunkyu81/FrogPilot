@@ -133,7 +133,8 @@ class _Sub(dict):
 
 def _car(r):
   return SimpleNamespace(vEgo=float(r[0]), aEgo=float(r[1]), steeringAngleDeg=float(r[2]), steeringTorque=float(r[3]), steeringPressed=bool(r[4]),
-                         leftBlinker=bool(r[5]), rightBlinker=bool(r[6]), leftBlindspot=bool(r[7]), rightBlindspot=bool(r[8]), vEgoCluster=float(r[9]))
+                         leftBlinker=bool(r[5]), rightBlinker=bool(r[6]), leftBlindspot=bool(r[7]), rightBlindspot=bool(r[8]), vEgoCluster=float(r[9]),
+                         gearShifter="drive")       # the inputs do not hold the gear
 
 
 def _int(x):

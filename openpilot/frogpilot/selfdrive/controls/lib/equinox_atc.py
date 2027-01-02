@@ -22,6 +22,7 @@ from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 
+from openpilot.frogpilot.selfdrive.car.equinox_always_on_lateral import NON_DRIVING_GEARS
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_desire import BLINKER_LEFT, BLINKER_NONE, BLINKER_RIGHT, SideState
 
 LaneChangeState = log.LaneChangeState
@@ -177,8 +178,9 @@ class AtcLaneGuide:
   def trigger_m(self, v_ego, fork=False):
     return min(self.PROMPT_MAX_M, max(self.FORK_PROMPT_MIN_M if fork else self.PROMPT_MIN_M, v_ego * self.PROMPT_AHEAD_S))
 
-  def update(self, atc_type, dist_m, v_ego, left_blinker, right_blinker, dt=DT_MDL, md=None, turn_info=0, other_voice=False, known_m=0.):
-    """known_m: metres to where the car began this turn before, 0 for a corner it does not know."""
+  def update(self, atc_type, dist_m, v_ego, left_blinker, right_blinker, dt=DT_MDL, md=None, turn_info=0, other_voice=False, known_m=0., parked=False):
+    """known_m: metres to where the car began this turn before, 0 for a corner it does not know.
+    parked: nothing can be shown or heard, so an instruction keeps its one prompt for when the car drives."""
     in_instruction = atc_type.startswith(ATC_LEFT_TYPES + ATC_RIGHT_TYPES)
     room_ok = self._geometry(md) if (md is not None and in_instruction) else False
     want = BLINKER_NONE
@@ -206,6 +208,8 @@ class AtcLaneGuide:
       self.prompt = BLINKER_NONE
     self.last_want = want
     self.last_dist = float(dist_m)
+    if parked and self.prompt == BLINKER_NONE:
+      return self.prompt
     is_turn = turn_info in (1, 2) or atc_type.startswith(("turn left", "turn right", "atc left", "atc right"))
     self.live_auto = self._tap_moves(want, v_ego, room_ok) and not is_turn
     at_known = 0. < known_m <= max(TURN_PROMPT_M, KNOWN_PROMPT_M + KNOWN_PROMPT_S * v_ego)
@@ -384,6 +388,7 @@ class EquinoxAtc:
       guide.end_prompt()
       return
     cs = sm["carState"]
+    parked = cs.gearShifter in NON_DRIVING_GEARS
     atc_type = str(navi.atcType)
     md = sm["modelV2"]
     remembers = frogpilot_toggles.equinox_turn_memory == 2
@@ -391,7 +396,7 @@ class EquinoxAtc:
     prompt = guide.update(atc_type, float(navi.xDistToTurn), v_ego, cs.leftBlinker, cs.rightBlinker,
                           md=md, turn_info=int(navi.xTurnInfo),
                           other_voice=self.now - self.slow_voice_t < SLOW_VOICE_LONG_S,
-                          known_m=float(navi.turnMemoryDist) if remembers and int(navi.turnMemoryStart) not in MEMORY_ALONE else 0.)
+                          known_m=float(navi.turnMemoryDist) if remembers and int(navi.turnMemoryStart) not in MEMORY_ALONE else 0., parked=parked)
     spoken = guide.kind != PROMPT_TURN or guide.known and guide.t < LANE_VOICE_S
     if prompt != BLINKER_NONE and spoken and guide.state["voice"] and self.now - self.lane_voice_t > LANE_VOICE_LONG_S:
       self.lane_voice_t = self.now
@@ -403,7 +408,7 @@ class EquinoxAtc:
     if prompt != BLINKER_NONE:
       guide.alone = False                # the navigation's own
     else:
-      hold = lc_changing or self.now - self.slow_voice_t < SLOW_VOICE_LONG_S or self.now - self.lane_voice_t < LANE_VOICE_LONG_S
+      hold = parked or lc_changing or self.now - self.slow_voice_t < SLOW_VOICE_LONG_S or self.now - self.lane_voice_t < LANE_VOICE_LONG_S
       prompt = guide.without_navigation(alone, float(navi.turnMemoryDist), v_ego, hold, int(fpm.equinoxTurnLatched) == alone)
       if prompt != BLINKER_NONE and guide.alone_t == 0.:
         self.lane_voice_t = self.now
