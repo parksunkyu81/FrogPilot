@@ -7,6 +7,8 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.system.ui.lib.multilang import multilang
 
 FONT = os.path.join(BASEDIR, "openpilot/frogpilot/selfdrive/assets/fonts/NotoSansKR-Bold.otf")   # has every letter
+# openpilot's NotoSansCJKkr-Regular has only the letters of openpilot's translations. This one has the 2,350 common syllables at the same size
+REGULAR_FONT = os.path.join(BASEDIR, "openpilot/frogpilot/selfdrive/assets/fonts/NotoSansKR-Regular.ttf")
 
 # comma's alerts
 TEXTS = {

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from importlib.resources import as_file, files
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE, PC
-from openpilot.system.ui.lib.multilang import FONT_FALLBACK_LANGUAGES, TRANSLATIONS_DIR, multilang
+from openpilot.system.ui.lib.multilang import EQUINOX_KO_FILE, FONT_FALLBACK_LANGUAGES, TRANSLATIONS_DIR, multilang
 from openpilot.common.realtime import Ratekeeper
 
 if TYPE_CHECKING:
@@ -687,11 +687,12 @@ class GuiApplication:
         chars.update(map(chr, RAISED_THAI_MARKS.values()))
       # Equinox custom
       if language == "ko":
-        from openpilot.frogpilot.selfdrive.ui.equinox_alert_ko import LETTERS
-        chars.update(LETTERS)
+        from openpilot.frogpilot.selfdrive.ui.equinox_alert_ko import LETTERS, REGULAR_FONT
+        chars.update(LETTERS, EQUINOX_KO_FILE.read_text(encoding="utf-8"))
       codepoints = sorted(map(ord, chars))
       with as_file(FONT_DIR) as fspath:
-        font = rl.load_font_ex((fspath / NOTO_FONTS[language]).as_posix(), 48,
+        # Equinox custom: REGULAR_FONT
+        font = rl.load_font_ex(REGULAR_FONT if language == "ko" else (fspath / NOTO_FONTS[language]).as_posix(), 48,
                                codepoints, len(codepoints))
       rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
       self._fallback_fonts[language] = font

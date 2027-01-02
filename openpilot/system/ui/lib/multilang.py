@@ -2,6 +2,7 @@ from importlib.resources import files
 import json
 import os
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.swaglog import cloudlog
@@ -18,6 +19,7 @@ SYSTEM_UI_DIR = os.path.join(BASEDIR, "openpilot/system", "ui")
 UI_DIR = files("openpilot.selfdrive.ui")
 TRANSLATIONS_DIR = UI_DIR.joinpath("translations")
 LANGUAGES_FILE = TRANSLATIONS_DIR.joinpath("languages.json")
+EQUINOX_KO_FILE = Path(BASEDIR, "openpilot/frogpilot/selfdrive/ui/equinox_ko.po")  # Equinox custom: the settings added for the Equinox
 
 FONT_FALLBACK_LANGUAGES = [
   "th",
@@ -177,6 +179,9 @@ class Multilang:
     try:
       po_path = TRANSLATIONS_DIR.joinpath(f'app_{self._language}.po')
       self._translations, self._plurals = load_translations(po_path)
+      # Equinox custom
+      if self._language == "ko":
+        self._translations |= load_translations(EQUINOX_KO_FILE)[0]
       self._plural_selector = PLURAL_SELECTORS.get(self._language, lambda n: 0)
       cloudlog.debug(f"Loaded translations for language: {self._language}")
     except FileNotFoundError:

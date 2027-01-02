@@ -268,7 +268,7 @@ SECTIONS: list[dict] = [
                 "description": tr_noop(
                   "<b>Slow down for the speed cameras, section enforcement, and speed bumps the phone reports.</b><br><br>" +
                   "Before a camera the car lets off the gas so that it passes at 95% of the limit, and it holds that inside a section. " +
-                  "It takes speed bumps at 20 km/h. This car does not brake by itself, so downhill you may have to."
+                  "It takes speed bumps at 30 km/h. This car does not brake by itself, so downhill you may have to."
                 ),
                 "key": "EquinoxCamera",
                 "kind": "toggle",
@@ -527,7 +527,7 @@ SECTIONS: list[dict] = [
             "minimum": 0,
             "step": 1,
             "title": tr_noop("Fuel Price Per Liter"),
-            "unit": " won",
+            "unit": tr_noop(" won"),
             "zero_text": tr_noop("Not Set"),
           },
         ],

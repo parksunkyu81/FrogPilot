@@ -1,0 +1,266 @@
+# Equinox custom: the Korean of the settings added for the Equinox. multilang.py reads it after app_ko.po, which stays as FrogPilot has it.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ko\n"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid " won"
+msgstr "원"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Below this speed a lane change always waits for your push on the wheel.</b><br><br>Default: 30 km/h."
+msgstr "<b>이 속도보다 느리면 항상 운전자가 핸들을 밀어야 차선 변경을 시작합니다.</b><br><br>기본값: 30 km/h."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Bring the car slowly to the middle of its lane.</b><br><br>This car keeps a little to the left. From 45 km/h openpilot measures that and moves over within about 20 seconds, by up to 7 cm with \"Half\" and up to 26 cm with \"On\". It waits while you steer, signal, or cannot see both lines.<br><br>Default: Half."
+msgstr "<b>차를 차선 가운데로 천천히 옮깁니다.</b><br><br>이 차는 약간 왼쪽으로 치우쳐 달립니다. 45 km/h부터 openpilot이 치우친 정도를 측정해 약 20초에 걸쳐 옮기며, “절반”은 최대 7 cm, “켜짐”은 최대 26 cm까지 옮깁니다. 운전자가 조향하거나, 방향지시등을 켜거나, 양쪽 차선이 모두 보이지 않으면 기다립니다.<br><br>기본값: 절반."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Change lanes on the turn signal alone, without a push on the wheel.</b><br><br>It starts after a second when there is room. Check that the lane is clear before you signal.<br><br>Default: Off."
+msgstr "<b>핸들을 밀지 않아도 방향지시등만으로 차선을 변경합니다.</b><br><br>공간이 있으면 1초 후에 시작합니다. 방향지시등을 켜기 전에 옆 차선이 비어 있는지 확인하세요.<br><br>기본값: 꺼짐."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Connect to the TmapNDA app on your phone.</b><br><br>It tells openpilot about the speed cameras and turns ahead, draws your route on the driving screen, and says when you are on a motorway, for \"AUTO\" in \"Comma Pedal Level\". Pick what to use in \"MANAGE\".<br><br>When the phone is lost during a drive, your device looks for it on the other Wi-Fi networks you linked it on before."
+msgstr "<b>휴대폰의 TmapNDA 앱에 연결합니다.</b><br><br>앞에 있는 단속 카메라와 회전 지점을 openpilot에 알려 주고, 주행 화면에 경로를 표시하며, “콤마 페달 단계”의 “AUTO”에 필요한 고속도로 주행 여부도 알려 줍니다. 사용할 기능은 “관리”에서 선택하세요.<br><br>주행 중에 휴대폰 연결이 끊기면, 이전에 휴대폰과 연결했던 다른 Wi-Fi 네트워크에서 휴대폰을 찾습니다."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Ease off the comma pedal early when you are likely to brake, so engine braking does part of the work.</b><br><br>It works in D from 25 km/h, when the driving model and the car ahead suggest that you will brake within about 3 seconds. \"Relaxed\" only stops adding speed, \"Balanced\" also eases the pedal by up to 35%, and \"Active\" by up to 50%. It never takes the pedal fully off, and lets go when you press a pedal or the car ahead pulls away.<br><br>The brake lights do not come on, and braking is still yours. When off, it only keeps a log.<br><br>Default: Off."
+msgstr "<b>곧 브레이크를 밟을 것 같으면 콤마 페달을 미리 줄여, 엔진 브레이크로 속도를 일부 줄입니다.</b><br><br>D 기어로 25 km/h 이상일 때, 주행 모델과 앞차의 움직임으로 보아 약 3초 안에 브레이크를 밟을 것 같으면 작동합니다. “편안한”은 더 가속하지 않기만 하고, “균형”은 페달을 최대 35%까지, “적극적”은 최대 50%까지 줄입니다. 페달을 완전히 떼지는 않으며, 운전자가 페달을 밟거나 앞차가 멀어지면 중단합니다.<br><br>브레이크등은 켜지지 않으며, 브레이크는 여전히 운전자가 밟아야 합니다. 꺼 두면 기록만 합니다.<br><br>기본값: 꺼짐."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Follow the phone's route at turns, forks, U-turns, and the destination.</b><br><br>\"Lanes\" tells you once which lane to move to, and your turn signal starts the lane change or turn. The car never moves over by itself. It needs \"Smart Lane Changes and Turns\". \"Slow\" lets off the gas so that the car arrives at the speed of the turn.<br><br>Default: Off."
+msgstr "<b>회전, 갈림길, 유턴, 목적지에서 휴대폰의 경로를 따릅니다.</b><br><br>“차선”은 어느 차선으로 가야 하는지 한 번 알려 주며, 방향지시등을 켜면 차선 변경이나 회전을 시작합니다. 차가 저절로 차선을 바꾸는 일은 없습니다. “스마트 차선 변경 및 회전”이 필요합니다. “감속”은 회전에 맞는 속도로 도착하도록 미리 가속을 줄입니다.<br><br>기본값: 꺼짐."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>How far your device's lens is to the right of the middle of the car.</b> Lane Centering Correction uses it. Use a minus for the left.<br><br>Default: 0 cm."
+msgstr "<b>장치의 렌즈가 차의 중앙에서 오른쪽으로 얼마나 떨어져 있는지 입력합니다.</b> “차선 중앙 보정”에서 사용합니다. 왼쪽에 있으면 마이너스 값으로 입력하세요.<br><br>기본값: 0 cm."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>How hard the car slows before a camera.</b><br><br>\"Auto\" goes by how well this car coasts, as learned while openpilot drives. A lower number starts further out.<br><br>Default: Auto."
+msgstr "<b>단속 카메라 앞에서 속도를 줄이는 세기입니다.</b><br><br>“자동”은 openpilot이 주행하는 동안 학습한 이 차의 감속 특성에 맞춥니다. 값이 작을수록 더 멀리서부터 속도를 줄입니다.<br><br>기본값: 자동."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>How hard the car slows before a turn.</b><br><br>\"Auto\" goes by how well this car coasts, as learned while openpilot drives. A lower number starts further out.<br><br>Default: Auto."
+msgstr "<b>회전하기 전에 속도를 줄이는 세기입니다.</b><br><br>“자동”은 openpilot이 주행하는 동안 학습한 이 차의 감속 특성에 맞춥니다. 값이 작을수록 더 멀리서부터 속도를 줄입니다.<br><br>기본값: 자동."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>How hard the comma pedal accelerates, tuned for this Equinox.</b><br><br>\"LOW\" is gentle, \"MID\" is the everyday setting, and \"HIGH\" is firmer. \"AUTO\" starts at MID, or at HIGH on a motorway from 60 km/h. It steps up when you press the gas while openpilot accelerates, or down when you tap the brake. It knows the motorway from \"TmapNDA Phone Link\".<br><br>Default: MID."
+msgstr "<b>콤마 페달의 가속 세기를 선택합니다. 이 이쿼녹스에 맞춰 조정되어 있습니다.</b><br><br>“LOW”는 부드럽고, “MID”는 평소에 쓰는 설정이며, “HIGH”는 더 강합니다. “AUTO”는 MID로 시작하고, 고속도로에서 60 km/h 이상이면 HIGH로 시작합니다. openpilot이 가속하는 중에 가속 페달을 밟으면 한 단계 올라가고, 브레이크를 짧게 밟으면 한 단계 내려갑니다. 고속도로인지는 “TmapNDA 휴대폰 연결”로 확인합니다.<br><br>기본값: MID."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>How long before the turn the car should already be at its speed.</b><br><br>Default: 3 s."
+msgstr "<b>회전하기 몇 초 전에 회전 속도까지 줄여 둘지 선택합니다.</b><br><br>기본값: 3초."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Lane changes and turns made for this car.</b><br><br>Lane changes work from 10 km/h. They wait for room on that side, away from walls and cars in your blind spot, and at low speed for your push on the wheel. In a turn the wheel does not push back against you, and with the turn signal on it helps the more you push.<br><br>With this off, openpilot changes lanes as it does on other cars."
+msgstr "<b>이 차에 맞춘 차선 변경과 회전 기능입니다.</b><br><br>차선 변경은 10 km/h부터 작동합니다. 벽이나 사각지대의 차량이 없고 옆에 공간이 생길 때까지 기다립니다. 저속에서는 운전자가 핸들을 밀어 줄 때까지 기다립니다. 회전할 때는 핸들이 운전자의 조작에 맞서지 않으며, 방향지시등이 켜져 있으면 핸들을 세게 밀수록 더 많이 도와줍니다.<br><br>이 설정을 끄면 openpilot이 다른 차량에서와 같은 방식으로 차선을 변경합니다."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>No strong pull right after you let go of the brake.</b><br><br>From 25 km/h, with no car close ahead, the speed is held for 1 second, and for up to 5 seconds while the driving model expects the car to get slower. Then acceleration comes back gradually. On an open road the car also speeds up less while you are likely to brake soon.<br><br>It never slows the car, and ends at once when you press a pedal."
+msgstr "<b>브레이크에서 발을 뗀 직후에 급하게 가속하지 않습니다.</b><br><br>25 km/h 이상이고 가까운 앞차가 없으면 1초 동안 속도를 유지하며, 주행 모델이 감속을 예상하는 동안에는 최대 5초까지 유지합니다. 그 후 서서히 다시 가속합니다. 앞이 비어 있는 길에서도 곧 브레이크를 밟을 것 같으면 덜 가속합니다.<br><br>차의 속도를 줄이지는 않으며, 페달을 밟으면 즉시 끝납니다."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Pause \"Always On Lateral\" while you hold the brake below the speed you set, except at a full stop.</b><br><br>Steering picks back up as soon as you let go of the brake. With this off, it keeps steering while you brake.<br><br>Default: Off."
+msgstr "<b>설정한 속도보다 느릴 때 브레이크를 밟고 있으면 “항상 조향 유지”를 일시 중지합니다. 완전히 멈췄을 때는 제외됩니다.</b><br><br>브레이크에서 발을 떼면 바로 조향을 다시 시작합니다. 이 설정을 끄면 브레이크를 밟는 동안에도 조향을 계속합니다.<br><br>기본값: 꺼짐."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Pull away briskly when the car ahead starts moving in stop-and-go traffic.</b><br><br>From 1 to 25 km/h the pedal gets a push sized by how fast the car ahead is pulling away, and the gap shortens for the launch. It stops at once when you brake, the car ahead stops again, or you close in on it. openpilot only starts the car from a standstill with \"From a Stop\" on, in \"MANAGE\"."
+msgstr "<b>막히는 길에서 앞차가 움직이기 시작하면 바로 따라 출발합니다.</b><br><br>1~25 km/h에서 앞차가 멀어지는 속도에 맞춰 페달을 더 밟고, 출발하는 동안 차간 거리를 줄입니다. 브레이크를 밟거나, 앞차가 다시 멈추거나, 앞차와 가까워지면 즉시 중단합니다. 완전히 멈춘 상태에서는 “관리”의 “정지 상태에서 출발”을 켜야 openpilot이 차를 출발시킵니다."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Remember the cameras you passed, for when the phone tells of none.</b><br><br>\"On\" slows down for them only while the link or its camera data is gone. \"Log Only\" learns and compares itself with the phone. \"Auto\" turns itself on once enough cameras were right, and back when too many are wrong. The places stay on this device.<br><br>Default: Auto."
+msgstr "<b>지나온 단속 카메라를 기억해 두었다가, 휴대폰이 카메라를 알려 주지 않을 때 사용합니다.</b><br><br>“켜짐”은 휴대폰 연결이나 카메라 정보가 끊긴 동안에만 기억한 카메라에 맞춰 속도를 줄입니다. “기록만”은 카메라를 기억하고 휴대폰 정보와 비교만 합니다. “자동”은 충분히 많은 카메라가 맞으면 저절로 켜지고, 맞지 않는 카메라가 너무 많으면 다시 꺼집니다. 기억한 장소는 이 장치에만 저장됩니다.<br><br>기본값: 자동."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Remember where you brake on the roads you drive often, so engine braking starts there earlier.</b><br><br>It counts the places where you braked on most of at least two earlier drives, when the driving model sees some chance of it too. It needs \"Comma Pedal Engine Braking\" and GPS, and works in D from 25 km/h.<br><br>\"Log Only\" learns and writes down what it would have done, and \"On\" uses it. \"Auto\" begins as \"Log Only\", turns itself on once enough places were right, and goes back when you press the gas against it too often. It only changes with the car off, and tells you at the next start.<br><br>The places stay on this device. Braking is still yours.<br><br>Default: Auto."
+msgstr "<b>자주 다니는 길에서 브레이크를 밟는 곳을 기억해, 그곳에서 엔진 브레이크를 더 일찍 시작합니다.</b><br><br>이전에 두 번 이상 지나면서 대부분 브레이크를 밟았던 곳 가운데, 주행 모델도 감속 가능성이 있다고 보는 곳에서 작동합니다. “콤마 페달 엔진 브레이크”와 GPS가 필요하며, D 기어로 25 km/h 이상일 때 작동합니다.<br><br>“기록만”은 장소를 기억하고 작동했을 상황을 기록만 하며, “켜짐”은 실제로 사용합니다. “자동”은 “기록만”으로 시작해 충분히 많은 곳이 맞으면 저절로 켜지고, 작동 중에 운전자가 가속 페달을 너무 자주 밟으면 다시 “기록만”으로 돌아갑니다. 이 전환은 차량 전원이 꺼져 있을 때만 이루어지며, 다음에 시동을 걸 때 알려 줍니다.<br><br>기억한 장소는 이 장치에만 저장됩니다. 브레이크는 여전히 운전자가 밟아야 합니다.<br><br>기본값: 자동."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Remember, corner by corner, where the car really begins to turn.</b><br><br>\"On\" starts the turn there, even if the navigation says it is further away or has no turn, and only with your turn signal on. Push the wheel back and that corner is forgotten. \"Log Only\" just learns. \"Auto\" turns itself on once enough corners were right, and back when they no longer are. The places stay on this device.<br><br>Default: Auto."
+msgstr "<b>차가 실제로 회전을 시작하는 위치를 회전하는 곳마다 기억합니다.</b><br><br>“켜짐”은 내비게이션에서 회전 지점이 더 멀다고 하거나 회전 안내가 없어도 기억한 위치에서 회전을 시작하며, 방향지시등이 켜져 있을 때만 작동합니다. 핸들을 반대로 밀면 그곳의 기억을 지웁니다. “기록만”은 위치를 기억하기만 합니다. “자동”은 충분히 많은 곳이 맞으면 저절로 켜지고, 더 이상 맞지 않으면 다시 꺼집니다. 기억한 장소는 이 장치에만 저장됩니다.<br><br>기본값: 자동."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Say so when the car ahead left 2 seconds ago and you still stand.</b>"
+msgstr "<b>앞차가 출발하고 2초가 지나도 내 차가 멈춰 있으면 음성으로 알려 줍니다.</b>"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Say so when the light you stopped for turns green.</b><br><br>It goes by the driving model, which can be wrong, so look at the light yourself. With your turn signal on it stays quiet."
+msgstr "<b>신호 대기 중에 신호등이 초록불로 바뀌면 음성으로 알려 줍니다.</b><br><br>주행 모델의 판단이므로 맞지 않을 수 있습니다. 신호등을 직접 확인하세요. 방향지시등이 켜져 있으면 알리지 않습니다."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Slow down for the speed cameras, section enforcement, and speed bumps the phone reports.</b><br><br>Before a camera the car lets off the gas so that it passes at 95% of the limit, and it holds that inside a section. It takes speed bumps at 30 km/h. This car does not brake by itself, so downhill you may have to."
+msgstr "<b>휴대폰이 알려 주는 과속 단속 카메라, 구간 단속, 과속방지턱에 맞춰 속도를 줄입니다.</b><br><br>카메라 앞에서는 제한 속도의 95%로 지나가도록 미리 가속을 줄이고, 단속 구간 안에서는 그 속도를 유지합니다. 과속방지턱은 30 km/h로 지나갑니다. 이 차는 스스로 브레이크를 밟지 않으므로, 내리막길에서는 직접 밟아야 할 수 있습니다."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Start the car from a stop when the car ahead pulls away.</b><br><br>It only does so when the car that stopped in front of you pulls away and the driving model agrees. It is made not to start at the front of a queue, when the driving model plans to stop, or with your foot on a pedal. The driving model can be wrong about a red light or someone crossing, so be ready to brake.<br><br>If the car has not moved 3 seconds after the pedal goes out, it lets go and you start with the gas as before."
+msgstr "<b>앞차가 출발하면 멈춰 있던 차를 출발시킵니다.</b><br><br>내 차 앞에 멈췄던 차가 출발하고 주행 모델도 출발해도 된다고 판단할 때만 작동합니다. 맨 앞에서 신호를 기다릴 때, 주행 모델이 정지하려고 할 때, 운전자가 페달을 밟고 있을 때는 출발하지 않도록 되어 있습니다. 주행 모델이 빨간불이나 길을 건너는 사람을 잘못 판단할 수 있으므로, 언제든지 브레이크를 밟을 수 있게 준비하세요.<br><br>페달이 작동하고 3초가 지나도 차가 움직이지 않으면 중단하며, 이때는 이전처럼 가속 페달을 밟아 출발하면 됩니다."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>Steer into junction turns below 30 km/h when your turn signal is on.</b><br><br>It begins when the road opens on that side or you start to turn the wheel. The steering often has too little force for the whole turn and is off below 10 km/h, so keep your hands on the wheel. Pushing against the turn ends it.<br><br>With this off, the turns are only logged.<br><br>Default: Off."
+msgstr "<b>30 km/h 미만에서 방향지시등을 켜면 교차로에서 회전하도록 조향합니다.</b><br><br>회전하는 쪽으로 길이 열리거나 운전자가 핸들을 돌리기 시작하면 작동합니다. 조향하는 힘이 부족해 끝까지 회전하지 못할 때가 많고 10 km/h 미만에서는 조향이 꺼지므로, 핸들에 손을 올려 두세요. 핸들을 회전 반대쪽으로 밀면 끝납니다.<br><br>이 설정을 끄면 회전을 기록만 합니다.<br><br>기본값: 꺼짐."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>The driving screen of this Equinox.</b><br><br>It shows the pedal, gear, filter, tires, cameras, turns, and the car ahead, and a summary of the drive when you shift into park. Turn it off for openpilot's own screen."
+msgstr "<b>이 이쿼녹스 전용 주행 화면입니다.</b><br><br>페달, 기어, 필터, 타이어, 단속 카메라, 회전 안내, 앞차를 표시하며, 기어를 P로 바꾸면 주행 요약을 보여 줍니다. openpilot의 기본 화면을 사용하려면 끄세요."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>The speed for turns at junctions.</b><br><br>Lower gives the steering more time for a sharp corner.<br><br>Default: 15 km/h."
+msgstr "<b>교차로에서 회전할 때의 속도입니다.</b><br><br>속도를 낮추면 급한 코너에서 조향할 시간이 더 많아집니다.<br><br>기본값: 15 km/h."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>What you pay for a liter of fuel, in won.</b><br><br>The summary shown when you shift into park uses it to work out what the drive cost. Leave it at 0 to show no cost."
+msgstr "<b>연료 1리터의 가격을 원 단위로 입력합니다.</b><br><br>기어를 P로 바꿀 때 나오는 주행 요약에서 연료비를 계산하는 데 사용합니다. 0으로 두면 연료비를 표시하지 않습니다."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "<b>openpilot keeps steering even when it does not control the gas, so it still holds your lane while you work the pedals.</b><br><br>On this car it steers from the moment you start to drive. Steer, or use your turn signal to change lanes, as when openpilot is engaged. Driver monitoring stays on the whole time, and steering stops when it finds you too distracted.<br><br>Keep your hands on the wheel: braking does not turn the steering off."
+msgstr "<b>openpilot이 가속을 제어하지 않을 때도 조향을 계속하므로, 운전자가 페달을 직접 밟는 동안에도 차선을 유지합니다.</b><br><br>이 차에서는 주행을 시작하는 순간부터 조향합니다. openpilot이 켜져 있을 때와 마찬가지로 핸들을 직접 돌리거나 방향지시등으로 차선을 변경할 수 있습니다. 운전자 모니터링은 항상 작동하며, 운전자의 주의가 너무 흐트러졌다고 판단하면 조향을 중단합니다.<br><br>브레이크를 밟아도 조향이 꺼지지 않으므로, 항상 핸들에 손을 올려 두세요."
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Active"
+msgstr "적극적"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Always On Lateral"
+msgstr "항상 조향 유지"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Always Push Below"
+msgstr "핸들을 밀어야 하는 속도"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Auto"
+msgstr "자동"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Balanced"
+msgstr "균형"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Camera Lens Position"
+msgstr "카메라 렌즈 위치"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Camera Slowdown Strength"
+msgstr "카메라 감속 세기"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Car Ahead Left Voice"
+msgstr "앞차 출발 음성 알림"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Comma Pedal Engine Braking"
+msgstr "콤마 페달 엔진 브레이크"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Comma Pedal Launch Assist"
+msgstr "콤마 페달 출발 보조"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Comma Pedal Level"
+msgstr "콤마 페달 단계"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Comma Pedal Soft Return"
+msgstr "콤마 페달 부드러운 재가속"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Equinox Driving Screen"
+msgstr "이쿼녹스 주행 화면"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "From a Stop"
+msgstr "정지 상태에서 출발"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Fuel Price Per Liter"
+msgstr "리터당 연료 가격"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Green Light Voice"
+msgstr "초록불 음성 알림"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Half"
+msgstr "절반"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Lane Centering Correction"
+msgstr "차선 중앙 보정"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Lane Changes Without a Push"
+msgstr "핸들을 밀지 않고 차선 변경"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Lanes"
+msgstr "차선"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Lanes + Slow"
+msgstr "차선 + 감속"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Log Only"
+msgstr "기록만"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Navigation Turn Speed"
+msgstr "내비게이션 회전 속도"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Navigation Turns"
+msgstr "내비게이션 회전"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Not Set"
+msgstr "설정 안 함"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Pause on Brake Press Below"
+msgstr "브레이크 시 일시 중지 속도"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Remembered Braking Places"
+msgstr "브레이크 밟는 곳 기억"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Remembered Cameras"
+msgstr "단속 카메라 기억"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Remembered Turns"
+msgstr "회전 위치 기억"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "STEERING"
+msgstr "조향"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Slow"
+msgstr "감속"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Slow Down Before the Turn By"
+msgstr "회전 전 감속 완료 시간"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Slow Down for Cameras"
+msgstr "단속 카메라 감속"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Smart Lane Changes and Turns"
+msgstr "스마트 차선 변경 및 회전"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "TmapNDA Phone Link"
+msgstr "TmapNDA 휴대폰 연결"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Turn Slowdown Strength"
+msgstr "회전 감속 세기"
+
+#: openpilot/frogpilot/selfdrive/ui/layouts/settings/frogpilot_menu.py
+msgid "Turn Steering"
+msgstr "회전 조향"
+
