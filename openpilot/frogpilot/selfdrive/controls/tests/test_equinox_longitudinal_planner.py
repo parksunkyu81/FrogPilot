@@ -247,6 +247,7 @@ TURN = {"atcType": "turn left", "xTurnInfo": 1, "xDistToTurn": 60., "atcDesiredS
 @pytest.mark.parametrize("navi, toggles, source, cap_kph", [
   (CAMERA, {"equinox_camera": True}, 1, 47.5), (CAMERA, {}, 0, 0.),
   ({"sectionLimitSpeed": 50, "sectionLeftDist": 900}, {"equinox_camera": True}, 2, 47.5),
+  ({"camType": 22, "camLimitSpeedLeftDist": 15, "bumpLeftDist": 15}, {"equinox_camera": True}, 3, 30.),
   (TURN, {"equinox_atc": 2}, 4, 25.), (TURN, {"equinox_atc": 1}, 0, 0.), (TURN, {}, 0, 0.),
   ({**TURN, **CAMERA}, {"equinox_atc": 2, "equinox_camera": True}, 4, 25.)])
 def test_slower_for_cameras_and_turns(navi, toggles, source, cap_kph):

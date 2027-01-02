@@ -7,7 +7,7 @@ planner (equinox_longitudinal_planner.py, 20 Hz). It reads equinoxNavi (equinox_
     camera along a constant-decel curve, started / held / released as 0.8.14 did;
   - section enforcement (구간단속): 95% of the section limit while inside, with the start-camera
     bridge until TmapNDA sends the section block;
-  - speed bump: SpeedBumpPlanner (equinox_speed_bump.py, 0.8.14 as is), 20 km/h from 20 m out;
+  - speed bump: SpeedBumpPlanner (equinox_speed_bump.py), 30 km/h from 10 m out;
   - the AutoTurnControl cap (equinox_atc.py) joins here as in 0.8.14: the lowest cap wins, a
     winning ATC cap ends the camera slowdown, a winning bump ends both.
 The caps are cluster speeds [km/h] as in 0.8.14; the planner takes them to its true speed the
@@ -151,7 +151,7 @@ class EquinoxSpeedLimiter:
     self.cap_kph = 0.          # the cap in force [km/h, cluster], 0 none
     self.target = None         # the cruise target [m/s] for the planner, None = no cap
     self.source = SOURCE_NONE
-    self.limit_kph = 0         # the posted limit behind it (camera / section / bump 20)
+    self.limit_kph = 0         # the posted limit behind it (camera / section / bump 30)
     self.left_dist = 0.        # metres to that camera / section end / bump
     self.atc_applied = False   # the ATC cap is the one in force (its box and voice may show)
 

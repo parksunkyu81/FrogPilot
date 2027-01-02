@@ -1,4 +1,5 @@
-# Equinox custom: 0.8.14 selfdrive/speed_bump_planner.py, copied as is (P2, docs/equinox/hud_port_design.md).
+# Equinox custom: 0.8.14 selfdrive/speed_bump_planner.py (P2, docs/equinox/hud_port_design.md). Since 2027-01-02 the speed is
+# 30 km/h, not 20, and the slowdown starts later, from the coasting measured on that day's drives.
 # Used by equinox_speed_limiter.py; no openpilot imports, so it runs the same here.
 """방지턱 감속 계획 -- 방지턱마다 '인식 -> 감속 -> 통과(해제)' 이벤트로 움직인다.
 
@@ -6,17 +7,20 @@
   idle      방지턱 없음. 제한 없음.
   approach  TmapNda가 방지턱을 알려줌(이벤트 detect). 미리 페달을 떼서 타력으로 줄인다:
             목표 = 지금부터 타력만으로 SLOW_DIST_M 지점에 BUMP_SPEED_KPH가 되는 속도
-            (실측 타력 감속 COAST_DECEL로 계산)을 COAST_START_SCALE(절반) 거리에서 시작한다.
-            30km/h면 약 70m 전부터 페달을 뗀다 (2026-12-01 전에는 약 110m).
-  slow      방지턱 SLOW_DIST_M(20m) 안(이벤트 slow): 목표 BUMP_SPEED_KPH(20km/h).
-  between   방지턱을 넘음(이벤트 pass). 목표를 BETWEEN_SPEED_KPH(20km/h)로 그대로 유지한다.
-            방지턱 속도와 사이 속도가 같아서 연달아 있는 방지턱은 20km/h 한 속도로 이어
+            (실측 타력 감속 COAST_DECEL로 계산). 평지에서 40/50/60km/h면 방지턱 약 63/138/229m
+            앞에서 페달을 뗀다 (2027-01-02 전에는 목표 20km/h에 121/192/277m).
+  slow      방지턱 SLOW_DIST_M(10m) 안(이벤트 slow): 목표 BUMP_SPEED_KPH(30km/h).
+  between   방지턱을 넘음(이벤트 pass). 목표를 BETWEEN_SPEED_KPH(30km/h)로 그대로 유지한다.
+            방지턱 속도와 사이 속도가 같아서 연달아 있는 방지턱은 30km/h 한 속도로 이어
             넘는다(줄였다 올렸다 하지 않는다).
-              * 다음 방지턱이 NEAR_NEXT_M 안에서 보이면(detect) 20km/h를 유지한 채 다가가고,
-                그 방지턱 20m 안에서 다시 slow.
+              * 다음 방지턱이 NEAR_NEXT_M 안에서 보이면(detect) 30km/h를 유지한 채 다가가고,
+                그 방지턱 10m 안에서 다시 slow.
               * NEXT_WAIT_M(25m) 동안 다음 방지턱이 안 보이거나 멀면 마지막 방지턱으로 보고
-                제한을 푼다(이벤트 release). controlsd는 해제 순간 원래 크루즈 설정 속도로
-                바로 돌아간다(가속 세기는 종방향 플래너와 페달 프로필이 정한다).
+                제한을 푼다(이벤트 release).
+            풀린 뒤 상한은 크루즈 설정 속도로 한 번에 뛰지 않고 RESUME_KPH_S로 올라간다(resume).
+            넘은 지 CHAIN_M 안에 다음 방지턱이 보이면 그 사이를 달릴 속도(cruise_kph)를 하나 정한다:
+            올리고, CRUISE_HOLD_S 동안 유지하고, 타력으로 줄이기에 거리가 딱 맞는 속도. 그래서
+            방지턱 사이에서 가속하다 바로 줄이지 않는다 (2027-01-02, 간격 130~470m).
             TmapNda는 넘은 뒤 다음 방지턱을 늦게 알린다: 2026-11 로그(방지턱 202개 통과)에서
             다음 방지턱 보고가 들어온 109건 중 15m 안 87건, 25m 안 97건, 그 뒤는 40m 이상
             떨어진 별개 방지턱이었다. 15m에서 풀면 다음 방지턱 앞에서 가속했다 다시 줄였다.
@@ -42,18 +46,17 @@ import math
 KPH_TO_MS = 1. / 3.6
 SPEED_BUMP_CAM_TYPE = 22
 
-# 페달을 뗐을 때 타력 감속 (구간 상한 km/h, m/s²). 2026-11-15~17 주행 rlog의 중앙값:
-# 10~15km/h 0.09, 15~20 0.14, 20~25 0.20, 25~35 약 0.3. 30km/h 위는 표본이 적고 경사에
-# 흔들려(0.05~0.3) 보수적으로 0.25를 쓴다: 실제가 더 세면 목표보다 조금 일찍 줄어 페달이
-# 살짝 다시 들어올 뿐이고, 약하게 잡아야 운전자 브레이크 없이 목표에 닿는다.
-COAST_DECEL = ((15., 0.09), (20., 0.14), (25., 0.20), (1e9, 0.25))
+# 페달을 뗐을 때 타력 감속 (구간 상한 km/h, m/s²). 2027-01-02 주행(route 70, 71)에서 openpilot이 페달을
+# 1초 넘게 뗀 113초의 구간별 중앙값을 평지로 환산: 30~40km/h 0.57~0.59, 40~60 0.46~0.53, 60~70 0.42~0.44.
+# 목표 30km/h 아래 구간은 쓰이지 않는다. 내리막 1도는 감속을 약 0.17 줄인다: 그만큼 빠르게 넘는다.
+COAST_DECEL = ((40., 0.55), (60., 0.47), (1e9, 0.43))
 
 
 def coast_start_kph(end_kph, dist_m, table=COAST_DECEL):
   """dist_m 동안 페달을 떼고 타력만으로 가서 end_kph가 되려면 지금 몇 km/h여야 하는가.
 
-  방지턱과 과속카메라가 함께 쓴다: 목표 속도를 이 값으로 두면, 딱 필요한 지점에서
-  페달이 떨어지고 그 뒤로는 타력으로 end_kph까지 내려간다.
+  목표 속도를 이 값으로 두면, 딱 필요한 지점에서 페달이 떨어지고 그 뒤로는 타력으로
+  end_kph까지 내려간다.
   """
   x = max(0., dist_m)
   v = end_kph * KPH_TO_MS
@@ -69,22 +72,36 @@ def coast_start_kph(end_kph, dist_m, table=COAST_DECEL):
   return v / KPH_TO_MS
 
 
+def coast_distance(from_kph, end_kph, table=COAST_DECEL):
+  """from_kph에서 페달을 떼고 end_kph가 될 때까지 가는 거리(m). coast_start_kph의 반대."""
+  x, v = 0., end_kph
+  for upper_kph, decel in table:
+    v_hi = min(upper_kph, from_kph)
+    if v_hi > v:
+      x += (v_hi ** 2 - v ** 2) * KPH_TO_MS ** 2 / (2. * decel)
+      v = v_hi
+  return x
+
+
 class SpeedBumpPlanner:
-  BUMP_SPEED_KPH = 20.
-  SLOW_DIST_M = 20.        # 방지턱 이 거리 안에서 목표 BUMP_SPEED_KPH
+  BUMP_SPEED_KPH = 30.     # 2027-01-02 요청으로 20에서 올림. 그날 운전자가 브레이크로 맞춘 통과 속도는 중앙값 35km/h
+  SLOW_DIST_M = 10.        # 방지턱 이 거리 안에서 목표 BUMP_SPEED_KPH. 보고된 거리의 오차(대개 3~7m)만큼의 여유
   COAST_DECEL = COAST_DECEL
   # 페달을 떼고 실제로 줄기 시작하기까지의 지연 보상: 이만큼 앞 위치 기준으로 목표 계산
   LOOKAHEAD_S = 1.0
-  # 타력 감속 시작 거리 배율 (2026-12-01, 요청: 절반). 1.0이면 20m 지점에서 딱 20km/h가 되는
-  # 거리부터 줄였는데, 방지턱 많은 길에서 너무 일찍 줄어 방지턱 20개 중 14개에서 운전자가
-  # 70~170m 앞에서 엑셀을 다시 밟았다(12-01 로그, 실제 통과 33~40km/h). 절반이면 30/40km/h
-  # 접근 시 70/126m 앞에서 떼고 약 22/28km/h로 넘는다(브레이크 없이 타력만, 시뮬레이션).
-  COAST_START_SCALE = 0.5
-  BETWEEN_SPEED_KPH = 20.  # 방지턱 사이 상한 (= 방지턱 속도: 연달아 있으면 한 속도로 넘는다)
-  BETWEEN_MIN_KPH = 20.    # 방지턱 사이에서 다음 방지턱 20m 지점까지 지킬 속도
+  BETWEEN_SPEED_KPH = BUMP_SPEED_KPH  # 방지턱 사이 상한 (= 방지턱 속도: 연달아 있으면 한 속도로 넘는다)
+  BETWEEN_MIN_KPH = BUMP_SPEED_KPH    # 방지턱 사이에서 다음 방지턱 SLOW_DIST_M 지점까지 지킬 속도
+  # 방지턱 사이를 달릴 속도. 8초는 2027-01-02 route 70의 방지턱 간격 12곳에서 운전자가 스스로 낸 최고
+  # 속도와 가장 잘 맞은 값 (차이의 중앙값 0.2km/h, 이 속도가 없으면 5.5km/h 빠름).
+  CHAIN_M = 500.           # 방지턱을 넘은 지 이 거리 안에 보인 방지턱에만 쓴다
+  CRUISE_HOLD_S = 8.       # 그 속도로 달리는 시간
+  CRUISE_ACCEL = 0.5       # [m/s²] 거기까지 올리는 가속
+  CRUISE_OVER_KPH = 2.     # 운전자가 엑셀로 이만큼 넘기면 그 속도를 유지한다
+  RESUME_KPH_S = 2.0       # 풀린 뒤 상한이 오르는 빠르기
+  RESUME_DONE_KPH = 10.    # 상한이 차보다 이만큼 높으면 더는 가속을 막지 않는다: 끝
   RAMP_KPH_S = 3.0         # 넘은 뒤 BETWEEN_SPEED_KPH까지 초당 3km/h (두 값이 같으면 쓰이지 않음)
   NEXT_WAIT_M = 25.        # 넘은 뒤 다음 방지턱 보고를 기다리는 거리. 없으면 release (마지막 방지턱).
-  NEAR_NEXT_M = 120.       # 다음 방지턱이 이 안이면 방지턱 사이(between)로 이어 간다
+  NEAR_NEXT_M = 90.        # 다음 방지턱이 이 안이면 방지턱 사이(between)로 이어 간다. 이 거리부터 _cruise_between이 30을 넘는다
   # 보고된 거리는 얼마간 전 위치 기준이다 (GPS 지연 + TMAP 갱신 1Hz + TmapNda 전송 2Hz).
   # 통과 판단에만 이만큼의 주행거리를 빼 준다 (2026-11-16 분석).
   REPORT_LATENCY_S = 0.5
@@ -111,9 +128,12 @@ class SpeedBumpPlanner:
     self.passed_pos = None      # 지난 방지턱 위치(odo 기준). None = 통과 이력 없음
     self.candidate = None       # (후보 위치, 처음 본 시점 odo)
     self.last_reported = None   # 직전 보고값 (값이 바뀌었는지 = 새 보고인지 판단)
-    self.between = False        # 방지턱 사이 구간 (넘은 뒤 20km/h 상한)
+    self.between = False        # 방지턱 사이 구간 (넘은 뒤 BETWEEN_SPEED_KPH 상한)
     self.ramp_kph = self.BUMP_SPEED_KPH
     self.between_start_odo = 0.
+    self.last_pass_odo = None   # 마지막으로 방지턱을 넘은 곳 (_clear_history가 지우지 않는다)
+    self.cruise_kph = None      # 다음 방지턱까지 달릴 속도
+    self.resume_kph = None      # 풀린 뒤 오르는 상한
     self.bump_no = 0            # 인식한 방지턱 번호 (로그용)
     self.events = []            # 이번 프레임의 이벤트: detect / slow / pass / release / lost
     self._slow = False
@@ -179,8 +199,43 @@ class SpeedBumpPlanner:
 
     dist_m은 방지턱까지 남은 거리. SLOW_DIST_M 안쪽은 BUMP_SPEED_KPH.
     """
-    return coast_start_kph(cls.BUMP_SPEED_KPH, (dist_m - cls.SLOW_DIST_M) / cls.COAST_START_SCALE,
-                           cls.COAST_DECEL)
+    return coast_start_kph(cls.BUMP_SPEED_KPH, dist_m - cls.SLOW_DIST_M, cls.COAST_DECEL)
+
+  def _cruise_between(self, v_ego_ms):
+    """지금 속도에서 올리고, CRUISE_HOLD_S 동안 유지하고, 타력으로 줄여 다음 방지턱에 닿는 가장 높은 속도(km/h)."""
+    left = self.est_dist - v_ego_ms * self.LOOKAHEAD_S - self.SLOW_DIST_M
+    kph = self.BUMP_SPEED_KPH
+    while kph < 120.:
+      v = (kph + 1.) * KPH_TO_MS
+      need = max(0., v ** 2 - v_ego_ms ** 2) / (2. * self.CRUISE_ACCEL) + v * self.CRUISE_HOLD_S + \
+             coast_distance(kph + 1., self.BUMP_SPEED_KPH, self.COAST_DECEL)
+      if need > left:
+        break
+      kph += 1.
+    return kph
+
+  def _smooth(self, target, v_ego_ms, dt):
+    """방지턱 사이의 상한: 달릴 속도(cruise_kph)와 풀린 뒤 오르는 상한(resume_kph)을 목표에 더한다."""
+    v_kph = v_ego_ms / KPH_TO_MS
+    if 'pass' in self.events:
+      self.last_pass_odo = self.odo
+      self.resume_kph = None
+    if 'release' in self.events:
+      self.resume_kph = max(self.BUMP_SPEED_KPH, v_kph)
+    elif self.resume_kph is not None:
+      self.resume_kph = max(self.resume_kph + self.RESUME_KPH_S * dt, v_kph)
+      if self.resume_kph > v_kph + self.RESUME_DONE_KPH:
+        self.resume_kph = None
+
+    if not self.tracking:
+      self.cruise_kph = None
+    elif 'detect' in self.events and self.last_pass_odo is not None and self.odo - self.last_pass_odo < self.CHAIN_M:
+      self.cruise_kph = self._cruise_between(v_ego_ms)
+    if self.cruise_kph is not None and v_kph > self.cruise_kph + self.CRUISE_OVER_KPH:
+      self.cruise_kph = v_kph
+
+    caps = [c for c in (target, self.cruise_kph, self.resume_kph) if c is not None]
+    return min(caps) if caps else None
 
   def _target(self, v_ego_ms):
     if self.tracking and self._slow:
@@ -188,11 +243,10 @@ class SpeedBumpPlanner:
     target = None
     if self.tracking:
       # 미리 페달 떼기: 응답 지연만큼 앞 위치 기준.
-      # 방지턱 사이에서는 20m 지점에 BETWEEN_MIN_KPH로 닿게만 줄인다.
+      # 방지턱 사이에서는 SLOW_DIST_M 지점에 BETWEEN_MIN_KPH로 닿게만 줄인다.
       end_kph = self.BETWEEN_MIN_KPH if self.between else self.BUMP_SPEED_KPH
-      plan_m = (self.est_dist - v_ego_ms * self.LOOKAHEAD_S - self.SLOW_DIST_M) / self.COAST_START_SCALE
-      target = coast_start_kph(end_kph, plan_m,
-                               self.COAST_DECEL)
+      plan_m = self.est_dist - v_ego_ms * self.LOOKAHEAD_S - self.SLOW_DIST_M
+      target = coast_start_kph(end_kph, plan_m, self.COAST_DECEL)
     if self.between:
       if target is None:
         # 다음 방지턱이 아직 안 보임: TmapNda는 넘은 뒤 0.5~4초 늦게 다음 방지턱을 알려
@@ -234,7 +288,7 @@ class SpeedBumpPlanner:
         self.between = False       # 다음 방지턱이 멀다: 방지턱 사이 상한 해제
         self.events.append('release')
 
-    # 2) 추적: 거리 갱신, 20m 진입, 통과
+    # 2) 추적: 거리 갱신, SLOW_DIST_M 진입, 통과
     if self.tracking:
       if 'detect' not in self.events:
         self.est_dist -= v_ego_ms * dt
@@ -265,4 +319,4 @@ class SpeedBumpPlanner:
       self.between = False
       self.events.append('release')
 
-    return self._target(v_ego_ms)
+    return self._smooth(self._target(v_ego_ms), v_ego_ms, dt)
