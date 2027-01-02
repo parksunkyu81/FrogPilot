@@ -30,6 +30,7 @@ from openpilot.cereal.services import SERVICE_LIST
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
+from opendbc.car.gm.values import CAR as GM
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
 from openpilot.common.hardware.usb import cable_connected, usb_host_connected
@@ -44,6 +45,9 @@ from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_driving_model_data, fill_pose_msg, PublishState
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
+
+from openpilot.frogpilot.common import frogpilot_toggles_reader
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_desire import EquinoxDesireHelper, lateral_engaged
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
@@ -316,10 +320,10 @@ def main(demo=False):
   config_realtime_process(7, 54)
 
   # messaging
-  pub_socks = ["modelV2", "drivingModelData", "cameraOdometry"] + (["chestnutGpuState"] if CHESTNUT else [])
+  pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "equinoxModel"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay"])
+                  "carControl", "controlsState", "lateralDelay", "selfdriveState", "equinoxCarState", "frogpilotToggles"])
 
   publish_state = PublishState()
   params = Params()
@@ -350,6 +354,11 @@ def main(demo=False):
   prev_action = log.ModelDataV2.Action()
 
   DH = DesireHelper()
+
+  # Equinox custom: its own lane change and turn logic. Any error in it hands the drive back to openpilot's
+  equinox_desire = EquinoxDesireHelper() if CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC else None
+  desire_helper = DH   # whichever made the last desire
+  toggles_reader = frogpilot_toggles_reader.FrogPilotTogglesReader(sm)
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -385,7 +394,8 @@ def main(demo=False):
       meta_extra = meta_main
 
     sm.update(0)
-    desire = DH.desire
+    desire = desire_helper.desire
+    frogpilot_toggles = toggles_reader.update()
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["narrowRoadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
@@ -467,15 +477,33 @@ def main(demo=False):
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob)
-      modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
-      modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
+      desire_helper = DH
+      if equinox_desire is not None and getattr(frogpilot_toggles, "equinox_lane_change", False):
+        try:
+          equinox_desire.update_frogpilot(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, frogpilot_toggles,
+                                          lat_engaged=lateral_engaged(sm, CP))
+          desire_helper = equinox_desire
+        except Exception:
+          cloudlog.exception("equinox_desire failed, back to openpilot's DesireHelper for this drive")
+          equinox_desire = None
+      if desire_helper is DH:
+        DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob)
+      modelv2_send.modelV2.meta.laneChangeState = desire_helper.lane_change_state
+      modelv2_send.modelV2.meta.laneChangeDirection = desire_helper.lane_change_direction
 
       fill_driving_model_data(drivingdata_send, modelv2_send)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)
       pm.send('modelV2', modelv2_send)
       pm.send('drivingModelData', drivingdata_send)
       pm.send('cameraOdometry', posenet_send)
+
+      # Equinox custom
+      if CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC:
+        equinox_send = messaging.new_message('equinoxModel')
+        equinox_send.valid = modelv2_send.valid
+        if desire_helper is equinox_desire:
+          equinox_desire.fill(equinox_send.equinoxModel)
+        pm.send('equinoxModel', equinox_send)
     last_vipc_frame_id = meta_main.frame_id
 
 if __name__ == "__main__":

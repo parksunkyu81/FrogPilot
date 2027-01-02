@@ -460,7 +460,8 @@ CONFIGS = [
     proc_name="controlsd",
     pubs=["vehicleParameters", "lateralTorqueParameters", "modelV2", "selfdriveState",
           "extrinsicsCalibration", "deviceMotion", "longitudinalPlan", "carState", "carOutput",
-          "driverMonitoringState", "onroadEvents", "driverAssistance", "frogpilotCarState", "realfastCarState", "equinoxCarState", "equinoxPlan"],
+          "driverMonitoringState", "onroadEvents", "driverAssistance", "frogpilotCarState", "realfastCarState", "equinoxCarState", "equinoxPlan",
+          "equinoxModel", "frogpilotToggles"],
     subs=["carControl", "controlsState"],
     ignore=["logMonoTime", ],
     init_callback=get_car_params_callback,
@@ -561,7 +562,7 @@ CONFIGS = [
   ProcessConfig(
     proc_name="modeld",
     pubs=["deviceState", "narrowRoadCameraState", "wideRoadCameraState", "extrinsicsCalibration", "lateralDelay",
-          "driverMonitoringState", "carState", "carControl", "controlsState"],
+          "driverMonitoringState", "carState", "carControl", "controlsState", "selfdriveState", "equinoxCarState", "frogpilotToggles"],
     subs=["modelV2", "drivingModelData", "cameraOdometry"],
     ignore=["logMonoTime", "modelV2.frameDropPerc", "modelV2.modelExecutionTime", "drivingModelData.frameDropPerc", "drivingModelData.modelExecutionTime"],
     should_recv_callback=ModeldCameraSyncRcvCallback(),

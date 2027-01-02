@@ -86,10 +86,34 @@ SETTINGS: dict[str, dict] = {
     "stock_value": 0,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
+  "EquinoxLaneCentre": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": 0,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxLaneChange": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxLaneChangeLowSpeed": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxLaneChange",
+    "stock_value": 30,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
   "EquinoxLaunchBoost": {
     "cars": is_pedal_equinox,
     "parent": None,
     "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxLensOffset": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": 0,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
   "EquinoxNda": {
@@ -116,6 +140,12 @@ SETTINGS: dict[str, dict] = {
     "stock_value": False,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
+  "EquinoxTurnDesire": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxLaneChange",
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
   "LockDoors": {
     "cars": None,
     "parent": "ToyotaDoors",
@@ -137,6 +167,12 @@ SETTINGS: dict[str, dict] = {
   "NoUploads": {
     "cars": None,
     "parent": "DeviceManagement",
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "NudgelessLaneChange": {
+    "cars": is_pedal_equinox,
+    "parent": "EquinoxLaneChange",
     "stock_value": False,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
@@ -259,10 +295,16 @@ def compute_toggles(params):
   # Auto comes to Log Only or On here, by what was decided with the ignition off
   toggles["equinox_brake_places"] = equinox_auto_switch.effective("places", settings.get_value("EquinoxBrakePlaces"))
   toggles["equinox_engine_brake"] = settings.get_value("EquinoxEngineBrakeLevel")
+  toggles["equinox_lane_centre"] = settings.get_value("EquinoxLaneCentre")
+  toggles["equinox_lane_change"] = settings.get_value("EquinoxLaneChange")
+  toggles["equinox_lane_change_low_speed"] = settings.get_value("EquinoxLaneChangeLowSpeed")
   toggles["equinox_launch_boost"] = settings.get_value("EquinoxLaunchBoost")
+  toggles["equinox_lens_offset"] = settings.get_value("EquinoxLensOffset")
   toggles["equinox_pedal_level"] = settings.get_value("EquinoxPedalLevel")
   toggles["equinox_soft_return"] = settings.get_value("EquinoxSoftReturn")
   toggles["equinox_standstill_launch"] = settings.get_value("EquinoxStandstillLaunch")
+  toggles["equinox_turn_desire"] = settings.get_value("EquinoxTurnDesire")
+  toggles["nudgeless"] = settings.get_value("NudgelessLaneChange")
 
   toggles["applies"] = {key: settings.applies(key) for key in SETTINGS}
 

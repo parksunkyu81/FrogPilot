@@ -1,6 +1,8 @@
 """Equinox custom: what makes the 2020 Equinox with a comma pedal different from OPGM's pedal cars, which are all electric."""
 from unittest import mock
 
+import openpilot.cereal.messaging as messaging
+
 from opendbc.car.gm.fingerprints import FALLBACK_FINGERPRINTS
 from opendbc.car.gm.values import CAR, GMFlags, GMSafetyFlags
 from opendbc.car.structs import car
@@ -163,6 +165,51 @@ class TestEquinoxEngagement(OpenpilotTestCase):
         selfdrived.update_events(car.CarState(canValid=True, gearShifter=GearShifter.drive).as_reader())
         told += [(frame, FROGPILOT_EVENT_NAME[e]) for e in selfdrived.frogpilot_events.names if "BrakePlaces" in FROGPILOT_EVENT_NAME[e]]
       assert told == ([(801, name)] if name else []), name
+
+  def steering_events(self, model, seconds=.1, car_state=None, torque=0., planned=0., held=0., desire=0):
+    selfdrived = SelfdriveD(gm_params(model, pedal=True))
+    selfdrived.initialized = True
+    sm = selfdrived.sm
+    sm.alive["equinoxModel"] = True
+    for service in ("carControl", "controlsState", "equinoxModel"):
+      sm.data[service] = getattr(messaging.new_message(service), service)
+    sm["carControl"].latActive = True
+    sm["carControl"].actuators.torque = torque
+    sm["controlsState"].desiredCurvature, sm["controlsState"].curvature = planned, held
+    sm["equinoxModel"].equinoxTurnDirection = desire
+    CS = car.CarState(**{"canValid": True, "gearShifter": GearShifter.drive, **(car_state or {})}).as_reader()
+    for frame in range(round(seconds * 100)):
+      sm.frame = frame + 1000
+      selfdrived.update_events(CS)
+    return [FROGPILOT_EVENT_NAME[e] for e in selfdrived.frogpilot_events.names], selfdrived.events.names
+
+  def test_told_to_hold_the_wheel_before_the_steering_goes_off(self):
+    slowing = {"vEgo": 12. / 3.6, "aEgo": -.8, "steeringAngleDeg": 120.}
+    assert "equinoxHoldWheel" in self.steering_events(CAR.CHEVROLET_EQUINOX_CC, 1., slowing)[0]
+    assert "equinoxHoldWheel" not in self.steering_events(CAR.CHEVROLET_EQUINOX_CC, 1., {**slowing, "steeringAngleDeg": 5.})[0]
+    assert "equinoxHoldWheel" not in self.steering_events(CAR.CHEVROLET_BOLT_CC, 1., slowing)[0]
+
+  def test_told_that_the_steering_is_at_its_limit(self):
+    ramp = {"car_state": {"vEgo": 30. / 3.6}, "torque": -1., "planned": .035, "held": .0238}
+    assert "equinoxSteerLimit" in self.steering_events(CAR.CHEVROLET_EQUINOX_CC, 1., **ramp)[0]
+    assert "equinoxSteerLimit" not in self.steering_events(CAR.CHEVROLET_EQUINOX_CC, 1., **{**ramp, "torque": -.5})[0]
+
+  def test_the_turn_is_shown_while_the_car_turns(self):
+    left, right = int(log.Desire.turnLeft), int(log.Desire.turnRight)
+    for desire, kph, wheel, shown in ((left, 20., 0., "equinoxTurningLeft"), (right, 20., 0., "equinoxTurningRight"), (left, 5., 60., "equinoxTurningLeft"),
+                                      (left, 5., -60., None), (left, 0., 60., None), (0, 20., 60., None)):
+      names, _ = self.steering_events(CAR.CHEVROLET_EQUINOX_CC, car_state={"vEgo": kph / 3.6, "steeringAngleDeg": wheel}, desire=desire)
+      assert [n for n in names if "Turning" in n] == ([shown] if shown else []), (desire, kph, wheel)
+
+  def test_no_notice_at_every_stop_that_the_steering_is_off(self):
+    for model, shown in ((CAR.CHEVROLET_EQUINOX_CC, False), (CAR.CHEVROLET_BOLT_CC, True)):
+      selfdrived = SelfdriveD(gm_params(model, pedal=True))
+      selfdrived.initialized = True
+      selfdrived.car_events = mock.Mock()
+      selfdrived.car_events.update.return_value.to_msg.return_value = []
+      with mock.patch.object(selfdrived.events, "add_from_msg", side_effect=lambda msgs: selfdrived.events.add(EventName.belowSteerSpeed)):
+        selfdrived.update_events(car.CarState(canValid=True, gearShifter=GearShifter.drive).as_reader())
+      assert (EventName.belowSteerSpeed in selfdrived.events.names) == shown
 
   def test_the_brake_disengages_without_the_flag(self):
     assert EventName.pedalPressed in self.events(False, {"brakePressed": True, "vEgo": 20.}, {}).names

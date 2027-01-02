@@ -95,6 +95,16 @@ def cruise_still_on_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.Sub
     priority, VisualAlert.steerRequired, AudibleAlert.prompt, .1)
 
 
+def equinox_turning_alert(title: str) -> AlertCallbackType:
+  def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+    return Alert(
+      title,
+      "Turn the wheel yourself" if CS.vEgo < CP.minSteerSpeed else "",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)
+  return func
+
+
 def openpilot_crashed_alert(permanent: bool = False) -> AlertCallbackType:
   def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
     alert = process_not_running_alert(permanent)(CP, CS, sm, metric, soft_disable_time, personality)
@@ -135,6 +145,15 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 6.),
   },
 
+  # Equinox custom: the steering goes off at 10 km/h and the wheel is turned (equinox_corner.py). No sound, the owner's choice
+  EventName.equinoxHoldWheel: {
+    ET.PERMANENT: Alert(
+      "Slower Than This, Steering Turns Off",
+      "Below 10 km/h, turn the wheel yourself",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, 1.8),
+  },
+
   # Equinox custom
   EventName.equinoxLateralWaiting: {
     ET.PERMANENT: NormalPermanentAlert("Always On Lateral Isn't Active Yet", "Engage to start steering", priority=Priority.LOWEST),
@@ -147,6 +166,24 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "",
       AlertStatus.userPrompt, AlertSize.small,
       Priority.MID, VisualAlert.none, AudibleAlert.promptRepeat, .1),
+  },
+
+  # Equinox custom: the car turns less than planned with all the force the steering has. MID: lane change and turn alerts are often up too
+  EventName.equinoxSteerLimit: {
+    ET.PERMANENT: Alert(
+      "Take the Wheel",
+      "Steering is at its limit",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.promptRepeat, 1.8),
+  },
+
+  # Equinox custom
+  EventName.equinoxTurningLeft: {
+    ET.WARNING: equinox_turning_alert("Turning Left"),
+  },
+
+  EventName.equinoxTurningRight: {
+    ET.WARNING: equinox_turning_alert("Turning Right"),
   },
 
   EventName.openpilotCrashed: {

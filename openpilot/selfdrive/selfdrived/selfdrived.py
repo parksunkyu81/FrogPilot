@@ -32,7 +32,12 @@ from openpilot.common.hardware import HARDWARE
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.selfdrive.car.frogpilot_car_events import FrogPilotCarEvents
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_auto_switch
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_corner import EquinoxCornerWarning, EquinoxSteerLimit
 from openpilot.frogpilot.selfdrive.selfdrived.frogpilot_events import EventName as FrogPilotEventName, FrogPilotCombinedEvents, FrogPilotEvents
+
+EQUINOX_TURN_SLOW_SPEED = 10. / 3.6    # m/s
+EQUINOX_TURN_MOVING_SPEED = 2. / 3.6
+EQUINOX_TURN_SHOW_WHEEL_DEG = 30.
 
 REPLAY = "REPLAY" in os.environ
 SIMULATION = "SIMULATION" in os.environ
@@ -91,7 +96,7 @@ class SelfdriveD:
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
     ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'frogpilotCarState', 'lateralManeuverPlan', 'opgmCarState', 'realfastCarState',
-                                                       'equinoxCarState']
+                                                       'equinoxCarState', 'equinoxModel']
     if SIMULATION:
       ignore += ['cabinCameraState', 'managerState']
     if REPLAY:
@@ -102,7 +107,7 @@ class SelfdriveD:
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
                                    'lateralManeuverPlan', 'frogpilotCarState', 'opgmCarState', 'realfastCarState',
-                                   'equinoxCarState'] + \
+                                   'equinoxCarState', 'equinoxModel'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
@@ -138,6 +143,9 @@ class SelfdriveD:
     self.not_running_prev = None
     self.equinox_notice = equinox_auto_switch.to_tell() & equinox_auto_switch.TELL_PLACES  # Equinox custom
     self.personality = self._personality_param = self.params.get("LongitudinalPersonality", return_default=True)
+    self.equinox_steering = frogpilot_variables.is_pedal_equinox(self.CP)
+    self.equinox_corner_warning = EquinoxCornerWarning()
+    self.equinox_steer_limit = EquinoxSteerLimit()
     self.recalibrating_seen = False
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
@@ -202,6 +210,22 @@ class SelfdriveD:
 
       self.frogpilot_events.add(FrogPilotEventName.pedalMissing, static=True)
       set_offroad_alert("Offroad_PedalMissing", True)
+
+  def update_equinox_steering_events(self, CS):
+    CC, controls = self.sm["carControl"], self.sm["controlsState"]
+    if self.equinox_corner_warning.update(DT_CTRL, CC.latActive, CS.steeringPressed, CS.vEgo, CS.aEgo, CS.steeringAngleDeg):
+      self.frogpilot_events.add(FrogPilotEventName.equinoxHoldWheel)
+    if self.equinox_steer_limit.update(DT_CTRL, CC.latActive, CS.steeringPressed, CS.vEgo, CC.actuators.torque, controls.desiredCurvature,
+                                       controls.curvature):
+      self.frogpilot_events.add(FrogPilotEventName.equinoxSteerLimit)
+
+    # only while the car turns: the turn goes on while it waits at a light or creeps in a queue
+    side = self.sm["equinoxModel"].equinoxTurnDirection
+    if side != 0 and self.sm.alive["equinoxModel"]:
+      left = side == log.Desire.turnLeft
+      wheel = CS.steeringAngleDeg if left else -CS.steeringAngleDeg
+      if CS.vEgo >= EQUINOX_TURN_SLOW_SPEED or (CS.vEgo > EQUINOX_TURN_MOVING_SPEED and wheel > EQUINOX_TURN_SHOW_WHEEL_DEG):
+        self.frogpilot_events.add(FrogPilotEventName.equinoxTurningLeft if left else FrogPilotEventName.equinoxTurningRight)
 
   def update_events(self, CS):
     """Compute onroadEvents from carState"""
@@ -317,6 +341,10 @@ class SelfdriveD:
       car_events = self.car_events.update(CS, self.CS_prev, self.sm['carControl']).to_msg()
       self.events.add_from_msg(car_events)
 
+      # Equinox custom: not shown on this car. The wheel is turned whenever it matters, and equinoxHoldWheel says it then
+      if self.equinox_steering:
+        self.events.events = [e for e in self.events.events if e != EventName.belowSteerSpeed]
+
       if self.CP.notCar:
         # wait for everything to init first
         if self.sm.frame > int(2. / DT_CTRL) and self.initialized:
@@ -348,6 +376,8 @@ class SelfdriveD:
         self.frogpilot_events.add(FrogPilotEventName.equinoxStandstillLaunchFailed)
       if self.sm["equinoxCarState"].equinoxLateralWaiting:
         self.frogpilot_events.add(FrogPilotEventName.equinoxLateralWaiting)
+      if self.equinox_steering:
+        self.update_equinox_steering_events(CS)
       # ... and once, when the start-up alert is over, what changed since the last drive
       if self.equinox_notice and self.sm.frame * DT_CTRL >= equinox_auto_switch.TELL_AT_S:
         places_on = self.equinox_notice & equinox_auto_switch.TELL["places", "on"]
@@ -541,7 +571,7 @@ class SelfdriveD:
       undershooting = abs(desired_lateral_accel) / abs(1e-3 + actual_lateral_accel) > 1.2
       turning = abs(desired_lateral_accel) > 1.0
       # TODO: lac.saturated includes speed and other checks, should be pulled out
-      if undershooting and turning and lac.saturated:
+      if undershooting and turning and lac.saturated and not self.equinox_steering:  # Equinox custom: equinoxSteerLimit says it, at any speed
         self.events.add(EventName.steerSaturated)
 
     # OPGM variables

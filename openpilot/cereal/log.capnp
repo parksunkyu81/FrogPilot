@@ -2667,8 +2667,8 @@ struct Event {
     customReserved10 @136 :Custom.CustomReserved10;
     customReserved11 @137 :Custom.CustomReserved11;
     customReserved12 @138 :Custom.CustomReserved12;
-    customReserved13 @139 :Custom.CustomReserved13;
-    customReserved14 @140 :Custom.CustomReserved14;
+    equinoxModel @139 :Custom.EquinoxModel;
+    equinoxLaneCentre @140 :Custom.EquinoxLaneCentre;
     opgmCarState @141 :Custom.OPGMCarState;
     realfastCarState @142 :Custom.RealFastCarState;
     equinoxNavi @143 :Custom.EquinoxNavi;

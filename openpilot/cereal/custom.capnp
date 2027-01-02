@@ -62,6 +62,10 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
       equinoxLateralWaiting @11;
       equinoxBrakePlacesOn @12;
       equinoxBrakePlacesOff @13;
+      equinoxHoldWheel @14;
+      equinoxSteerLimit @15;
+      equinoxTurningLeft @16;
+      equinoxTurningRight @17;
     }
   }
 }
@@ -94,10 +98,26 @@ struct CustomReserved11 @0xc2243c65e0340384 {
 struct CustomReserved12 @0x9ccdc8676701b412 {
 }
 
-struct CustomReserved13 @0xcd96dafb67a082d0 {
+struct EquinoxModel @0xcd96dafb67a082d0 {
+  equinoxLaneChangeActive @0 :Bool;  # equinox_desire.py made this frame's desire, else openpilot's own and the rest is 0
+  equinoxDesire @1 :UInt8;  # log.Desire given to the driving model
+  equinoxDesireComputed @2 :UInt8;  # ... before Turn Steering (off) took a turn out
+  equinoxTurnShadow @3 :Bool;
+  equinoxTurnDirection @4 :UInt8;  # log.Desire, the turn to show
+  equinoxAutoLaneChangePending @5 :Bool;
+  equinoxLaneChangeHoldReason @6 :UInt8;  # why a waiting lane change cannot start: 1 a car beside, 2 no room
+  equinoxTurnLatched @7 :UInt8;
+  equinoxTurnHeadingDeg @8 :Float32;
+  equinoxTurnEndReason @9 :Text;
+  equinoxTurnByDriver @10 :Bool;
+  equinoxTurnAutoReady @11 :Bool;
 }
 
-struct CustomReserved14 @0xb057204d7deadf3f {
+struct EquinoxLaneCentre @0xb057204d7deadf3f {
+  state @0 :UInt8;  # 0 off, 1 measuring, 2 holding the last value, 3 paused (blinker, lane change, turn, driver, no lines)
+  offset @1 :Float32;  # m, the car left of the lane's middle, smoothed, as last measured
+  learned @2 :Float32;  # m/s^2, right positive
+  accel @3 :Float32;  # m/s^2, added to the model's curvature now
 }
 
 struct OPGMCarState @0xbd443b539493bc68 {

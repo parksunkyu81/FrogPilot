@@ -25,8 +25,10 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.frogpilot.car.tunes.equinox_gm_tune import EquinoxPedalController
+from openpilot.frogpilot.common import frogpilot_toggles_reader
 from openpilot.frogpilot.selfdrive.car import equinox_always_on_lateral
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_catch_up import BASE_FEEDFORWARD, PedalFeedforward
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_lateral import EquinoxLateral
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_pedal_resume import EquinoxCeilingRelease, EquinoxPedalResume, EquinoxResponseWait, \
                                                                                 pedal_is_empty
 
@@ -49,8 +51,8 @@ class Controls:
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
                                    'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'frogpilotCarState', 'realfastCarState',
-                                   'equinoxCarState', 'equinoxPlan'], poll='selfdriveState')
-    self.pm = messaging.PubMaster(['carControl', 'controlsState'])
+                                   'equinoxCarState', 'equinoxPlan', 'equinoxModel', 'frogpilotToggles'], poll='selfdriveState')
+    self.pm = messaging.PubMaster(['carControl', 'controlsState', 'equinoxLaneCentre'])
 
     self.steer_limited_by_safety = False
     self.curvature = 0.0
@@ -83,6 +85,13 @@ class Controls:
     elif self.CP.lateralTuning.which() == 'torque':
       self.LaC = LatControlTorque(self.CP, self.CI, DT_CTRL)
 
+    # Equinox custom
+    self.equinox_lateral = None
+    self.equinox_toggles = None
+    if self.CP.carFingerprint == GM.CHEVROLET_EQUINOX_CC:
+      self.equinox_lateral = EquinoxLateral(self.CP, self.LaC)
+      self.equinox_toggles_reader = frogpilot_toggles_reader.FrogPilotTogglesReader(self.sm)
+
   def update(self):
     self.sm.update(15)
     if self.sm.updated["extrinsicsCalibration"]:
@@ -90,6 +99,10 @@ class Controls:
     if self.sm.updated["deviceMotion"]:
       device_motion = Pose.from_device_motion(self.sm['deviceMotion'])
       self.calibrated_pose = self.pose_calibrator.build_calibrated_pose(device_motion)
+
+    # Equinox custom
+    if self.equinox_lateral is not None:
+      self.equinox_toggles = self.equinox_toggles_reader.update()
 
   def state_control(self):
     CS = self.sm['carState']
@@ -118,6 +131,8 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
+    if self.equinox_lateral is not None:
+      standstill |= self.equinox_lateral.steer_cutoff.update(CS.vEgo, CS.aEgo)
     steering_on = self.sm['selfdriveState'].active
     if self.equinox_always_on_lateral:
       steering_on = equinox_always_on_lateral.lateral_active(self.sm['equinoxCarState'], steering_on)
@@ -176,13 +191,20 @@ class Controls:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+    if self.equinox_lateral is not None:
+      new_desired_curvature = self.equinox_lateral.update_curvature(self.sm, self.equinox_toggles, CC.latActive, new_desired_curvature)
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
+
+    if self.equinox_lateral is not None:
+      self.equinox_lateral.update_offset(self.sm, self.desired_curvature)
 
     actuators.curvature = self.desired_curvature
     steer, lateral_output, lac_log = self.LaC.update(CC.latActive, CS, self.VM, lp,
                                                      self.steer_limited_by_safety, self.desired_curvature,
                                                      curvature_limited, lat_delay)
+    if self.equinox_lateral is not None:
+      steer = self.equinox_lateral.update_torque(self.sm, CC.latActive, steer, self.curvature, self.desired_curvature, lp.roll, lat_delay)
     actuators.torque = float(steer)
     if self.CP.steerControlType == car.CarParams.SteerControlType.curvature:
       actuators.curvature = float(lateral_output)
@@ -275,6 +297,10 @@ class Controls:
     cc_send.valid = CS.canValid
     cc_send.carControl = CC
     self.pm.send('carControl', cc_send)
+
+    # Equinox custom
+    if self.equinox_lateral is not None:
+      self.equinox_lateral.publish(self.sm, self.pm)
 
   def run(self):
     rk = Ratekeeper(100, print_delay_threshold=None)

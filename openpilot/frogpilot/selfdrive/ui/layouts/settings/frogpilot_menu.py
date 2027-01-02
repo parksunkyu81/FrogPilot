@@ -279,6 +279,80 @@ SECTIONS: list[dict] = [
             ],
             "title": tr_noop("Always On Lateral"),
           },
+          {
+            "description": tr_noop(
+              "<b>Lane changes and turns made for this car.</b><br><br>" +
+              "Lane changes work from 10 km/h. They wait for room on that side, away from walls and cars in your blind spot, and at low speed for " +
+              "your push on the wheel. In a turn the wheel does not push back against you, and with the turn signal on it helps the more you push.<br><br>" +
+              "With this off, openpilot changes lanes as it does on other cars."
+            ),
+            "key": "EquinoxLaneChange",
+            "kind": "toggle",
+            "rows": [
+              {
+                "description": tr_noop(
+                  "<b>Change lanes on the turn signal alone, without a push on the wheel.</b><br><br>" +
+                  "It starts after a second when there is room. Check that the lane is clear before you signal.<br><br>" +
+                  "Default: Off."
+                ),
+                "key": "NudgelessLaneChange",
+                "kind": "toggle",
+                "title": tr_noop("Lane Changes Without a Push"),
+              },
+              {
+                "description": tr_noop("<b>Below this speed a lane change always waits for your push on the wheel.</b><br><br>Default: 30 km/h."),
+                "key": "EquinoxLaneChangeLowSpeed",
+                "kind": "number",
+                "maximum": 60,
+                "minimum": 30,
+                "step": 10,
+                "title": tr_noop("Always Push Below"),
+                "unit": " km/h",
+              },
+              {
+                "description": tr_noop(
+                  "<b>Steer into junction turns below 30 km/h when your turn signal is on.</b><br><br>" +
+                  "It begins when the road opens on that side or you start to turn the wheel. The steering often has too little force for the whole turn and " +
+                  "is off below 10 km/h, so keep your hands on the wheel. Pushing against the turn ends it.<br><br>" +
+                  "With this off, the turns are only logged.<br><br>" +
+                  "Default: Off."
+                ),
+                "key": "EquinoxTurnDesire",
+                "kind": "toggle",
+                "title": tr_noop("Turn Steering"),
+              },
+            ],
+            "title": tr_noop("Smart Lane Changes and Turns"),
+          },
+          {
+            "description": tr_noop(
+              "<b>Bring the car slowly to the middle of its lane.</b><br><br>" +
+              "This car keeps a little to the left. From 45 km/h openpilot measures that and moves over within about 20 seconds, " +
+              'by up to 7 cm with "Half" and up to 26 cm with "On". It waits while you steer, signal, or cannot see both lines.<br><br>' +
+              "Default: Half."
+            ),
+            "key": "EquinoxLaneCentre",
+            "kind": "number",
+            "maximum": 2,
+            "minimum": 0,
+            "names": [tr_noop("Off"), tr_noop("Half"), tr_noop("On")],
+            "step": 1,
+            "title": tr_noop("Lane Centering Correction"),
+          },
+          {
+            "description": tr_noop(
+              "<b>How far your device's lens is to the right of the middle of the car.</b> Lane Centering Correction uses it. Use a minus for " +
+              "the left.<br><br>" +
+              "Default: 0 cm."
+            ),
+            "key": "EquinoxLensOffset",
+            "kind": "number",
+            "maximum": 20,
+            "minimum": -20,
+            "step": 1,
+            "title": tr_noop("Camera Lens Position"),
+            "unit": " cm",
+          },
         ],
       },
     ],
