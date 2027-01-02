@@ -157,7 +157,10 @@ class LongitudinalPlanner:
                                      self.frogpilot_longitudinal_planner.max_acceleration)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
+    model_accel = output_a_target_e2e
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    if self.equinox_planner is not None:
+      output_a_target_e2e = self.equinox_planner.update_free_road(sm, not reset_state, model_accel, output_a_target_e2e, self.a_cruise)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),

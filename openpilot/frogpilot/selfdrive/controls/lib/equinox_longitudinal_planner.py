@@ -8,6 +8,7 @@
   equinox_catch_up       a quicker plan while the car ahead pulls away
   equinox_soft_return    no strong pull right after the driver lets go of the brake
   equinox_free_accel     ... and less acceleration on a free road while a brake is likely
+  equinox_free_road      the pedal level, not the driving model, says how hard the car speeds up on a free road
   equinox_atc            slower before a navigation turn, and what the driver is told about it
   equinox_speed_limiter  ... and before speed cameras, in section enforcement, and at speed bumps
 
@@ -42,6 +43,7 @@ from openpilot.frogpilot.selfdrive.controls.lib.equinox_coast_learner import PAR
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_engine_brake import EquinoxEngineBrake
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_follow_gap import PARAM_KEY as FOLLOW_PARAM, EquinoxFollowGap
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_free_accel import EquinoxFreeAccel, STATE as FREE_ACCEL
+from openpilot.frogpilot.selfdrive.controls.lib.equinox_free_road import EquinoxFreeRoad
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_green_light import LOOKAHEAD_S, EquinoxGreenLight
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_launch import EquinoxLaunch, EquinoxLeadDepart, launch_tr, model_lead_accel, model_lead_prob, \
                                                                           model_plan_speed
@@ -152,6 +154,7 @@ class EquinoxLongitudinalPlanner:
       cloudlog.exception("equinox_free_accel: not loaded")
       self.free_accel = None
     self.soft_return = EquinoxSoftReturn()
+    self.free_road = EquinoxFreeRoad()
     self.gps_service = get_gps_location_service(params)
     # Of no use without engine braking
     self.brake_places = equinox_brake_places.BrakePlaces().start() if log_files and self.engine_brake is not None else None
@@ -257,6 +260,23 @@ class EquinoxLongitudinalPlanner:
         cloudlog.exception("equinox_free_accel: disabled")
         self.free_accel = None
     return ceiling
+
+  def update_free_road(self, sm, active, model_accel, e2e_accel, cruise_accel):
+    """The driving model's plan, raised to the cruise plan's while it clearly wants to speed up on a free road. After update(), in the planner's
+    choice of the lowest plan. A failure ends it for the drive and leaves the model's."""
+    if self.free_road is None:
+      return e2e_accel
+    try:
+      CS, lead = sm["carState"], sm["radarState"].leadOne
+      v_ego = max(CS.vEgo, 0.)
+      active = active and sm["carControl"].longActive and not CS.gasPressed and not CS.brakePressed and \
+               sm.all_checks(["carState", "carControl", "radarState", "controlsState", "modelV2"])
+      return self.free_road.update(active, v_ego, v_ego ** 2 * sm["controlsState"].curvature, lead.present, lead.dRel, lead.vRel,
+                                   self.stop_light.detected, model_accel, sm["modelV2"].action.shouldStop, e2e_accel, cruise_accel)
+    except Exception:
+      cloudlog.exception("equinox_free_road: disabled")
+      self.free_road = None
+      return e2e_accel
 
   def update_follow(self, now, v_ego, lat_accel, sm):
     CS, CC, lead = sm["carState"], sm["carControl"], sm["radarState"].leadOne
