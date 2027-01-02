@@ -1,4 +1,6 @@
 """Equinox custom: what makes the 2020 Equinox with a comma pedal different from OPGM's pedal cars, which are all electric."""
+from unittest import mock
+
 from opendbc.car.gm.fingerprints import FALLBACK_FINGERPRINTS
 from opendbc.car.gm.values import CAR, GMFlags, GMSafetyFlags
 from opendbc.car.structs import car
@@ -11,6 +13,8 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_INITIAL, VCruiseHelper
 from openpilot.selfdrive.selfdrived.events import ET
 from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD
 
+from openpilot.frogpilot.selfdrive.controls.lib import equinox_auto_switch
+from openpilot.frogpilot.selfdrive.selfdrived.frogpilot_events import FROGPILOT_EVENT_NAME
 from openpilot.opgm.selfdrive.car.tests.test_gm import PEDAL_COMMAND_ADDRESS, GMCar, decode, fingerprinted_car, sent_to
 from openpilot.opgm.selfdrive.car.tests.test_gm_cruise import gm_params
 
@@ -145,6 +149,20 @@ class TestEquinoxEngagement(OpenpilotTestCase):
     events = self.events(True, CS, {"brakePressed": held})
     assert EventName.pedalPressed not in events.names
     assert events.contains(ET.OVERRIDE_LONGITUDINAL) and not events.contains(ET.USER_DISABLE)
+
+  def test_told_once_that_the_braking_places_changed(self):
+    TELL = equinox_auto_switch.TELL
+    for bits, name in ((TELL["places", "on"], "equinoxBrakePlacesOn"), (TELL["places", "off"], "equinoxBrakePlacesOff"),
+                       (TELL["turns", "on"], None), (0, None)):
+      with mock.patch.object(equinox_auto_switch, "to_tell", return_value=bits):
+        selfdrived = SelfdriveD(gm_params(CAR.CHEVROLET_EQUINOX_CC, pedal=True))
+      selfdrived.initialized = True
+      told = []
+      for frame in (0, 790, 801, 802, 2000):
+        selfdrived.sm.frame = frame
+        selfdrived.update_events(car.CarState(canValid=True, gearShifter=GearShifter.drive).as_reader())
+        told += [(frame, FROGPILOT_EVENT_NAME[e]) for e in selfdrived.frogpilot_events.names if "BrakePlaces" in FROGPILOT_EVENT_NAME[e]]
+      assert told == ([(801, name)] if name else []), name
 
   def test_the_brake_disengages_without_the_flag(self):
     assert EventName.pedalPressed in self.events(False, {"brakePressed": True, "vEgo": 20.}, {}).names

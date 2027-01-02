@@ -110,6 +110,7 @@ _services.update({
 # Equinox custom
 _services.update({
   "equinoxCarState": (True, 100., 10),
+  "equinoxNavi": (True, 10., 10),
   "equinoxPlan": (True, 20., 10),
 })
 

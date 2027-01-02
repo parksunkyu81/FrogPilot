@@ -147,7 +147,8 @@ SECTIONS: list[dict] = [
             "description": tr_noop(
               "<b>How hard the comma pedal accelerates, tuned for this Equinox.</b><br><br>" +
               '"LOW" is gentle, "MID" is the everyday setting, and "HIGH" is firmer. ' +
-              '"AUTO" starts at MID and steps up when you press the gas while openpilot accelerates, or down when you tap the brake.<br><br>' +
+              '"AUTO" starts at MID, or at HIGH on a motorway from 60 km/h. It steps up when you press the gas while openpilot accelerates, ' +
+              'or down when you tap the brake. It knows the motorway from "TmapNDA Phone Link".<br><br>' +
               "Default: MID."
             ),
             "key": "EquinoxPedalLevel",
@@ -199,6 +200,48 @@ SECTIONS: list[dict] = [
             "names": [tr_noop("Off"), tr_noop("Relaxed"), tr_noop("Balanced"), tr_noop("Active")],
             "step": 1,
             "title": tr_noop("Comma Pedal Engine Braking"),
+          },
+          {
+            "description": tr_noop(
+              "<b>Remember where you brake on the roads you drive often, so engine braking starts there earlier.</b><br><br>" +
+              "It counts the places where you braked on most of at least two earlier drives, when the driving model sees some chance of it too. " +
+              'It needs "Comma Pedal Engine Braking" and GPS, and works in D from 25 km/h.<br><br>' +
+              '"Log Only" learns and writes down what it would have done, and "On" uses it. ' +
+              '"Auto" begins as "Log Only", turns itself on once enough places were right, and goes back when you press the gas against it too often. ' +
+              "It only changes with the car off, and tells you at the next start.<br><br>" +
+              "The places stay on this device. Braking is still yours.<br><br>" +
+              "Default: Auto."
+            ),
+            "key": "EquinoxBrakePlaces",
+            "kind": "number",
+            "maximum": 3,
+            "minimum": 0,
+            "names": [tr_noop("Off"), tr_noop("Log Only"), tr_noop("On"), tr_noop("Auto")],
+            "step": 1,
+            "title": tr_noop("Remembered Braking Places"),
+          },
+          {
+            "description": tr_noop(
+              "<b>No strong pull right after you let go of the brake.</b><br><br>" +
+              "From 25 km/h, with no car close ahead, the speed is held for 1 second, and for up to 5 seconds while the driving model expects " +
+              "the car to get slower. Then acceleration comes back gradually. " +
+              "On an open road the car also speeds up less while you are likely to brake soon.<br><br>" +
+              "It never slows the car, and ends at once when you press a pedal."
+            ),
+            "key": "EquinoxSoftReturn",
+            "kind": "toggle",
+            "title": tr_noop("Comma Pedal Soft Return"),
+          },
+          {
+            "description": tr_noop(
+              "<b>Connect to the TmapNDA app on your phone.</b><br><br>" +
+              'openpilot only uses it to know when you are on a motorway, for "AUTO" in "Comma Pedal Level". ' +
+              "Cameras and turns are not used yet.<br><br>" +
+              "When the phone is lost during a drive, your device looks for it on the other Wi-Fi networks you linked it on before."
+            ),
+            "key": "EquinoxNda",
+            "kind": "toggle",
+            "title": tr_noop("TmapNDA Phone Link"),
           },
         ],
       },

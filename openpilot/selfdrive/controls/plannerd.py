@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from opendbc.car.structs import car
+from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
@@ -21,9 +22,9 @@ def main():
   ldw = LaneDepartureWarning()
   longitudinal_planner = LongitudinalPlanner(CP)
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'frogpilotLongitudinalPlan', 'equinoxPlan'])
-  ignore = ['frogpilotToggles', 'carOutput', 'equinoxCarState']
+  ignore = ['frogpilotToggles', 'carOutput', 'equinoxCarState', 'equinoxNavi', get_gps_location_service(params)]
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'frogpilotToggles', 'radarState', 'modelV2', 'selfdriveState', 'vehicleParameters',
-                            'carOutput', 'equinoxCarState'],
+                            *ignore[1:]],
                            poll='modelV2', ignore_alive=ignore, ignore_avg_freq=ignore[1:], ignore_valid=ignore)
 
   # FrogPilot variables

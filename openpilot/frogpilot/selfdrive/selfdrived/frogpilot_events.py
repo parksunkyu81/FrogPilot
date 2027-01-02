@@ -118,6 +118,23 @@ FROGPILOT_EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.PERMANENT: NoEntryAlert("The car's cruise is on. You steer and brake.", alert_text_1="openpilot does not steer this car yet", keep_title=True),
   },
 
+  # Equinox custom: the setting Auto turned the remembered braking places on or back since the last drive (equinox_auto_switch.py)
+  EventName.equinoxBrakePlacesOff: {
+    ET.PERMANENT: Alert(
+      "No Longer Slowing Early by Itself",
+      "You pressed the gas against it too often",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 6.),
+  },
+
+  EventName.equinoxBrakePlacesOn: {
+    ET.PERMANENT: Alert(
+      "From Now On It Eases Off Early",
+      "Where you often brake",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 6.),
+  },
+
   # Equinox custom
   EventName.equinoxLateralWaiting: {
     ET.PERMANENT: NormalPermanentAlert("Always On Lateral Isn't Active Yet", "Engage to start steering", priority=Priority.LOWEST),

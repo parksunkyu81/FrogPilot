@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from openpilot.frogpilot.car.tunes import equinox_gm_tune as cc
 from openpilot.frogpilot.common.tests import equinox_cases as pytest
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_engine_brake as eb
+from openpilot.frogpilot.selfdrive.controls.lib import equinox_follow_gap as fg
 from openpilot.frogpilot.selfdrive.controls.lib import equinox_pedal_level as lvl
 
 DT = 0.05
@@ -133,6 +134,12 @@ def test_gas_against_engine_braking_teaches_nothing():
       level.update(DT, 3, V, i >= 590, False, True, True, 0. if eased else level.max_accel, False, 0., 0., False)
     return level.auto.counts["more"]
   assert votes(False) == 1 and votes(True) == 0
+  def gap(eased):
+    g = fg.GapScaleLearner(log=False)
+    for i in range(600):
+      g.update(i * DT, DT, V, i >= 590, False, True, 0.1, 0., False, True, 40., 0., pedal_eased=eased)
+    return g.gap_scale
+  assert gap(False) < 1. and gap(True) == 1.
 
 
 def test_slow_or_opening_lead_lets_go():

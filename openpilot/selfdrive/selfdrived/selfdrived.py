@@ -31,6 +31,7 @@ from openpilot.common.hardware import HARDWARE
 
 from openpilot.frogpilot.common import frogpilot_utilities, frogpilot_variables
 from openpilot.frogpilot.selfdrive.car.frogpilot_car_events import FrogPilotCarEvents
+from openpilot.frogpilot.selfdrive.controls.lib import equinox_auto_switch
 from openpilot.frogpilot.selfdrive.selfdrived.frogpilot_events import EventName as FrogPilotEventName, FrogPilotCombinedEvents, FrogPilotEvents
 
 REPLAY = "REPLAY" in os.environ
@@ -135,6 +136,7 @@ class SelfdriveD:
     self.events_prev = []
     self.logged_comm_issue = None
     self.not_running_prev = None
+    self.equinox_notice = equinox_auto_switch.to_tell() & equinox_auto_switch.TELL_PLACES  # Equinox custom
     self.personality = self._personality_param = self.params.get("LongitudinalPersonality", return_default=True)
     self.recalibrating_seen = False
     self.startup_cruise_checked = False
@@ -178,10 +180,10 @@ class SelfdriveD:
 
     # some comma three with NVMe experience NVMe dropouts mid-drive that
     # cause loggerd to crash on write, so ignore it only on that platform
-    self.ignored_processes = set()
+    self.ignored_processes = {'equinox_nda'}  # Equinox custom: openpilot drives without the phone, too
     nvme_expected = os.path.exists('/dev/nvme0n1') or (not os.path.isfile("/persist/comma/living-in-the-moment"))
     if HARDWARE.get_device_type() == 'tici' and nvme_expected:
-      self.ignored_processes = {'loggerd', }
+      self.ignored_processes.add('loggerd')
 
     self.checks_smart_dsu = self.CP.brand == "toyota" and self.CP.flags & ToyotaFlags.SMART_DSU and self.CP.openpilotLongitudinalControl and not self.CP.passive
 
@@ -346,6 +348,11 @@ class SelfdriveD:
         self.frogpilot_events.add(FrogPilotEventName.equinoxStandstillLaunchFailed)
       if self.sm["equinoxCarState"].equinoxLateralWaiting:
         self.frogpilot_events.add(FrogPilotEventName.equinoxLateralWaiting)
+      # ... and once, when the start-up alert is over, what changed since the last drive
+      if self.equinox_notice and self.sm.frame * DT_CTRL >= equinox_auto_switch.TELL_AT_S:
+        places_on = self.equinox_notice & equinox_auto_switch.TELL["places", "on"]
+        self.frogpilot_events.add(FrogPilotEventName.equinoxBrakePlacesOn if places_on else FrogPilotEventName.equinoxBrakePlacesOff)
+        self.equinox_notice = 0
 
     # Create events for temperature, disk space, and memory
     if self.sm['deviceState'].thermalStatus >= ThermalStatus.overheated:

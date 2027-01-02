@@ -60,6 +60,8 @@ struct FrogPilotOnroadEvent @0xa5cd762cd951a455 {
       steeringOnly @9;
       equinoxStandstillLaunchFailed @10;
       equinoxLateralWaiting @11;
+      equinoxBrakePlacesOn @12;
+      equinoxBrakePlacesOff @13;
     }
   }
 }
@@ -107,7 +109,13 @@ struct RealFastCarState @0xfc6241ed8877b611 {
   steeringAvailable @1 :Bool = true;
 }
 
-struct CustomReserved17 @0xa30662f84033036c {
+# TmapNDA on the phone (equinox_nda.py)
+struct EquinoxNavi @0xa30662f84033036c {
+  active @0 :Int16;  # 0 no phone, else what the phone calls its link state
+  isHighway @1 :Bool;
+  lastPacketAgeS @2 :Float32;  # -1 none since start
+  linkRetry @3 :UInt8;  # 0 linked or car off, 1 trying to get the phone back, 2 tried, still not linked
+  phoneFrozen @4 :Bool;  # it keeps sending one old packet while the car moves, or packets that cannot be read
 }
 
 struct EquinoxPlan @0xc86a3d38d13eb3ef {
@@ -128,6 +136,10 @@ struct EquinoxPlan @0xc86a3d38d13eb3ef {
   equinoxEbProb @14 :Float32;  # chance that the driver brakes within 3 s
   equinoxEbDepth @15 :Float32;  # share of the hold pedal taken away at strength 1
   equinoxEbActive @16 :Bool;
+  equinoxFollowGapScale @17 :Float32;  # learned width of the following band, 0.6 to 1.3
+  equinoxFollowPhase @18 :UInt8;  # 0 no lead, 1 stable, 2 closing, 3 opening
+  equinoxSoftReturn @19 :UInt8;  # the acceleration is held back: 0 no, 1 after a brake, 2 coming back, 3 a brake is likely on a free road
+  equinoxBrakePlace @20 :UInt8;  # remembered place: 0 none, 1 just kept, 2 ahead, 3 easing the pedal for it
 }
 
 struct EquinoxCarState @0xa4f1eb3323f5f582 {

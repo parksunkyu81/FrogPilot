@@ -145,4 +145,13 @@ procs += [
   PythonProcess("frogpilotd", "openpilot.frogpilot.system.frogpilotd", always_run, restart_if_crash=True),
 ]
 
+# Equinox custom
+def equinox_phone(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # also with the car off, so the phone is linked before the drive starts; the car is not known then until the first drive since boot
+  return params.get_bool("EquinoxNda") and CP.carFingerprint in ("", "CHEVROLET_EQUINOX_CC")
+
+procs += [
+  PythonProcess("equinox_nda", "openpilot.frogpilot.system.equinox_nda", equinox_phone, enabled=not PC, restart_if_crash=True),
+]
+
 managed_processes = {p.name: p for p in procs}

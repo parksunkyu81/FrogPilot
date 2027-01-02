@@ -192,10 +192,14 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // Equinox custom
     {"AlwaysOnLateral", {PERSISTENT, BOOL, "1"}},
+    {"EquinoxBrakePlaces", {PERSISTENT, INT, "3"}},  // 0 off, 1 log only, 2 on, 3 auto
     {"EquinoxCoastLearn", {PERSISTENT, STRING}},  // learned coast decel per speed
     {"EquinoxEngineBrakeLevel", {PERSISTENT, INT, "0"}},  // 0 off (logged only), 1 relaxed, 2 balanced, 3 active
+    {"EquinoxFollowLearn", {PERSISTENT, STRING}},  // learned width of the following band
     {"EquinoxLaunchBoost", {PERSISTENT, BOOL, "1"}},
+    {"EquinoxNda", {PERSISTENT, BOOL, "1"}},  // TmapNDA on the phone
     {"EquinoxPedalLevel", {PERSISTENT, INT, "1"}},  // 0 LOW, 1 MID, 2 HIGH, 3 AUTO
+    {"EquinoxSoftReturn", {PERSISTENT, BOOL, "1"}},
     {"EquinoxStandstillLaunch", {PERSISTENT, BOOL, "0"}},
     {"PauseAOLOnBrake", {PERSISTENT, INT, "0"}},  // km/h or mph as shown, 0 never
 };

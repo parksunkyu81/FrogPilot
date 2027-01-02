@@ -12,6 +12,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
 
 from openpilot.frogpilot.common import frogpilot_api, frogpilot_paths, frogpilot_settings_copy, frogpilot_stats, frogpilot_variables
+from openpilot.frogpilot.selfdrive.controls.lib import equinox_auto_switch
 from openpilot.frogpilot.system.frogpilot_check_in import FrogPilotCheckIn
 from openpilot.frogpilot.system.frogpilot_lock_doors_timer import FrogPilotLockDoorsTimer
 
@@ -70,6 +71,10 @@ class FrogPilotD:
 
   def run(self):
     threading.Thread(daemon=True, target=self.register).start()
+
+    # Equinox custom
+    threading.Thread(daemon=True, target=equinox_auto_switch.run,
+                     args=(self.sm, self.params, lambda: self.toggles["applies"]["EquinoxBrakePlaces"])).start()
 
     while True:
       self.step()

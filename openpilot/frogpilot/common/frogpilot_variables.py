@@ -7,6 +7,8 @@ from opendbc.car.structs import car
 from opendbc.car.subaru.values import SubaruFlags
 from opendbc.car.toyota.values import DSU_HARNESS_CAR, ToyotaFlags
 
+from openpilot.frogpilot.selfdrive.controls.lib import equinox_auto_switch
+
 TransmissionType = car.CarParams.TransmissionType
 
 ADVANCED_FROGPILOT_HOURS = 100       # h, driven with FrogPilot before the starting "Settings Level" is "Advanced", as on FrogPilot 0.9.7
@@ -72,6 +74,12 @@ SETTINGS: dict[str, dict] = {
     "stock_value": False,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
+  "EquinoxBrakePlaces": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": 0,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
   "EquinoxEngineBrakeLevel": {
     "cars": is_pedal_equinox,
     "parent": None,
@@ -84,10 +92,22 @@ SETTINGS: dict[str, dict] = {
     "stock_value": False,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
+  "EquinoxNda": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": False,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
   "EquinoxPedalLevel": {
     "cars": is_pedal_equinox,
     "parent": None,
     "stock_value": 1,
+    "tuning_level": TUNING_LEVELS["MINIMAL"],
+  },
+  "EquinoxSoftReturn": {
+    "cars": is_pedal_equinox,
+    "parent": None,
+    "stock_value": False,
     "tuning_level": TUNING_LEVELS["MINIMAL"],
   },
   "EquinoxStandstillLaunch": {
@@ -236,9 +256,12 @@ def compute_toggles(params):
   # Equinox custom
   toggles["always_on_lateral"] = settings.get_value("AlwaysOnLateral")
   toggles["always_on_lateral_pause_on_brake_speed"] = settings.get_value("PauseAOLOnBrake")
+  # Auto comes to Log Only or On here, by what was decided with the ignition off
+  toggles["equinox_brake_places"] = equinox_auto_switch.effective("places", settings.get_value("EquinoxBrakePlaces"))
   toggles["equinox_engine_brake"] = settings.get_value("EquinoxEngineBrakeLevel")
   toggles["equinox_launch_boost"] = settings.get_value("EquinoxLaunchBoost")
   toggles["equinox_pedal_level"] = settings.get_value("EquinoxPedalLevel")
+  toggles["equinox_soft_return"] = settings.get_value("EquinoxSoftReturn")
   toggles["equinox_standstill_launch"] = settings.get_value("EquinoxStandstillLaunch")
 
   toggles["applies"] = {key: settings.applies(key) for key in SETTINGS}

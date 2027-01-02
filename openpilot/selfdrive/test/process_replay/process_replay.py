@@ -490,7 +490,7 @@ CONFIGS = [
   ProcessConfig(
     proc_name="plannerd",
     pubs=["modelV2", "carControl", "carState", "controlsState", "frogpilotToggles", "radarState", "selfdriveState", "vehicleParameters",
-          "carOutput", "equinoxCarState"],
+          "carOutput", "equinoxCarState", "equinoxNavi", "gpsLocationExternal", "gpsLocation"],
     subs=["longitudinalPlan", "driverAssistance"],
     ignore=["logMonoTime", "longitudinalPlan.processingDelay", "longitudinalPlan.solverExecutionTime"],
     init_callback=get_car_params_callback,

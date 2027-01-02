@@ -4,8 +4,14 @@
   ...
   TestPedal = pytest.collect(globals())      # the last line: every test_ function of the file, a case each
 """
+import inspect
 import math
+import tempfile
 import unittest
+
+from contextlib import ExitStack
+from pathlib import Path
+from unittest import mock
 
 
 class approx:
@@ -41,9 +47,27 @@ def cases(f):
   return out
 
 
+class MonkeyPatch:
+  def __init__(self, stack):
+    self.stack = stack
+
+  def setattr(self, target, name, value):
+    self.stack.enter_context(mock.patch.object(target, name, value))
+
+
+def run(f, case):
+  wants = inspect.signature(f).parameters
+  with ExitStack() as stack:
+    if "tmp_path" in wants:
+      case = {**case, "tmp_path": Path(stack.enter_context(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))}
+    if "monkeypatch" in wants:
+      case = {**case, "monkeypatch": MonkeyPatch(stack)}
+    f(**case)
+
+
 def collect(space):
   def method(f, case):
-    return lambda self: f(**case)
+    return lambda self: run(f, case)
 
   tests = {}
   for name, f in space.items():
