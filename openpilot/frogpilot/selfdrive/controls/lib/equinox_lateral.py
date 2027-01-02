@@ -7,12 +7,15 @@
 The navigation (equinoxNavi) says how far a turn still is, so that the car may follow its lane until then, and on which side it will be, so that
 a push that way is helped before the turn has begun. Without it a turn counts as near from its start.
 
-The torque controller is openpilot's own (equinox-custom used FrogPilot's NNFF, which is gone). Two things of the Equinox's tuning go into
-its torque_params, because lateralTorqueParameters.useParams is off on GM cars:
+The torque controller is openpilot's own (equinox-custom used FrogPilot's NNFF, which is gone). Three things of the Equinox's tuning go
+into its torque_params, because lateralTorqueParameters.useParams is off on GM cars:
 
-  FRICTION        0.05 is stock. equinox-custom had measured 0.105-0.119 and uses 0.08, a first step on purpose
-  latAccelOffset  the learned one. Without it the integrator carries it on straight roads (+0.2 of the full command to the left) and is frozen
-                  with it in junction turns, where right turns then came out weak. It fades out in a slow turn which it holds against
+  LAT_ACCEL_FACTOR  2.5 is stock, this car gives about 1.6. With 2.5 the curves over 36 km/h came to 80% of the plan on the first two drives with
+                    1.0 (NNFF: 92-99%). 37 of them driven again with a model of the wheel: 2.5 80%, 1.75 92%, 1.55 94% but more past the
+                    plan. 1.75 is also the lowest that torqued lets itself learn (2027-01-02)
+  FRICTION          0.05 is stock. equinox-custom had measured 0.105-0.119 and uses 0.08, a first step on purpose
+  latAccelOffset    the learned one. Without it the integrator carries it on straight roads (+0.2 of the full command to the left) and is frozen
+                    with it in junction turns, where right turns then came out weak. It fades out in a slow turn which it holds against
 
 In junction turns the error response is not openpilot's (turn_response, 2027-01-02). Its gain is 5 to 15 times higher there than at speed, and it
 holds the wheel against the plan of a third of a second ago. So as soon as the driver turns the wheel ahead of that plan, or the plan tightens, the
@@ -39,6 +42,7 @@ from openpilot.frogpilot.selfdrive.controls.lib.equinox_turn_help import Equinox
 
 LaneChangeState = log.LaneChangeState
 
+LAT_ACCEL_FACTOR = 1.75            # m/s2 that the full command gives
 FRICTION = 0.08                    # torque, 1.0 is the full command
 OFFSET_MAX = 0.5                   # m/s2
 TURN_MIN_SPEED = 5. / 3.6
@@ -86,7 +90,7 @@ class EquinoxLateral:
     self.hand_s = 0.                 # left of HAND_S
     self.torque = isinstance(LaC, LatControlTorque)
     if self.torque:
-      LaC.torque_params.friction = FRICTION
+      LaC.update_torque_parameters(LAT_ACCEL_FACTOR, LaC.torque_params.latAccelOffset, FRICTION)
 
   def update_curvature(self, sm, toggles, lat_active, curvature):
     """The curvature to steer, from the model's (or the car's own while the steering is off). Right is positive."""

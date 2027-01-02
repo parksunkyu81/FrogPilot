@@ -1,4 +1,5 @@
 """Equinox custom: what the car adds to openpilot's steering, in the whole of controlsd's state_control (equinox_lateral.py)."""
+import math
 import time
 from types import SimpleNamespace as N
 from unittest import mock
@@ -169,6 +170,27 @@ def test_the_learned_offset_reaches_the_controller():
   assert loop.drive(.01).actuators.torque == pytest.approx(0., abs=.01)
   assert loop.c.LaC.torque_params.friction == pytest.approx(el.FRICTION)
   assert Loop(OTHER).c.LaC.torque_params.friction != pytest.approx(el.FRICTION)
+
+
+@pytest.mark.parametrize("side", [-1., 1.])
+def test_a_curve_gets_the_torque_this_car_needs(side):
+  """The wheel is where the plan wants it: the command is the curve's acceleration over what the full command gives."""
+  accel = 1.
+  def torque(model):
+    loop = Loop(model)
+    angle = abs(math.degrees(loop.c.VM.get_steer_from_curvature(accel / FAST ** 2, FAST, 0.)))
+    return loop.drive(3., curvature=side * accel / FAST ** 2, steeringAngleDeg=-side * angle).actuators.torque * -side
+  assert torque(EQUINOX) == pytest.approx(accel / el.LAT_ACCEL_FACTOR, abs=.1)
+  assert torque(EQUINOX) > torque(OTHER) * 1.25
+
+
+def test_the_limits_follow_the_factor():
+  loop = Loop()
+  LaC = loop.c.LaC
+  assert LaC.pid.pos_limit == pytest.approx(el.LAT_ACCEL_FACTOR * LaC.steer_max)
+  assert LaC.pid.neg_limit == pytest.approx(-el.LAT_ACCEL_FACTOR * LaC.steer_max)
+  assert abs(loop.drive(3., curvature=.02).actuators.torque) == pytest.approx(LaC.steer_max)
+  assert loop.CP.lateralTuning.torque.latAccelFactor == pytest.approx(2.5)      # torqued goes on from the stock one
 
 
 def test_the_offset_gives_way_only_in_a_slow_turn_it_holds_against():
