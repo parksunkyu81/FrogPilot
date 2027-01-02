@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이퀴녹스 재생기 (1.0 시험)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<aside id="side">
+  <header>
+    <h1>이퀴녹스 재생기</h1>
+    <div class="row">
+      <button id="trend-open">점수 추이</button>
+      <button id="check-open">ATC 검사표</button>
+      <button id="refresh" title="새 로그를 읽고 점수를 다시 계산합니다">새로고침</button>
+    </div>
+    <button id="sync-open" title="콤마3에서 이 PC에 없는 주행을 받습니다">콤마3에서 받기</button>
+    <button id="history-open" title="주행을 모아 주별, 월별 연비와 연료비, 퓨얼컷, 브레이크 횟수를 봅니다">운행 기록</button>
+    <button id="health-open" title="타이어 공기압, 연료, 엔진오일, 배터리 등 차의 상태를 봅니다">차량 점검</button>
+    <button id="dpf-open" title="DPF가 재생한 때마다 걸린 시간과 그때의 차 상태를 봅니다">DPF 재생 이력</button>
+    <div class="tabs" id="views" role="tablist">
+      <button role="tab" id="view-play" aria-selected="true">주행 재생</button>
+      <button role="tab" id="view-analysis" aria-selected="false">AI 분석</button>
+      <button role="tab" id="view-problems" aria-selected="false">문제점</button>
+    </div>
+    <p id="work" role="status"></p>
+  </header>
+  <div id="drives" role="listbox" aria-label="주행 목록"></div>
+</aside>
+
+<main>
+  <div id="top">
+  <div id="player">
+  <div id="stage">
+    <video id="va" muted playsinline preload="auto"></video>
+    <video id="vb" muted playsinline preload="auto"></video>
+    <canvas id="overlay"></canvas>
+    <div id="hud">
+      <div id="hud-speed"><b>0</b><span>km/h</span></div>
+      <div id="hud-set"></div>
+      <div id="hud-state"></div>
+      <div id="hud-pin" hidden><canvas width="80" height="80"></canvas><span id="hud-pin-text"></span></div>
+      <div id="hud-alert"></div>
+    </div>
+    <p id="stage-note"></p>
+  </div>
+  <div id="clip" hidden>
+    <b id="clip-title"></b><span id="clip-text"></span>
+    <button id="clip-again">↻ 다시 보기</button>
+    <button id="clip-off">전체 주행 보기</button>
+    <button id="clip-run" title="이 장면을 작업 폴더의 지금 코드로 다시 달려 보고, 문제가 없어졌는지 확인합니다">지금 코드로 다시 돌리기</button>
+    <button id="clip-back">목록으로</button>
+    <p id="clip-result" role="status" hidden></p>
+  </div>
+  <div id="controls">
+    <button id="prev-turn" title="이전 회전 ( [ )">|◀ 회전</button>
+    <button id="back" title="5초 뒤로 (←)">-5초</button>
+    <button id="play" title="재생/멈춤 (스페이스)">▶ 재생</button>
+    <button id="fwd" title="5초 앞으로 (→)">+5초</button>
+    <button id="next-turn" title="다음 회전 ( ] )">회전 ▶|</button>
+    <label>속도 <select id="rate"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select>배</label>
+    <label><input type="checkbox" id="show-overlay" checked> 경로 표시</label>
+    <span id="clock"></span>
+  </div>
+  </div>
+  <div id="beside">
+    <section id="map-box">
+      <header><h2>지나온 길 <small>위쪽이 북쪽</small></h2>
+        <div class="row"><button id="map-in" title="확대">＋</button><button id="map-out" title="축소">－</button><button id="map-all">전체</button><button id="map-follow">차 따라가기</button><button id="map-brakes" aria-pressed="true" title="저장된 브레이크 위치를 지도에 표시합니다">브레이크</button><button id="map-big">크게</button></div></header>
+      <canvas id="map" aria-label="지나온 길 지도. 길을 누르면 그 시점으로 이동합니다"></canvas>
+      <p id="map-key"><span><i class="dot"></i>이 주행의 회전 (주황 테두리도)</span><span id="map-key-taps" hidden><i class="flag"></i>이상하다고 누른 곳</span><span id="map-key-corners" hidden><span><i class="mark"></i>기억한 회전 시작 위치</span><span><i class="mark apart"></i>위치가 안 맞아 아직 안 씀</span></span><span id="map-key-brakes" hidden><span><i class="dot saved"></i>이 주행의 브레이크</span><span><i class="dot known"></i>자주 밟는 곳</span></span></p>
+      <p id="place-now"></p>
+    </section>
+    <section id="atc">
+      <h2>ATC 지금</h2>
+      <dl id="atc-now"></dl>
+    </section>
+  </div>
+  </div>
+  <canvas id="scrub" height="46" aria-label="주행 전체. 누르면 그 시점으로 이동합니다"></canvas>
+  <div id="graphs">
+    <section><h2>속도 <small>km/h, 점선: 지금 코드의 상한</small><span class="legend" id="lg-speed"></span></h2><canvas id="g-speed" height="112"></canvas></section>
+    <section><h2>동작 상태</h2><canvas id="g-state" height="124"></canvas></section>
+    <section><h2>조향: 옆으로 받는 힘 <small>m/s², +가 오른쪽</small><span class="legend" id="lg-steer"></span></h2><canvas id="g-steer" height="96"></canvas></section>
+    <section><h2>가감속 <small>m/s²</small><span class="legend" id="lg-accel"></span></h2><canvas id="g-accel" height="96"></canvas></section>
+  </div>
+</main>
+
+<aside id="info">
+  <section id="why" hidden aria-label="원인과 해결책"></section>
+  <section id="score">
+    <h2>종합 주행 품질</h2>
+    <div id="total"><b>-</b><span></span></div>
+    <p id="total-note"></p>
+    <div id="parts"></div>
+    <button id="analysis-open" title="이 주행의 지표와 AI가 쓴 분석을 함께 봅니다">AI 분석 보기</button>
+    <label id="own">내가 느낀 점수 <input id="own-score" type="number" min="0" max="100" step="1" placeholder="0~100"></label>
+  </section>
+  <section id="rating">
+    <h2>운전자 평가 <small>주행 뒤 P에서 콤마3에 누른 별</small></h2>
+    <div id="rating-stars"></div>
+    <p id="rating-note"></p>
+    <div id="rating-rows"></div>
+  </section>
+  <section id="trip">
+    <h2>운행 요약</h2>
+    <dl id="trip-rows"></dl>
+    <label id="trip-price" hidden>1 L 가격 <input id="fuel-price" type="number" min="0" max="9999" step="1"> 원</label>
+    <p id="trip-note" role="status"></p>
+  </section>
+  <section>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-scenes" aria-selected="true">감점 장면</button>
+      <button role="tab" id="tab-turns" aria-selected="false">ATC 회전</button>
+      <button role="tab" id="tab-metrics" aria-selected="false">세부 값</button>
+    </div>
+    <div id="list"></div>
+  </section>
+  <section id="places-box">
+    <h2>지나온 위치</h2>
+    <div id="places"></div>
+  </section>
+</aside>
+
+<section id="analysis" hidden aria-label="AI 분석">
+  <header id="analysis-head"></header>
+  <div id="analysis-body" hidden>
+    <aside id="analysis-facts" aria-label="AI가 보는 지표"></aside>
+    <div>
+      <div id="analysis-ask"></div>
+      <div id="analysis-answer"></div>
+      <p id="analysis-error" class="bad" role="alert"></p>
+      <div id="analysis-jobs"></div>
+    </div>
+  </div>
+</section>
+
+<section id="problems" hidden aria-label="문제점">
+  <header>
+    <h2>문제점</h2>
+    <p id="problems-note"></p>
+    <div class="row" id="problems-filter" role="group" aria-label="보기"></div>
+  </header>
+  <div id="problems-list"></div>
+  <div id="reasons" hidden></div>
+  <div id="fix-bar">
+    <p id="fix-chosen"></p>
+    <textarea id="fix-note" rows="2" maxlength="2000" placeholder="AI에게 덧붙일 말 (선택). 예: 우회전만 봐 줘" aria-label="AI에게 덧붙일 말"></textarea>
+    <button id="fix-go" disabled>AI 수정</button>
+    <button id="redo-go" disabled title="코드를 고친 뒤, 고른 장면을 지금 코드로 다시 달려 문제가 없어졌는지 확인합니다">지금 코드로 다시 돌리기</button>
+    <button id="fix-copy" disabled title="같은 내용을 Claude 앱에 붙여 넣어 맡길 수 있습니다">요청문 복사</button>
+    <div id="fix-setup" hidden></div>
+    <p id="fix-error" role="alert"></p>
+  </div>
+  <div id="redo" hidden></div>
+  <div id="fix-jobs"></div>
+</section>
+
+<div id="tip" hidden></div>
+<dialog id="trend">
+  <header><h2>점수 추이</h2><button id="trend-close">닫기</button></header>
+  <p id="trend-note"></p>
+  <canvas id="trend-chart" height="260"></canvas>
+  <div id="trend-table"></div>
+</dialog>
+<dialog id="history">
+  <header><h2>운행 기록</h2><button id="history-close">닫기</button></header>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="history-week" aria-selected="true">주간</button>
+    <button role="tab" id="history-month" aria-selected="false">월간</button>
+  </div>
+  <p id="history-note" role="status"></p>
+  <div id="history-auto"></div>
+  <div id="history-tiles"></div>
+  <h3 id="history-title"></h3>
+  <canvas id="history-chart" height="190"></canvas>
+  <div id="history-table"></div>
+</dialog>
+<dialog id="sync">
+  <header><h2>콤마3에서 받기</h2><button id="sync-close">닫기</button></header>
+  <p id="sync-where" role="status"></p>
+  <p id="sync-new"></p>
+  <div class="row">
+    <label>받을 주행 <select id="sync-count"></select></label>
+    <button id="sync-go" class="main" disabled>받기</button>
+    <button id="sync-stop" hidden>멈추기</button>
+    <button id="sync-check">다시 확인</button>
+  </div>
+  <div id="sync-progress" hidden>
+    <progress id="sync-bar" max="1" value="0" aria-label="받은 양"></progress>
+    <p id="sync-how"></p>
+  </div>
+  <p id="sync-result" role="alert"></p>
+  <p><small>콤마3가 정차 중일 때 로그와 영상을 읽기만 합니다. 이 PC에 이미 있는 것은 다시 받지 않습니다. 최근 주행부터 받고, 하나가 끝날 때마다 목록에 나옵니다. 이 창을 닫아도 계속 받습니다.</small></p>
+</dialog>
+<dialog id="health">
+  <header><h2>차량 점검</h2><button id="health-close">닫기</button></header>
+  <section id="health-alert" role="alert" hidden>
+    <h3>차량에 확인할 문제가 있습니다</h3>
+    <ul id="health-problems"></ul>
+    <div class="row"><button id="health-seen">확인했음, 다시 알리지 않기</button><button id="health-later">나중에 다시 알리기</button></div>
+  </section>
+  <p id="health-sum" role="status"></p>
+  <div id="health-body" hidden>
+    <div id="health-car">
+      <img src="/web/car.webp" alt="메탈릭 그레이 이쿼녹스 사진" title="사진: Alexander Migl, Wikimedia Commons, CC BY-SA 4.0 (배경과 번호판을 지우고 어둡게 고침)">
+      <h3>타이어 공기압</h3>
+      <div id="health-tires"></div>
+      <p id="health-tires-note"></p>
+      <section id="health-dpf"></section>
+    </div>
+    <div>
+      <div id="health-cards"></div>
+      <section id="health-codes"></section>
+    </div>
+  </div>
+  <p><small>지금 이 순간의 값이 아니라, 받아 둔 마지막 주행의 기록입니다. 정비 이력은 기록에 없어 나오지 않습니다.</small></p>
+</dialog>
+<dialog id="dpf">
+  <header><h2>DPF 재생 이력</h2><button id="dpf-close">닫기</button></header>
+  <p id="dpf-note" role="status"></p>
+  <div id="dpf-tiles"></div>
+  <div id="dpf-table"></div>
+  <p id="dpf-foot"><small>매연량은 OBD 장치를 꽂은 주행에만 있습니다. 엔진오일 수명과 쓴 연료는 차의 신호에서 찾아낸 값으로, 계기판과 아직 비교하지 않았습니다.</small></p>
+</dialog>
+<dialog id="check">
+  <header><h2>ATC 검사표</h2>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="check-tab-turns" aria-selected="true">회전</button>
+      <button role="tab" id="check-tab-corners" aria-selected="false">회전 시작 기억</button>
+    </div>
+    <button id="check-close">닫기</button></header>
+  <div id="check-turns">
+    <p id="check-note"></p>
+    <div class="row" id="check-filter" role="group" aria-label="보기"></div>
+    <div id="check-table"></div>
+  </div>
+  <div id="corners" hidden>
+    <div id="corners-note"></div>
+    <p id="corners-said" role="status"></p>
+    <div class="row" id="corners-filter" role="group" aria-label="보기"></div>
+    <div id="corners-list"></div>
+  </div>
+</dialog>
+<script src="/web/app.js"></script>
+<script src="/web/map.js"></script>
+<script src="/web/check.js"></script>
+<script src="/web/memory.js"></script>
+<script src="/web/brakes.js"></script>
+<script src="/web/why.js"></script>
+<script src="/web/history.js"></script>
+<script src="/web/health.js"></script>
+<script src="/web/dpf.js"></script>
+<script src="/web/problems.js"></script>
+<script src="/web/analysis.js"></script>
+<script src="/web/sync.js"></script>
+<script>begin();</script>
+</body>
+</html>
