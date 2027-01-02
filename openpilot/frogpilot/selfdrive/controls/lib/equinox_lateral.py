@@ -14,7 +14,11 @@ its torque_params, because lateralTorqueParameters.useParams is off on GM cars:
   latAccelOffset  the learned one. Without it the integrator carries it on straight roads (+0.2 of the full command to the left) and is frozen
                   with it in junction turns, where right turns then came out weak. It fades out in a slow turn which it holds against
 
-The gains for junction turns are not ported: they made up for the NNFF controller's flat error response, openpilot's own rises at low speed."""
+In junction turns the error response is not openpilot's (turn_response, 2027-01-02). Its gain is 5 to 15 times higher there than at speed, and it
+holds the wheel against the plan of a third of a second ago. So as soon as the driver turns the wheel ahead of that plan, or the plan tightens, the
+command goes to nothing or against the turn. When the hand comes off the wheel springs back, and the full 3 Nm does not bring it there again. NNFF
+hardly did that. On the first two drives with 1.0 the command gave no help in 42% of the time in which the driver led the wheel into a turn (31%
+on equinox-custom). Driving 67 turns again with a model of the wheel, the same plan and speed for both: NNFF turned 8% further."""
 import time
 
 import numpy as np
@@ -22,6 +26,7 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 
 from openpilot.cereal import log
+from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 
 from openpilot.frogpilot.selfdrive.controls.lib.equinox_atc import navi_fresh
@@ -40,13 +45,22 @@ TURN_MIN_SPEED = 5. / 3.6
 TURN_MAX_SPEED = 30. / 3.6         # m/s, the offset is back from here to TURN_FADE_SPEED
 TURN_FADE_SPEED = 10.
 TURN_CURVATURE = [.01, .02]        # 1/m, from no turn to a junction turn
+AHEAD = [1.3, 1.8]                 # the wheel this many times past the plan: from not pushed back to openpilot's full response
+HAND_S = 1.                        # so long after the driver turned the wheel it is not pushed back however far it is
+
+
+def junction(v_ego, desired_curvature):
+  """0 to 1: how much of a junction turn this is."""
+  if v_ego < TURN_MIN_SPEED:
+    return 0.
+  return float(np.interp(abs(desired_curvature), TURN_CURVATURE, [0., 1.]) * np.interp(v_ego, [TURN_MAX_SPEED, TURN_FADE_SPEED], [1., 0.]))
 
 
 def learned_offset(offset, valid, v_ego, desired_curvature):
   """latAccelOffset for the torque controller: a negative one is a push to the right, as is a positive curvature."""
   offset = float(np.clip(offset, -OFFSET_MAX, OFFSET_MAX)) if valid else 0.
-  if offset * desired_curvature > 0. and v_ego >= TURN_MIN_SPEED:
-    offset *= 1. - float(np.interp(abs(desired_curvature), TURN_CURVATURE, [0., 1.]) * np.interp(v_ego, [TURN_MAX_SPEED, TURN_FADE_SPEED], [1., 0.]))
+  if offset * desired_curvature > 0.:
+    offset *= 1. - junction(v_ego, desired_curvature)
   return offset
 
 
@@ -69,6 +83,7 @@ class EquinoxLateral:
     self.turn_help = EquinoxTurnHelp()
     self.path_help = EquinoxPathHelp()
     self.push_help = EquinoxPushHelp()
+    self.hand_s = 0.                 # left of HAND_S
     self.torque = isinstance(LaC, LatControlTorque)
     if self.torque:
       LaC.torque_params.friction = FRICTION
@@ -97,6 +112,21 @@ class EquinoxLateral:
       valid = sm.all_checks(["lateralTorqueParameters"]) and learned.valid
       self.LaC.torque_params.latAccelOffset = learned_offset(learned.latAccelOffsetFiltered, valid, sm["carState"].vEgo, desired_curvature)
 
+  def turn_response(self, CS, steer, curvature, desired_curvature):
+    """The controller's command with another error response in a junction turn: against the plan of now, and a wheel that is ahead of it is not
+    pushed back. The feedforward still follows the plan, so the wheel comes back as the plan opens."""
+    toward = -CS.steeringTorque * desired_curvature > 0.
+    self.hand_s = HAND_S if CS.steeringPressed and toward else max(self.hand_s - DT_CTRL, 0.)
+    weight = junction(CS.vEgo, desired_curvature)
+    if weight == 0.:
+      return steer
+    pid, params = self.LaC.pid, self.LaC.torque_params
+    p = pid.k_p * (desired_curvature - curvature) * CS.vEgo ** 2
+    if p * desired_curvature < 0.:
+      p *= 0. if self.hand_s > 0. else float(np.interp(curvature / desired_curvature, AHEAD, [0., 1.]))
+    accel = float(np.clip(pid.p + weight * (p - pid.p) + pid.i + pid.f, pid.neg_limit, pid.pos_limit))
+    return -float(self.LaC.torque_from_lateral_accel(accel, params))
+
   def update_torque(self, sm, lat_active, steer, curvature, desired_curvature, roll, lat_delay):
     """steer: the controller's command, - is right. curvature: the car's."""
     if not self.torque:
@@ -105,9 +135,11 @@ class EquinoxLateral:
       self.turn_help.reset()
       self.path_help.reset()
       self.push_help.reset()
+      self.hand_s = 0.
       return steer
 
     CS, model, turn, LaC = sm["carState"], sm["modelV2"], sm["equinoxModel"], self.LaC
+    steer = self.turn_response(CS, steer, curvature, desired_curvature)
     turn_dir = turn_dir_from_desire(turn.equinoxDesire)
     signal_dir = 0.
     if turn.equinoxTurnAutoReady and navi_fresh(sm, time.monotonic()):

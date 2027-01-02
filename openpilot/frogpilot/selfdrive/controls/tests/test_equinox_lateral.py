@@ -250,4 +250,62 @@ def test_never_against_a_push_into_the_announced_turn(ready, dist, helped):
     assert (loop.drive(1., SLOW, .02, steeringTorque=2.).actuators.torque >= 0.) == helped
 
 
+def openpilots_own():
+  """The command without turn_response."""
+  return mock.patch.object(el.EquinoxLateral, "turn_response", lambda self, CS, steer, *args: steer)
+
+
+@pytest.mark.parametrize("side", [-1., 1.])
+def test_a_wheel_the_driver_turned_ahead_of_the_plan_is_not_pushed_back(side):
+  """No turn desire, as with the blinker alone: the help of equinox_turn_help.py is not there."""
+  lead = {"v": SLOW, "curvature": side * .03, "steeringAngleDeg": -side * 150.}
+  def let_go(seconds):
+    loop = Loop()
+    loop.drive(.5, steeringTorque=-side * 1.5, steeringPressed=True, **lead)
+    held = loop.c.equinox_lateral.hand_s
+    return loop.drive(seconds, **lead).actuators.torque * -side, held
+  with openpilots_own():
+    assert let_go(.1)[0] < -.5
+  torque, held = let_go(.1)
+  assert torque > 0. and held == el.HAND_S
+  assert let_go(el.HAND_S + .5)[0] < -.5        # far past the plan and no hand for a while: back to it
+
+
+@pytest.mark.parametrize("side", [-1., 1.])
+def test_a_little_ahead_of_the_plan_is_left_alone_in_a_turn(side):
+  plan = {"v": SLOW, "curvature": side * .03, "steeringAngleDeg": -side * 90.}
+  loop = Loop()
+  torque = loop.drive(1., **plan).actuators.torque * -side
+  ahead = loop.c.curvature / (side * .03)
+  assert 1. < ahead < el.AHEAD[0]
+  with openpilots_own():
+    assert torque > Loop().drive(1., **plan).actuators.torque * -side
+  assert torque > 0.
+
+
+@pytest.mark.parametrize("side", [-1., 1.])
+def test_a_tightening_turn_is_steered_by_the_plan_of_now(side):
+  def tighten():
+    loop = Loop()
+    loop.sm["lateralDelay"].lateralDelay = .3
+    loop.drive(1., SLOW, side * .025, steeringAngleDeg=-side * 90.)
+    for n in range(30):
+      CC = loop.drive(.01, SLOW, side * (.025 + .0004 * n), steeringAngleDeg=-side * 90.)
+    return CC.actuators.torque * -side
+  with openpilots_own():
+    late = tighten()
+  assert tighten() > late + .2
+
+
+@pytest.mark.parametrize("v, curvature", [(FAST, .003), (40. / 3.6, .03), (SLOW, .009), (4. / 3.6, .05)])
+def test_outside_junction_turns_the_controller_is_openpilots(v, curvature):
+  def steer():
+    loop = Loop()
+    loop.drive(.5, v, curvature, steeringAngleDeg=-30., steeringTorque=-1.5, steeringPressed=True)
+    return loop.drive(.5, v, curvature, steeringAngleDeg=-30.).actuators.torque
+  own = steer()
+  with openpilots_own():
+    assert steer() == own
+
+
 TestEquinoxLateral = pytest.collect(globals())
