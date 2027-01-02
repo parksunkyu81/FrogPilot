@@ -11,6 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace as N
 from unittest import mock
 
+import numpy as np
+
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.frogpilot.selfdrive.ui.onroad import equinox_route_map as erm
 from openpilot.frogpilot.system.equinox_map_painter import HEADER, STATE
@@ -25,7 +27,8 @@ class TestEquinoxRouteMap(OpenpilotTestCase):
     folder = tempfile.TemporaryDirectory()
     self.addCleanup(folder.cleanup)
     self.folder = Path(folder.name)
-    self.rl = mock.MagicMock()
+    self.real_rl = erm.rl
+    self.rl = mock.MagicMock(spec=erm.rl)        # raylib_nb has only a part of raylib: what it lacks fails here, too
     self.rl.Vector2 = lambda x, y: (x, y)
     self.rl.load_texture_from_image.side_effect = lambda _: object()
     self.now = 100.
@@ -43,7 +46,7 @@ class TestEquinoxRouteMap(OpenpilotTestCase):
   def draw(self):
     self.now += .2
     self.rl.draw_texture_v.reset_mock()
-    self.rl.draw_triangle.reset_mock()
+    self.rl.draw_triangle_fan.reset_mock()
     self.map._render(RECT)
     return [call.args[1] for call in self.rl.draw_texture_v.call_args_list]
 
@@ -51,12 +54,34 @@ class TestEquinoxRouteMap(OpenpilotTestCase):
     self.paint([["map", 1, 634, 510], ["info", 2, 634, 90]], [100., 200., 0., -1., 1.])
     left = 30. + 2100. - erm.RIGHT - 634
     assert self.draw() == [(left, 30. + erm.TOP), (left, 30. + erm.TOP + 510 + erm.GAP)]
-    tip, one, other = self.rl.draw_triangle.call_args_list[-1].args[:3]
-    assert tip[0] == left + 100. and tip[1] < 30. + erm.TOP + 200. < one[1]                # it points up
-    for call in self.rl.draw_triangle.call_args_list:                                      # raylib shows one side of a triangle only
-      a, b, c = call.args[:3]
-      assert (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0.
-    assert other
+    assert self.rl.draw_triangle_fan.call_count == 2
+    for call in self.rl.draw_triangle_fan.call_args_list:
+      points, count, _ = call.args
+      tip, one = points[:2]
+      assert count == len(points) == 4
+      assert tip[0] == left + 100. and tip[1] < 30. + erm.TOP + 200. < one[1]              # it points up
+      for b, c in zip(points[1:], points[2:], strict=False):                               # raylib shows one side of a triangle only
+        assert (b[0] - tip[0]) * (c[1] - tip[1]) - (b[1] - tip[1]) * (c[0] - tip[0]) < 0.
+
+  def test_the_car_on_a_real_screen(self):
+    """Without the stand-in for raylib: a function it lacks or calls in another way shows only here."""
+    rl = self.real_rl
+    rl.init_window(700, 600, "")
+    self.addCleanup(rl.close_window)
+    with mock.patch.object(erm, "rl", rl):
+      self.paint([["map", 1, 634, 510]], [300., 200., 0., -1., 1.])
+      self.now += .2
+      rl.begin_drawing()
+      rl.clear_background(rl.BLACK)
+      self.map._render(N(x=0., y=0., width=700., height=600.))
+      rl.end_drawing()
+      screen = np.array(rl.cpu.screen())[::-1].astype(int)                                 # its lowest line comes first
+      self.map.hide_event()
+    assert not self.map._failed
+    x, y = 700 - erm.RIGHT - 634 + 300, erm.TOP + 200
+    yellow = np.abs(screen[..., :3] - (255, 210, 0)).max(-1) <= 3
+    assert yellow[y - 10, x] and yellow[y, x] and not yellow[y - 30, x] and not yellow[y + 13, x]
+    assert yellow[y + 10, x - 9] and yellow[y + 10, x + 9]                                 # both halves
 
   def test_a_picture_is_read_once(self):
     self.paint([["map", 1, 634, 510]])

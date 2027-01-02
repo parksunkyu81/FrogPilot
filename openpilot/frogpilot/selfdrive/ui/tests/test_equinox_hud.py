@@ -281,7 +281,7 @@ class TestEquinoxHud(OpenpilotTestCase):
     self.params, self.reloads = {"LongitudinalPersonality": 1, "EquinoxPedalLevel": 1, "EquinoxLaunchBoost": False}, mock.Mock()
     params = N(get=lambda key, **_: self.params[key], get_bool=lambda key: self.params[key], put=lambda key, value, **_: self.params.update({key: value}),
                put_bool=lambda key, value, **_: self.params.update({key: value}))
-    self.put, self.rl = mock.Mock(), mock.MagicMock()
+    self.put, self.rl = mock.Mock(), mock.MagicMock(spec=eh.rl)
     for patch in (mock.patch.object(eh, "rl", self.rl), mock.patch.object(eh, "draw_pixels", self.put),
                   mock.patch.object(eh.time, "monotonic", lambda: self.now),
                   mock.patch.object(ui_state, "sm", self.sm), mock.patch.object(ui_state, "frogpilot_toggles", toggles(), create=True),

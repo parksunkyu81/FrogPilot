@@ -18,8 +18,8 @@ TOP, RIGHT, GAP = 45, 30, 12
 READ_EVERY_S = .1
 TIMEOUT_S = 1.5                   # the painter has stopped
 YELLOW = rl.Color(255, 210, 0, 255)
-# the car's arrow, pointing up, in two triangles
-ARROW = (((0., -22.2), (-14.2, 15.5), (0., 8.)), ((0., -22.2), (0., 8.), (14.2, 15.5)))
+# the car's arrow, pointing up, as a fan around its tip
+ARROW = (0., -22.2), (-14.2, 15.5), (0., 8.), (14.2, 15.5)
 
 
 class EquinoxRouteMap(Widget):
@@ -117,5 +117,4 @@ class EquinoxRouteMap(Widget):
 
     rl.draw_circle_v(rl.Vector2(left + x, top + y), 24. * size, rl.Color(255, 210, 0, 70))
     for k, color in ((size * 1.12, rl.BLACK), (size, YELLOW)):
-      for triangle in ARROW:
-        rl.draw_triangle(*(at(px, py, k) for px, py in triangle), color)
+      rl.draw_triangle_fan([at(px, py, k) for px, py in ARROW], len(ARROW), color)
